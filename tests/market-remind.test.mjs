@@ -78,8 +78,9 @@ const { key } = (await req('POST', '/api/jobs/key')).j;
 const cron = async () => (await req('POST', '/api/cron/run/market-remind', null, { 'X-Cron-Key': key })).j;
 // година — саме перед перевіркою (тест може стартувати о 15:59 і дійти сюди о 16:00); +2 — запас на межу години
 const hourNow = Number(kyiv(Date.now()).slice(11, 13));
+// година надсилання — від 5 до 20 (вночі «зараз + 2» менше за 5 — беремо 5)
 if (hourNow < 19) {
-  await req('PUT', '/api/mp/remind/settings', { on: true, hour: hourNow + 2, days: [1, 2, 3, 4, 5, 6, 7], client: true, unpaid: true, admins: true });
+  assert.equal((await req('PUT', '/api/mp/remind/settings', { on: true, hour: Math.max(5, hourNow + 2), days: [1, 2, 3, 4, 5, 6, 7], client: true, unpaid: true, admins: true })).status, 200);
   r = await cron();
   assert.match(r.result.skipped, /ще рано/);
 }

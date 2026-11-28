@@ -25,6 +25,14 @@ const drrTag = (v) => (v == null ? '<span class="muted">—</span>' : `<span cla
 const hhmm = (iso) => new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 const exhText = (e) => (e?.at ? (e.exact ? `вичерпано о ${hhmm(e.at)}` : `вичерпано · помітили о ${hhmm(e.at)}`) : 'вичерпано сьогодні');
 const exhTitle = (e) => (e?.at ? (e.exact ? 'Час, коли сервіс побачив, що бюджет на день вичерпано (перевіряє кожні 3 хв)' : 'Бюджет уже був вичерпаний, коли сервіс уперше перевірив кампанію сьогодні') : '');
+// Витрати «сьогодні»: ≈ — розподілено точні витрати кампанії між товарами (знімки товарів почались пізно); ≥ — неповні (з ЧЧ:ХХ).
+const todayCell = (x) => {
+  const sp = x.spend || {};
+  if (sp.today == null) return uahN(null);
+  if (sp.today_est) return `<span title="Оцінка: точні витрати кампанії за сьогодні (бюджет − залишок), розподілені між товарами пропорційно — знімки товарів сьогодні почались о ${sp.today_from ? hhmm(sp.today_from) : '—'}">≈ ${uah(sp.today)}</span>`;
+  if (sp.today_from) return `<span title="Неповні: витрачене до ${hhmm(sp.today_from)} не враховано (перший знімок дня)">≥ ${uah(sp.today)}<div class="small muted">з ${hhmm(sp.today_from)}</div></span>`;
+  return uah(sp.today);
+};
 const badge = (s) => (([cls, t]) => `<span class="badge ${cls}">${t}</span>`)(ST_NAME[s] || ['', s]);
 const WAIT = '<span class="spinner" title="Рахую витрати за період у Розетці…"></span>';
 let gen = 0; // номер відкритої сторінки — щоб запізнілі відповіді не малювали чужу
@@ -184,7 +192,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           <tbody>${rows.map((x) => `<tr class="click" data-c="${x.id}">
             <td><b>${esc(x.title)}</b><div class="small muted">${x.items} тов. · ${dd(x.start)} – ${dd(x.end)}</div></td>
             <td class="r nowrap" ${canEdit() && x.editable && x.status !== 'finished' ? `data-bud="${x.id}" title="Змінити бюджет"` : ''}><span class="${canEdit() && x.editable ? 'ad-ed' : ''}">${uah(x.budget)}</span>${x.left_today != null && x.status === 'active' ? `<div class="small ${x.left_today <= 0 ? 'ad-r' : 'muted'}">${x.left_today <= 0 ? `<span title="${exhTitle(x.exhausted)}">${exhText(x.exhausted)}</span>` : `залишок ${uah(x.left_today)}`}</div>` : ''}</td>
-            <td class="r nowrap">${uah(x.stat.money)}</td><td class="r nowrap">${uahN(x.spend.today)}</td><td class="r nowrap ad-per">${perCell(x)}</td>
+            <td class="r nowrap">${uah(x.stat.money)}</td><td class="r nowrap">${todayCell(x)}</td><td class="r nowrap ad-per">${perCell(x)}</td>
             <td class="r">${n2(x.stat.cpc)}</td><td class="r">${x.stat.orders ? n2(x.stat.cpo) : '—'}</td><td class="r ad-per">${drrTag(x.period.drr)}</td><td class="r">${n0(x.stat.clicks)}</td>
             <td class="r ad-per"><b>${x.period.ad_orders}</b>${x.period.ad_sum ? `<div class="small muted">${uah(x.period.ad_sum)}</div>` : ''}</td>
             <td class="r ad-per" data-all="${x.id}">${allBy.has(x.id) ? allCell(allBy.get(x.id)) : '<span class="spinner"></span>'}</td>
@@ -270,7 +278,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           <td>${badge(x.status)}${ed && ['active', 'paused'].includes(x.status) ? `<div><button class="btn sm" data-ist="${x.id}" data-to="${x.status === 'active' ? 'paused' : 'active'}" aria-label="${x.status === 'active' ? 'Призупинити' : 'Запустити'}">${x.status === 'active' ? '⏸' : '▶'}</button></div>` : ''}</td>
           <td class="nowrap small">з ${dd(x.start)}<div class="muted">до ${dd(x.end)}</div></td>
           <td class="r">${n0(x.stat.views)}</td><td class="r">${n0(x.stat.clicks)}</td><td class="r">${ctr(x.stat)}</td><td class="r">${n2(x.stat.cpc)}</td>
-          <td class="r nowrap">${uah(x.stat.money)}</td><td class="r nowrap">${uahN(x.spend.today)}</td><td class="r nowrap ad-per">${perCell(x)}</td>
+          <td class="r nowrap">${uah(x.stat.money)}</td><td class="r nowrap">${todayCell(x)}</td><td class="r nowrap ad-per">${perCell(x)}</td>
           <td class="r">${x.stat.orders}</td><td class="r">${x.stat.orders ? n2(x.stat.cpo) : '—'}</td>
           <td class="r nowrap" title="Відгуки на Розетці (з розділу «Відгуки»)"><b>${x.reviews?.all ?? 0}</b>${x.reviews?.avg ? ` <span class="small">★ ${nf.format(x.reviews.avg)}</span>` : ''}${x.reviews?.period ? `<div class="small ad-g">+${x.reviews.period} за період</div>` : ''}</td>
           <td class="r ad-per"><b>${x.period.ad_orders}</b>${x.period.ad_sum ? `<div class="small muted">${uah(x.period.ad_sum)}</div>` : ''}</td>
