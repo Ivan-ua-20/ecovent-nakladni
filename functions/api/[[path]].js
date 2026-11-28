@@ -15459,6 +15459,20 @@ async function rzAdsGet(fetchFn, token, path) {
   }
   return last;
 }
+async function rzAdsPut(fetchFn, token, path, body) {
+  let res;
+  try {
+    res = await fetchFn(`${RZ_API}/${String(path).replace(/^\/+/, "")}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "Content-Language": "uk", Accept: "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body)
+    });
+  } catch (e) {
+    if (e.pending) throw e;
+    throw Object.assign(new Error("\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454. \u0421\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437 \u0437\u0430 \u0445\u0432\u0438\u043B\u0438\u043D\u0443."), { status: 502 });
+  }
+  return { status: res.status, json: await res.json().catch(() => null) };
+}
 async function rzMessageCounts(fetchFn, token) {
   return await getContent(fetchFn, token, "/messages/counts") || {};
 }
@@ -19645,6 +19659,8 @@ function mountRzPersonal(app, { db, fetchFn, rzCall, accOf }) {
 var DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 var STATUS = { active: "1", paused: "0", finished: "2" };
 var TTL2 = 5 * 60 * 1e3;
+var AD_STATUS = { paused: 0, active: 1, finished: 2 };
+var money22 = (v) => Math.round(Number(String(v ?? "").replace(",", ".")) * 100) / 100;
 function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared: shared2 = {} }) {
   shared2.adsCache ||= /* @__PURE__ */ new Map();
   const cache = shared2.adsCache;
@@ -19729,6 +19745,82 @@ function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared: shared2 = {} }
       if (page >= (r?._meta?.pageCount || 1)) break;
     }
     return out;
+  });
+  async function accEdit(c, b) {
+    need(c, "market.edit");
+    const acc = await accOf("rozetka", b.account);
+    if (!shopAllowed(c.get("user"), "rozetka", acc.id)) throw fail(403, "\u0423 \u0432\u0430\u0441 \u043D\u0435\u043C\u0430\u0454 \u0434\u043E\u0441\u0442\u0443\u043F\u0443 \u0434\u043E \u0446\u044C\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443.");
+    return acc;
+  }
+  async function put(c, acc, path, body) {
+    const r = await rzAct(c, acc, (t) => rzAdsPut(fetchFn, t, path, body));
+    const j = r?.json;
+    if (j?.success) return j.content;
+    const e = j?.errors || {};
+    if (e.message === "access_denied") throw fail(403, `\u041D\u0435\u043C\u0430\u0454 \u043F\u0440\u0430\u0432 \u0437\u043C\u0456\u043D\u044E\u0432\u0430\u0442\u0438 \u0440\u0435\u043A\u043B\u0430\u043C\u0443 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \xAB${acc.name}\xBB \u2014 \u043F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u0432\u0445\u0456\u0434 \u0437 \u043F\u0440\u0430\u0432\u0430\u043C\u0438 \u043D\u0430 \u0440\u0435\u043A\u043B\u0430\u043C\u0443 (\u043A\u0430\u0431\u0456\u043D\u0435\u0442 \u0420\u043E\u0437\u0435\u0442\u043A\u0438 \u2192 \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u041C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0438).`);
+    const det = e.details && typeof e.details === "object" ? Object.values(e.details).flat().filter((x) => typeof x === "string").join("; ") : "";
+    throw fail(400, `\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u043B\u0430 \u0437\u043C\u0456\u043D\u0443: ${[e.description || e.message || `\u043F\u043E\u043C\u0438\u043B\u043A\u0430 ${r?.status || ""}`, det].filter(Boolean).join(" \u2014 ")}`);
+  }
+  const forget = (acc, campaignId = null) => {
+    for (const k of [...cache.keys()]) if (k.startsWith(campaignId == null ? `ci|${acc.id}|` : `ci|${acc.id}|${campaignId}|`)) cache.delete(k);
+  };
+  const audit = (c, acc, refId, action) => logAudit(db, { user: c.get("user"), kind: "rz-ads", refId: `${acc.id}:${refId}`, action, changes: [] }).catch(() => 0);
+  app.post("/api/mp/ads/campaigns/:id{[0-9]+}/status", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const id = Number(c.req.param("id"));
+    if (!["active", "paused"].includes(b.status)) throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0441\u0442\u0430\u0442\u0443\u0441.");
+    await put(c, acc, `raising-campaigns/${id}`, { id, status: AD_STATUS[b.status] });
+    await audit(c, acc, id, `\u0440\u0435\u043A\u043B\u0430\u043C\u0430: \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u044E ${b.title ? `\xAB${String(b.title).slice(0, 80)}\xBB ` : ""}${b.status === "paused" ? "\u043F\u0440\u0438\u0437\u0443\u043F\u0438\u043D\u0435\u043D\u043E" : "\u0437\u0430\u043F\u0443\u0449\u0435\u043D\u043E"}`);
+    return c.json({ ok: true });
+  });
+  app.post("/api/mp/ads/campaigns/:id{[0-9]+}/budget", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const id = Number(c.req.param("id"));
+    const budget = money22(b.budget);
+    if (!(budget >= 1 && budget <= 99999)) throw fail(400, "\u0411\u044E\u0434\u0436\u0435\u0442 \u043D\u0430 \u0434\u0435\u043D\u044C \u2014 \u0432\u0456\u0434 1 \u0434\u043E 99 999 \u0433\u0440\u043D.");
+    const cur = await get(c, acc, `raising-campaigns/${id}`);
+    const body = { id, title: cur.title, daily_budget: budget, start_date: cur.start_date, end_date: cur.end_date };
+    for (const k of ["auto_activate", "accept_minbid", "auto_renewal", "is_external"]) if (cur[k] != null) body[k] = cur[k];
+    await put(c, acc, `raising-campaigns/${id}`, body);
+    await audit(c, acc, id, `\u0440\u0435\u043A\u043B\u0430\u043C\u0430: \xAB${String(cur.title || id).slice(0, 80)}\xBB \u2014 \u0431\u044E\u0434\u0436\u0435\u0442 \u043D\u0430 \u0434\u0435\u043D\u044C ${Number(cur.daily_budget) || 0} \u2192 ${budget} \u0433\u0440\u043D`);
+    return c.json({ ok: true, budget });
+  });
+  app.post("/api/mp/ads/items/:id{[0-9]+}", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const id = Number(c.req.param("id"));
+    const campaign = Number(b.campaign) || 0;
+    if (!campaign) throw fail(400, "\u041D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u044E.");
+    forget(acc, campaign);
+    const [camp, items] = await Promise.all([get(c, acc, `raising-campaigns/${campaign}`), campaignItems(c, acc, campaign, "")]);
+    const ad = items.find((x) => Number(x.id) === id);
+    if (!ad) throw fail(404, "\u041E\u0433\u043E\u043B\u043E\u0448\u0435\u043D\u043D\u044F \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0432 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \u2014 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
+    if (ad.is_editable === false) throw fail(400, "\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u043D\u0435 \u0434\u043E\u0437\u0432\u043E\u043B\u044F\u0454 \u0437\u043C\u0456\u043D\u044E\u0432\u0430\u0442\u0438 \u0446\u0435 \u043E\u0433\u043E\u043B\u043E\u0448\u0435\u043D\u043D\u044F.");
+    const next = JSON.parse(JSON.stringify(ad));
+    const was = [];
+    if (b.rate != null && b.rate !== "") {
+      const rate = money22(b.rate);
+      const min = Number(ad.rate?.min) || 0;
+      const max = Number(camp.daily_budget) || 0;
+      if (!(rate > 0)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0441\u0442\u0430\u0432\u043A\u0443 \u0447\u0438\u0441\u043B\u043E\u043C, \u043D\u0430\u043F\u0440. 6.50.");
+      if (min && rate < min) throw fail(400, `\u0421\u0442\u0430\u0432\u043A\u0430 \u043D\u0435 \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u043C\u0435\u043D\u0448\u043E\u044E \u0437\u0430 \u043C\u0456\u043D\u0456\u043C\u0430\u043B\u044C\u043D\u0443 (${min} \u0433\u0440\u043D).`);
+      if (max && rate > max) throw fail(400, `\u0421\u0442\u0430\u0432\u043A\u0430 \u043D\u0435 \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u0431\u0456\u043B\u044C\u0448\u043E\u044E \u0437\u0430 \u0431\u044E\u0434\u0436\u0435\u0442 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \u043D\u0430 \u0434\u0435\u043D\u044C (${max} \u0433\u0440\u043D).`);
+      next.max_day_money = rate;
+      next.rate = { ...ad.rate || {}, current: rate };
+      was.push(`\u0441\u0442\u0430\u0432\u043A\u0430 ${Number(ad.rate?.current ?? ad.max_day_money) || 0} \u2192 ${rate}`);
+    }
+    if (b.status) {
+      if (!["active", "paused"].includes(b.status)) throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0441\u0442\u0430\u0442\u0443\u0441.");
+      next.status = AD_STATUS[b.status];
+      was.push(b.status === "paused" ? "\u043F\u0440\u0438\u0437\u0443\u043F\u0438\u043D\u0435\u043D\u043E" : "\u0437\u0430\u043F\u0443\u0449\u0435\u043D\u043E");
+    } else if (typeof next.status === "string") next.status = AD_STATUS[next.status] ?? next.status;
+    if (!was.length) throw fail(400, "\u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043C\u0456\u043D\u0435\u043D\u043E.");
+    await put(c, acc, `raising-campaign-items/${id}`, next);
+    forget(acc, campaign);
+    await audit(c, acc, `${campaign}/${id}`, `\u0440\u0435\u043A\u043B\u0430\u043C\u0430: \xAB${String(camp.title || campaign).slice(0, 60)}\xBB \u2192 ${String(ad.item?.name_ua || ad.item?.name || ad.item_id).slice(0, 80)}: ${was.join(", ")}`);
+    return c.json({ ok: true });
   });
   app.get("/api/mp/ads/campaigns", async (c) => {
     const acc = await accFor(c);
