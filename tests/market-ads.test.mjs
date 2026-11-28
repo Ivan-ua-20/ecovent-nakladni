@@ -48,19 +48,26 @@ const fetchFn = async (url, opts = {}) => {
   if (u.pathname === '/raising-campaigns/10') return ok({ id: 10, title: 'Пилососи', start_date: '2026-09-22', end_date: '2029-09-22', daily_budget: 600, current_limit_budget: '120.50', status: 'active', statistics: { views: 1000, clicks: 50, money: '250.00', transactions: 5, cpo: '50.00', cpc: '5.00' } });
   return new Response('{}', { status: 404 });
 };
-const mk = () => createApp({ db, fetchFn });
+const shared = { clock: () => Date.parse('2026-11-28T10:00:00Z') };
+const mk = () => createApp({ db, fetchFn, shared });
 const setup = await mk().request('/api/auth/setup', { method: 'POST', body: JSON.stringify({ login: 'owner', password: 'secret123' }), headers: { 'Content-Type': 'application/json' } });
 const H = { 'Content-Type': 'application/json', Cookie: setup.headers.get('set-cookie').split(';')[0] };
 const req = async (path, headers = H) => { const r = await mk().request(path, { headers }); return { status: r.status, j: await r.json().catch(() => ({})) }; };
 const P = 'from=2026-11-20&to=2026-11-27';
 
 // ---------- кампанії ----------
+// знімки на початок періоду (20.11): кампанія 10 — 100 ₴, оголошення 1 — 40 ₴
+await db.run(`INSERT INTO mp_ads_snap (account_id, kind, ref_id, day, campaign_id, money, clicks, views, orders, at) VALUES (1, 'c', 10, '2026-11-20', NULL, 100, 10, 200, 1, ''), (1, 'i', 1, '2026-11-20', 10, 40, 5, 100, 0, '')`);
 let r = await req(`/api/mp/ads/campaigns?account=1&${P}`);
 assert.equal(r.status, 200, JSON.stringify(r.j));
 assert.deepEqual([r.j.balance, r.j.limit, r.j.campaigns.length], [-176.59, 30000, 2]);
 const k = r.j.campaigns[0];
 assert.deepEqual([k.budget, k.left_today, k.stat.views, k.stat.clicks, k.stat.money, k.stat.orders, k.items], [600, 120.5, 1000, 50, 250, 5, 2]);
-assert.deepEqual(k.period, { ad_orders: 2, ad_sum: 250 }, 'з реклами за період — лише цієї кампанії');
+assert.deepEqual(k.period, { ad_orders: 2, ad_sum: 250, drr: 60 }, 'з реклами за період — лише цієї кампанії; ДРР = витрати за період / сума');
+assert.deepEqual(k.spend, { today: 479.5, period: 150 }, 'сьогодні: бюджет − залишок; період: знімок кінця − знімок початку');
+assert.equal(r.j.history_since, '2026-11-20');
+assert.equal(r.j.campaigns[1].spend.period, null, 'немає знімка на початок періоду — невідомо');
+assert.ok(await db.get(`SELECT 1 FROM mp_ads_snap WHERE account_id = 1 AND kind = 'c' AND ref_id = 10 AND day = '2026-11-28'`), 'знімок за сьогодні');
 r = await req(`/api/mp/ads/campaign-orders?account=1&${P}&ids=10,11`);
 assert.deepEqual(r.j.campaigns, { 10: { orders: 2, sum: 350 }, 11: { orders: 0, sum: 0 } }, 'усі замовлення товарів кампанії за період (кожне один раз), без скасованих і старих');
 
@@ -70,6 +77,9 @@ assert.equal(r.status, 200, JSON.stringify(r.j));
 const [a, b] = r.j.items;
 assert.deepEqual([a.name, a.rate, a.rate_min, a.price, a.price_old, a.stat.clicks], ['Пилосос білий', 6.5, 1.7, 9499, 11100, 30]);
 assert.deepEqual(a.period, { ad_orders: 1, ad_sum: 200, orders: 2, qty: 3, sum: 300 });
+assert.deepEqual(a.spend, { today: 0, period: 110, period_clicks: 25 }, 'оголошення: сьогодні з першого знімка дня, за період — різниця знімків');
+assert.deepEqual(b.spend, { today: 0, period: null, period_clicks: null });
+assert.deepEqual(r.j.campaign.spend, { today: 479.5, period: 150 });
 assert.deepEqual([b.name, b.period.orders, b.period.ad_orders], ['Пилосос сірий', 1, 1]);
 
 // ---------- немає доступу; чужий магазин ----------
@@ -112,4 +122,25 @@ assert.equal((await post('/api/mp/ads/items/999', { account: 1, campaign: 10, ra
 const log = await db.all(`SELECT action FROM audit_log WHERE kind = 'rz-ads' ORDER BY id`);
 assert.ok(log.some((x) => /призупинено/.test(x.action)) && log.some((x) => /бюджет на день 600 → 750\.5/.test(x.action)) && log.some((x) => /ставка 6\.5 → 7\.25/.test(x.action)), 'журнал змін');
 
-console.log('OK — маркетплейси: реклама Розетки (перегляд і керування)');
+
+// ---------- групово: одна ставка / ±% / пауза для обраних ----------
+puts.length = 0;
+r = await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, ids: [1, 2], rate: 1 });
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.deepEqual(puts.map((p) => [p[0], p[1].max_day_money]), [['/raising-campaign-items/1', 1.7], ['/raising-campaign-items/2', 1.7]], 'нижче мінімальної — піднято до мінімальної');
+assert.equal(r.j.notes.length, 2);
+puts.length = 0;
+r = await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, ids: [1, 2], pct: 10 });
+assert.deepEqual(puts.map((p) => p[1].max_day_money), [7.15, 6.05], '+10% від поточної кожного');
+puts.length = 0;
+r = await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, ids: [2, 999], status: 'paused' });
+assert.deepEqual([r.j.done, r.j.failed.map((f) => f.id), puts[0][1].status], [[2], [999], 0]);
+assert.equal((await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, ids: [1], pct: 10 }, M)).status, 403);
+
+// ---------- фон: знімки службовим входом ----------
+await db.run(`DELETE FROM mp_ads_snap WHERE day = '2026-11-28'`);
+await db.run(`INSERT INTO settings (key, value) VALUES ('cron_key', 'ck') ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+const cr = await (await mk().request('/api/cron/run/market-ads', { method: 'POST', headers: { 'X-Cron-Key': 'ck' } })).json();
+assert.ok(!cr.error, JSON.stringify(cr));
+assert.equal((await db.get(`SELECT COUNT(*) AS n FROM mp_ads_snap WHERE day = '2026-11-28' AND kind = 'i' AND account_id = 1`)).n, 2, 'знімки оголошень фоном');
+console.log('OK — маркетплейси: реклама Розетки (перегляд, витрати за день/період, керування, групові зміни)');

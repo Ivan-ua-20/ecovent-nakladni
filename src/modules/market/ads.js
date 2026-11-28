@@ -18,7 +18,12 @@ const TTL = 5 * 60 * 1000;
 const AD_STATUS = { paused: 0, active: 1, finished: 2 }; // як у кабінеті Розетки
 const money2 = (v) => Math.round(Number(String(v ?? '').replace(',', '.')) * 100) / 100;
 
-export function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared = {} }) {
+// Київський день (YYYY-MM-DD) для моменту ms.
+const kyivDay = (ms = Date.now()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date(ms));
+const nextDay = (d) => new Date(Date.parse(`${d}T12:00:00Z`) + 86400e3).toISOString().slice(0, 10);
+const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+
+export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared = {}, onCron = () => {}, onCleanup = () => {}, now = () => Date.now() }) {
   shared.adsCache ||= new Map();
   const cache = shared.adsCache;
   const cached = async (key, fn) => {
@@ -94,6 +99,38 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared = {} }) 
   }
   const num = (v) => Number(v) || 0;
   const statOf = (s = {}) => ({ views: num(s.views), clicks: num(s.clicks), money: num(s.money), orders: num(s.transactions), cpo: num(s.cpo), cpc: num(s.cpc) });
+
+  // ---------------------------------------------------------------- щоденні знімки (витрати за сьогодні / період)
+  // Перший знімок дня лишається (INSERT OR IGNORE): «на початок дня». Знімаються при кожному перегляді й фоном (cron).
+  async function snap(acc, kind, rows) {
+    if (!rows.length) return;
+    const day = kyivDay(now());
+    const at = new Date(now()).toISOString();
+    const st = rows.map((r) => [`INSERT OR IGNORE INTO mp_ads_snap (account_id, kind, ref_id, day, campaign_id, money, clicks, views, orders, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [acc.id, kind, Number(r.id), day, Number(r.campaign) || null, r.stat.money, r.stat.clicks, r.stat.views, r.stat.orders, at]]);
+    for (let i = 0; i < st.length; i += 80) await db.batch(st.slice(i, i + 80));
+  }
+  // Знімки на дні from і (to + 1) для набору id → { start: Map, end: Map }, плюс найраніший день історії.
+  async function snapsFor(acc, kind, ids, { from, to }) {
+    const today = kyivDay(now());
+    const days = [today, from, nextDay(to)];
+    const rows = ids.length ? await db.all(`SELECT ref_id, day, money, clicks FROM mp_ads_snap WHERE account_id = ? AND kind = ? AND day IN (SELECT value FROM json_each(?)) AND ref_id IN (SELECT value FROM json_each(?))`,
+      [acc.id, kind, JSON.stringify(days), JSON.stringify(ids.map(Number))]) : [];
+    const by = (d) => new Map(rows.filter((r) => r.day === d).map((r) => [Number(r.ref_id), r]));
+    const first = await db.get(`SELECT MIN(day) AS d FROM mp_ads_snap WHERE account_id = ? AND kind = ?`, [acc.id, kind]);
+    return { today: by(today), start: by(from), end: nextDay(to) > today ? null : by(nextDay(to)), since: first?.d || today };
+  }
+  // Витрати (і кліки) за сьогодні та період для одного рядка: null — історії ще немає.
+  function spendOf(s, id, stat) {
+    const t = s.today.get(Number(id));
+    const a = s.start.get(Number(id));
+    const b = s.end ? s.end.get(Number(id)) : { money: stat.money, clicks: stat.clicks };
+    return {
+      today: t ? r2(Math.max(0, stat.money - t.money)) : null,
+      period: a && b ? r2(Math.max(0, b.money - a.money)) : null,
+      period_clicks: a && b ? Math.max(0, b.clicks - a.clicks) : null,
+    };
+  }
 
   // Товари кампанії (усі сторінки) — кеш 5 хв.
   const campaignItems = (c, acc, id, status) => cached(`ci|${acc.id}|${id}|${status}`, async () => {
@@ -213,14 +250,29 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared = {} }) 
       x.orders++; x.sum += o.sum;
       byCamp.set(o.campaign, x);
     }
+    const rows = camps.map((x) => ({ id: x.id, stat: statOf(x.statistics) }));
+    await snap(acc, 'c', rows).catch(() => 0);
+    const s = await snapsFor(acc, 'c', rows.map((r) => r.id), per);
+    const today = kyivDay(now());
     return c.json({
-      account: { id: acc.id, name: acc.name }, period: per, status: c.req.query('status') || 'active',
+      account: { id: acc.id, name: acc.name }, period: per, status: c.req.query('status') || 'active', history_since: s.since,
       balance: bal?.balance ?? null, limit: limit?.limit ?? null, adOrdersError: Array.isArray(ao) ? '' : ao.error,
-      campaigns: camps.map((x) => ({
-        id: x.id, title: x.title, start: x.start_date, end: x.end_date, budget: num(x.daily_budget), left_today: x.current_limit_budget != null ? num(x.current_limit_budget) : null,
-        status: x.status, pause_reason: x.pause_reason || 0, type: x.type || 'CPC', items: num(x.items_count), editable: Boolean(x.is_editable),
-        stat: statOf(x.statistics), period: { ad_orders: byCamp.get(x.id)?.orders || 0, ad_sum: Math.round((byCamp.get(x.id)?.sum || 0) * 100) / 100 },
-      })),
+      campaigns: camps.map((x, i) => {
+        const stat = rows[i].stat;
+        const sp = spendOf(s, x.id, stat);
+        const budget = num(x.daily_budget);
+        const left = x.current_limit_budget != null ? num(x.current_limit_budget) : null;
+        // витрати сьогодні в кампанії — точно з Розетки: бюджет на день − залишок на сьогодні (активна кампанія)
+        const todaySpend = left != null && x.status === 'active' ? r2(Math.max(0, budget - left)) : sp.today;
+        const adSum = r2(byCamp.get(x.id)?.sum || 0);
+        const periodSpend = per.from === today && per.to >= today && todaySpend != null ? todaySpend : sp.period;
+        return {
+          id: x.id, title: x.title, start: x.start_date, end: x.end_date, budget, left_today: left,
+          status: x.status, pause_reason: x.pause_reason || 0, type: x.type || 'CPC', items: num(x.items_count), editable: Boolean(x.is_editable),
+          stat, spend: { today: todaySpend, period: periodSpend },
+          period: { ad_orders: byCamp.get(x.id)?.orders || 0, ad_sum: adSum, drr: periodSpend != null && adSum > 0 ? r2((periodSpend / adSum) * 100) : null },
+        };
+      }),
     });
   });
 
@@ -250,6 +302,11 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared = {} }) 
       adOrders(c, acc, per).catch((e) => ({ error: e.message })),
     ]);
     const ours = await ourOrders(acc, per, items.map((x) => String(x.item_id)));
+    const rowsS = items.map((x) => ({ id: x.id, campaign: id, stat: statOf(x.stat) }));
+    await snap(acc, 'i', rowsS).catch(() => 0);
+    await snap(acc, 'c', [{ id, stat: statOf(camp.statistics) }]).catch(() => 0);
+    const s = await snapsFor(acc, 'i', rowsS.map((r) => r.id), per);
+    const sc = await snapsFor(acc, 'c', [id], per);
     const adBy = new Map();
     for (const o of Array.isArray(ao) ? ao : []) {
       if (o.campaign !== id) continue;
@@ -258,9 +315,11 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared = {} }) 
       adBy.set(o.item, x);
     }
     return c.json({
-      account: { id: acc.id, name: acc.name }, period: per, adOrdersError: Array.isArray(ao) ? '' : ao.error,
+      account: { id: acc.id, name: acc.name }, period: per, adOrdersError: Array.isArray(ao) ? '' : ao.error, history_since: s.since,
       campaign: { id: camp.id, title: camp.title, start: camp.start_date, end: camp.end_date, budget: num(camp.daily_budget), left_today: camp.current_limit_budget != null ? num(camp.current_limit_budget) : null,
-        status: camp.status, type: camp.type || 'CPC', stat: statOf(camp.statistics) },
+        status: camp.status, type: camp.type || 'CPC', stat: statOf(camp.statistics),
+        spend: (() => { const sp = spendOf(sc, id, statOf(camp.statistics)); const left = camp.current_limit_budget != null ? num(camp.current_limit_budget) : null;
+          return { today: left != null && camp.status === 'active' ? r2(Math.max(0, num(camp.daily_budget) - left)) : sp.today, period: sp.period }; })() },
       items: items.map((x) => {
         const it = x.item || {};
         const item = String(x.item_id);
@@ -268,10 +327,105 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared = {} }) 
           id: x.id, item_id: item, name: it.name_ua || it.name || `Товар ${item}`, article: it.article || '', price: num(it.price), price_old: num(it.price_old), photo: it.photo_preview || '',
           url: it.url || '', category: it.catalog_category?.name || '', stock: it.stock_quantity ?? null, sold: it.sold ?? null,
           rate: num(x.rate?.current ?? x.max_day_money), rate_min: num(x.rate?.min), status: x.status, start: x.start_date, end: x.end_date, editable: Boolean(x.is_editable),
-          stat: statOf(x.stat),
+          stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat)),
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0 },
         };
       }),
     });
   });
+
+  // ---------------------------------------------------------------- групові зміни обраних оголошень (як «Редагувати обрані» в Розетці)
+  // Одна ставка для всіх, або ±% від поточної кожного; або пауза / запуск. По одному запиту на оголошення (до 30 за раз).
+  app.post('/api/mp/ads/items-bulk', async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const campaign = Number(b.campaign) || 0;
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0))].slice(0, 30);
+    if (!campaign || !ids.length) throw fail(400, 'Оберіть товари кампанії.');
+    const mode = b.rate != null && b.rate !== '' ? 'rate' : b.pct != null && b.pct !== '' ? 'pct' : b.status ? 'status' : '';
+    if (!mode) throw fail(400, 'Нічого не змінено.');
+    if (mode === 'status' && !['active', 'paused'].includes(b.status)) throw fail(400, 'Невідомий статус.');
+    const pct = mode === 'pct' ? Number(String(b.pct).replace(',', '.')) : 0;
+    if (mode === 'pct' && !(pct >= -90 && pct <= 500 && pct !== 0)) throw fail(400, 'Відсоток — від −90 до +500.');
+    const rateAll = mode === 'rate' ? money2(b.rate) : 0;
+    if (mode === 'rate' && !(rateAll > 0)) throw fail(400, 'Вкажіть ставку числом, напр. 6.50.');
+    forget(acc, campaign);
+    const [camp, items] = await Promise.all([get(c, acc, `raising-campaigns/${campaign}`), campaignItems(c, acc, campaign, '')]);
+    const max = Number(camp.daily_budget) || 0;
+    const done = [];
+    const failed = [];
+    const notes = [];
+    for (const id of ids) {
+      const ad = items.find((x) => Number(x.id) === id);
+      const name = String(ad?.item?.name_ua || ad?.item?.name || ad?.item_id || id).slice(0, 60);
+      if (!ad) { failed.push({ id, error: 'не знайдено в кампанії' }); continue; }
+      if (ad.is_editable === false) { failed.push({ id, error: 'Розетка не дозволяє змінювати' }); continue; }
+      const next = JSON.parse(JSON.stringify(ad));
+      const cur = Number(ad.rate?.current ?? ad.max_day_money) || 0;
+      const min = Number(ad.rate?.min) || 0;
+      let what = '';
+      if (mode === 'status') {
+        next.status = AD_STATUS[b.status];
+        what = b.status === 'paused' ? 'призупинено' : 'запущено';
+      } else {
+        let rate = mode === 'rate' ? rateAll : r2(cur * (1 + pct / 100));
+        if (min && rate < min) { rate = min; notes.push(`${name}: піднято до мінімальної ${min}`); }
+        if (max && rate > max) { rate = max; notes.push(`${name}: обмежено бюджетом ${max}`); }
+        if (rate === cur) { done.push(id); continue; }
+        next.max_day_money = rate;
+        next.rate = { ...(ad.rate || {}), current: rate };
+        if (typeof next.status === 'string') next.status = AD_STATUS[next.status] ?? next.status;
+        what = `ставка ${cur} → ${rate}`;
+      }
+      try {
+        await put(c, acc, `raising-campaign-items/${id}`, next);
+        done.push(id);
+        await audit(c, acc, `${campaign}/${id}`, `реклама (групово): «${String(camp.title || campaign).slice(0, 50)}» → ${name}: ${what}`);
+      } catch (e) {
+        if (e.pending) { failed.push({ id, error: 'не встигли — спробуйте ще раз', retry: true }); break; }
+        failed.push({ id, error: String(e.message || e).slice(0, 200) });
+      }
+    }
+    forget(acc, campaign);
+    return c.json({ ok: true, done, failed, notes });
+  });
+
+  // ---------------------------------------------------------------- фон: знімки статистики (службовим входом)
+  // Кожні 3 хв: для кожного магазину — список активних кампаній (1 запит) і товари до 5 кампаній, у яких сьогодні ще немає знімка.
+  // Магазин без прав на рекламу пропускаємо до кінця дня.
+  shared.adsDenied ||= new Map();
+  async function cronSnap() {
+    const today = kyivDay(now());
+    const accs = await db.all(`SELECT * FROM rz_accounts WHERE active = 1 ORDER BY id`);
+    const out = [];
+    for (const acc of accs) {
+      if (shared.adsDenied.get(acc.id) === today) continue;
+      const call = async (path) => {
+        const r = await rzCall(acc, (t) => rzAdsGet(fetchFn, t, path));
+        if (r?.json?.success) return r.json.content;
+        if (r?.json?.errors?.message === 'access_denied') { shared.adsDenied.set(acc.id, today); return null; }
+        throw new Error(r?.json?.errors?.description || `помилка ${r?.status}`);
+      };
+      try {
+        const list = await call('raising-campaigns/search?expand=statistics&page=1&pageSize=100&status=1');
+        if (!list) { out.push({ account: acc.id, denied: true }); continue; }
+        const camps = list.advertisingCampaigns || [];
+        await snap(acc, 'c', camps.map((x) => ({ id: x.id, stat: statOf(x.statistics) })));
+        const have = new Set((await db.all(`SELECT DISTINCT campaign_id FROM mp_ads_snap WHERE account_id = ? AND kind = 'i' AND day = ?`, [acc.id, today])).map((r) => Number(r.campaign_id)));
+        const todo = camps.filter((x) => !have.has(Number(x.id))).slice(0, 5);
+        for (const k of todo) {
+          const r = await call(`raising-campaign-items/search?expand=rate&page=1&pageSize=100&campaign_id=${k.id}`);
+          await snap(acc, 'i', (r?.advertisingCampaignItems || []).map((x) => ({ id: x.id, campaign: k.id, stat: statOf(x.stat) })));
+        }
+        out.push({ account: acc.id, campaigns: camps.length, items: todo.length });
+      } catch (e) {
+        if (e.pending) break;
+        out.push({ account: acc.id, error: String(e.message || e).slice(0, 120) });
+      }
+    }
+    return { ok: true, day: today, accounts: out };
+  }
+  onCron('market-ads', 'Реклама Розетки: щоденні знімки статистики (витрати за день і період)', cronSnap);
+  // знімки тримаємо рік (для порівняння періодів)
+  onCleanup(() => db.run(`DELETE FROM mp_ads_snap WHERE day < ?`, [kyivDay(now() - 400 * 86400e3)]));
 }
