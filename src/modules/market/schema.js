@@ -3,8 +3,24 @@
 
 export const schema = {
   name: 'market',
-  version: 12,
+  version: 13,
   tables: [
+  // Реклама Розетки: знімок статистики за весь час (як віддає Розетка) — перший за кожен день (київський).
+  // Різниця знімків = витрати / кліки за день чи період (Розетка сама за датами не фільтрує). kind: c — кампанія, i — оголошення (товар у кампанії).
+  `CREATE TABLE IF NOT EXISTS mp_ads_snap (
+    account_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    ref_id INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    campaign_id INTEGER,
+    money REAL DEFAULT 0,
+    clicks INTEGER DEFAULT 0,
+    views INTEGER DEFAULT 0,
+    orders INTEGER DEFAULT 0,
+    at TEXT DEFAULT '',
+    PRIMARY KEY (account_id, kind, ref_id, day)
+  )`,
+  `CREATE INDEX IF NOT EXISTS mp_ads_snap_day ON mp_ads_snap (day)`,
   // Особисті входи менеджерів у кабінет продавця Розетки (rzme.js): дії від їхнього імені. state — ok | bad (Розетка не прийняла вхід).
   `CREATE TABLE IF NOT EXISTS rz_user_logins (
     user_id INTEGER NOT NULL,
