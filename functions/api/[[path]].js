@@ -19693,6 +19693,10 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     }
     throw fail(502, `\u0420\u043E\u0437\u0435\u0442\u043A\u0430 (\u0440\u0435\u043A\u043B\u0430\u043C\u0430): ${e.description || e.message || `\u043F\u043E\u043C\u0438\u043B\u043A\u0430 ${r?.status || ""}`}`.trim());
   }
+  const clampFrom = (per, starts) => {
+    const min = starts.map((x) => String(x || "").slice(0, 10)).filter((x) => DAY_RE.test(x)).sort()[0];
+    return min && per.from < min ? { ...per, from: min > per.to ? per.to : min } : per;
+  };
   const range = (c) => {
     const to = DAY_RE.test(c.req.query("to") || "") ? c.req.query("to") : new Date(Date.now() + 2 * 36e5).toISOString().slice(0, 10);
     const from = DAY_RE.test(c.req.query("from") || "") ? c.req.query("from") : new Date(Date.parse(`${to}T12:00:00Z`) - 6 * 864e5).toISOString().slice(0, 10);
@@ -19702,7 +19706,8 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
   async function adOrders(c, acc, { from, to }) {
     return cached(`ao|${acc.id}|${from}|${to}`, async () => {
       const rows = [];
-      for (let page = 1; page <= 10; page++) {
+      const pages = (Date.parse(to) - Date.parse(from)) / 864e5 > 35 ? 30 : 10;
+      for (let page = 1; page <= pages; page++) {
         const r = await get(c, acc, `promo-analytics/order/search?order_created_from=${from}&order_created_to=${to}&page=${page}&pageSize=100&sort=-id`);
         rows.push(...r?.advertisingOrders || []);
         if (page >= (r?._meta?.pageCount || 1)) break;
@@ -19740,33 +19745,66 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     );
     return { orders: r?.orders || 0, sum: Math.round((r?.sum || 0) * 100) / 100 };
   }
+  async function reviewsOf(acc, itemIds, { from, to }) {
+    if (!itemIds.length) return /* @__PURE__ */ new Map();
+    const rows = await db.all(
+      `SELECT goods_id AS item, COUNT(*) AS n, AVG(CASE WHEN mark > 0 THEN mark END) AS avg,
+         SUM(CASE WHEN created_at >= ? AND created_at <= ? THEN 1 ELSE 0 END) AS np
+       FROM mp_reviews WHERE mp = 'rozetka' AND account_id = ? AND goods_id IN (SELECT value FROM json_each(?)) GROUP BY goods_id`,
+      [`${from} 00:00:00`, `${to} 23:59:59`, acc.id, JSON.stringify(itemIds)]
+    );
+    return new Map(rows.map((r) => [String(r.item), { all: r.n, avg: r.avg ? Math.round(r.avg * 10) / 10 : null, period: r.np || 0 }]));
+  }
   const num7 = (v) => Number(v) || 0;
   const statOf = (s3 = {}) => ({ views: num7(s3.views), clicks: num7(s3.clicks), money: num7(s3.money), orders: num7(s3.transactions), cpo: num7(s3.cpo), cpc: num7(s3.cpc) });
   async function snap(acc, kind, rows) {
     if (!rows.length) return;
     const day2 = kyivDay2(now());
-    const at = new Date(now()).toISOString();
-    const st = rows.map((r) => [
-      `INSERT OR IGNORE INTO mp_ads_snap (account_id, kind, ref_id, day, campaign_id, money, clicks, views, orders, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [acc.id, kind, Number(r.id), day2, Number(r.campaign) || null, r.stat.money, r.stat.clicks, r.stat.views, r.stat.orders, at]
-    ]);
+    const at2 = new Date(now()).toISOString();
+    const st = [];
+    for (const r of rows) {
+      const sd = String(r.start || "").slice(0, 10);
+      st.push([
+        `INSERT OR IGNORE INTO mp_ads_snap (account_id, kind, ref_id, day, campaign_id, money, clicks, views, orders, at, last_money, last_clicks, last_at, start_day) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [acc.id, kind, Number(r.id), day2, Number(r.campaign) || null, r.stat.money, r.stat.clicks, r.stat.views, r.stat.orders, at2, r.stat.money, r.stat.clicks, at2, sd]
+      ]);
+      st.push([
+        `UPDATE mp_ads_snap SET last_money = ?, last_clicks = ?, last_at = ?, start_day = CASE WHEN ? != '' THEN ? ELSE start_day END WHERE account_id = ? AND kind = ? AND ref_id = ? AND day = ?`,
+        [r.stat.money, r.stat.clicks, at2, sd, sd, acc.id, kind, Number(r.id), day2]
+      ]);
+    }
     for (let i = 0; i < st.length; i += 80) await db.batch(st.slice(i, i + 80));
   }
-  async function snapsFor(acc, kind, ids, { from, to }) {
-    const today3 = kyivDay2(now());
-    const days2 = [today3, from, nextDay2(to)];
-    const rows = ids.length ? await db.all(
-      `SELECT ref_id, day, money, clicks FROM mp_ads_snap WHERE account_id = ? AND kind = ? AND day IN (SELECT value FROM json_each(?)) AND ref_id IN (SELECT value FROM json_each(?))`,
-      [acc.id, kind, JSON.stringify(days2), JSON.stringify(ids.map(Number))]
-    ) : [];
-    const by = (d) => new Map(rows.filter((r) => r.day === d).map((r) => [Number(r.ref_id), r]));
-    const first = await db.get(`SELECT MIN(day) AS d FROM mp_ads_snap WHERE account_id = ? AND kind = ?`, [acc.id, kind]);
-    return { today: by(today3), start: by(from), end: nextDay2(to) > today3 ? null : by(nextDay2(to)), since: first?.d || today3 };
+  function at(rows, D, startDay) {
+    const exact = rows.find((r) => r.day === D);
+    if (exact) return { money: num7(exact.money), clicks: num7(exact.clicks) };
+    if (startDay && startDay >= D) return { money: 0, clicks: 0 };
+    const before = rows.filter((r) => r.day < D).sort((x, y) => x.day < y.day ? 1 : -1)[0];
+    if (before) return { money: num7(before.last_money ?? before.money), clicks: num7(before.last_clicks ?? before.clicks) };
+    return null;
   }
-  function spendOf(s3, id, stat) {
-    const t = s3.today.get(Number(id));
-    const a = s3.start.get(Number(id));
-    const b = s3.end ? s3.end.get(Number(id)) : { money: stat.money, clicks: stat.clicks };
+  async function snapsFor(acc, kind, ids, { from, to }) {
+    const lo = new Date(Date.parse(`${from}T12:00:00Z`) - 60 * 864e5).toISOString().slice(0, 10);
+    const rows = ids.length ? await db.all(
+      `SELECT ref_id, day, money, clicks, last_money, last_clicks, start_day FROM mp_ads_snap
+      WHERE account_id = ? AND kind = ? AND day >= ? AND day <= ? AND ref_id IN (SELECT value FROM json_each(?))`,
+      [acc.id, kind, lo, nextDay2(to), JSON.stringify(ids.map(Number))]
+    ) : [];
+    const by = /* @__PURE__ */ new Map();
+    for (const r of rows) {
+      const k = Number(r.ref_id);
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(r);
+    }
+    const first = await db.get(`SELECT MIN(day) AS d FROM mp_ads_snap WHERE account_id = ? AND kind = ?`, [acc.id, kind]);
+    return { by, from, to, today: kyivDay2(now()), since: first?.d || kyivDay2(now()) };
+  }
+  function spendOf(s3, id, stat, start = "") {
+    const rows = s3.by.get(Number(id)) || [];
+    const sd = String(start || rows.find((r) => r.start_day)?.start_day || "").slice(0, 10);
+    const t = at(rows, s3.today, sd);
+    const a = at(rows, s3.from, sd);
+    const b = nextDay2(s3.to) > s3.today ? { money: stat.money, clicks: stat.clicks } : at(rows, nextDay2(s3.to), sd);
     return {
       today: t ? r23(Math.max(0, stat.money - t.money)) : null,
       period: a && b ? r23(Math.max(0, b.money - a.money)) : null,
@@ -19861,7 +19899,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
   app.get("/api/mp/ads/campaigns", async (c) => {
     const acc = await accFor(c);
     const st = STATUS[c.req.query("status")] ?? "1";
-    const per = range(c);
+    let per = range(c);
     const list = async () => {
       const out = [];
       for (let page = 1; page <= 3; page++) {
@@ -19871,12 +19909,14 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       }
       return out;
     };
-    const [camps, bal, limit, ao] = await Promise.all([
+    const [camps, bal, limit] = await Promise.all([
       list(),
       get(c, acc, "balances/balance-ads").catch(() => null),
-      get(c, acc, "raising/common/adv-balance-credit-limit").catch(() => null),
-      adOrders(c, acc, per).catch((e) => ({ error: e.message }))
+      get(c, acc, "raising/common/adv-balance-credit-limit").catch(() => null)
     ]);
+    const asked = per;
+    per = clampFrom(per, camps.map((x) => x.start_date));
+    const ao = await adOrders(c, acc, per).catch((e) => ({ error: e.message }));
     const byCamp = /* @__PURE__ */ new Map();
     for (const o of Array.isArray(ao) ? ao : []) {
       const x = byCamp.get(o.campaign) || { orders: 0, sum: 0 };
@@ -19884,9 +19924,9 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       x.sum += o.sum;
       byCamp.set(o.campaign, x);
     }
-    const rows = camps.map((x) => ({ id: x.id, stat: statOf(x.statistics) }));
+    const rows = camps.map((x) => ({ id: x.id, start: x.start_date, stat: statOf(x.statistics) }));
     await snap(acc, "c", rows).catch(() => 0);
-    const s3 = await snapsFor(acc, "c", rows.map((r) => r.id), per);
+    const s3 = await snapsFor(acc, "c", rows.map((r) => r.id), asked);
     const today3 = kyivDay2(now());
     return c.json({
       account: { id: acc.id, name: acc.name },
@@ -19898,7 +19938,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       adOrdersError: Array.isArray(ao) ? "" : ao.error,
       campaigns: camps.map((x, i) => {
         const stat = rows[i].stat;
-        const sp = spendOf(s3, x.id, stat);
+        const sp = spendOf(s3, x.id, stat, x.start_date);
         const budget = num7(x.daily_budget);
         const left = x.current_limit_budget != null ? num7(x.current_limit_budget) : null;
         const todaySpend = left != null && x.status === "active" ? r23(Math.max(0, budget - left)) : sp.today;
@@ -19929,9 +19969,10 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const st = STATUS[c.req.query("status")] ?? "1";
     const ids = String(c.req.query("ids") || "").split(",").map(Number).filter((x) => x > 0).slice(0, 6);
     const items = await Promise.all(ids.map((id) => campaignItems(c, acc, id, st).catch(() => null)));
+    const starts = items.flat().filter(Boolean).map((x) => x.start_date);
     const out = {};
     for (let i = 0; i < ids.length; i++) {
-      out[ids[i]] = items[i] ? await ourOrdersTotal(acc, per, [...new Set(items[i].map((x) => String(x.item_id)))]) : null;
+      out[ids[i]] = items[i] ? await ourOrdersTotal(acc, clampFrom(per, starts), [...new Set(items[i].map((x) => String(x.item_id)))]) : null;
     }
     return c.json({ period: per, campaigns: out });
   });
@@ -19940,15 +19981,17 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const per = range(c);
     const id = Number(c.req.param("id"));
     const st = STATUS[c.req.query("status")] ?? "";
-    const [camp, items, ao] = await Promise.all([
+    const [camp, items] = await Promise.all([
       get(c, acc, `raising-campaigns/${id}?expand=statistics`),
-      campaignItems(c, acc, id, st),
-      adOrders(c, acc, per).catch((e) => ({ error: e.message }))
+      campaignItems(c, acc, id, st)
     ]);
-    const ours = await ourOrders(acc, per, items.map((x) => String(x.item_id)));
-    const rowsS = items.map((x) => ({ id: x.id, campaign: id, stat: statOf(x.stat) }));
+    const perO = clampFrom(per, [camp.start_date, ...items.map((x) => x.start_date)]);
+    const ao = await adOrders(c, acc, perO).catch((e) => ({ error: e.message }));
+    const ours = await ourOrders(acc, perO, items.map((x) => String(x.item_id)));
+    const revs = await reviewsOf(acc, items.map((x) => String(x.item_id)), per).catch(() => /* @__PURE__ */ new Map());
+    const rowsS = items.map((x) => ({ id: x.id, campaign: id, start: x.start_date, stat: statOf(x.stat) }));
     await snap(acc, "i", rowsS).catch(() => 0);
-    await snap(acc, "c", [{ id, stat: statOf(camp.statistics) }]).catch(() => 0);
+    await snap(acc, "c", [{ id, start: camp.start_date, stat: statOf(camp.statistics) }]).catch(() => 0);
     const s3 = await snapsFor(acc, "i", rowsS.map((r) => r.id), per);
     const sc = await snapsFor(acc, "c", [id], per);
     const adBy = /* @__PURE__ */ new Map();
@@ -19975,7 +20018,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
         type: camp.type || "CPC",
         stat: statOf(camp.statistics),
         spend: (() => {
-          const sp = spendOf(sc, id, statOf(camp.statistics));
+          const sp = spendOf(sc, id, statOf(camp.statistics), camp.start_date);
           const left = camp.current_limit_budget != null ? num7(camp.current_limit_budget) : null;
           return { today: left != null && camp.status === "active" ? r23(Math.max(0, num7(camp.daily_budget) - left)) : sp.today, period: sp.period };
         })()
@@ -20002,7 +20045,8 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           end: x.end_date,
           editable: Boolean(x.is_editable),
           stat: statOf(x.stat),
-          spend: spendOf(s3, x.id, statOf(x.stat)),
+          spend: spendOf(s3, x.id, statOf(x.stat), x.start_date),
+          reviews: revs.get(item) || { all: 0, avg: null, period: 0 },
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0 }
         };
       })
@@ -20102,12 +20146,12 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           continue;
         }
         const camps = list.advertisingCampaigns || [];
-        await snap(acc, "c", camps.map((x) => ({ id: x.id, stat: statOf(x.statistics) })));
+        await snap(acc, "c", camps.map((x) => ({ id: x.id, start: x.start_date, stat: statOf(x.statistics) })));
         const have = new Set((await db.all(`SELECT DISTINCT campaign_id FROM mp_ads_snap WHERE account_id = ? AND kind = 'i' AND day = ?`, [acc.id, today3])).map((r) => Number(r.campaign_id)));
         const todo = camps.filter((x) => !have.has(Number(x.id))).slice(0, 5);
         for (const k of todo) {
           const r = await call2(`raising-campaign-items/search?expand=rate&page=1&pageSize=100&campaign_id=${k.id}`);
-          await snap(acc, "i", (r?.advertisingCampaignItems || []).map((x) => ({ id: x.id, campaign: k.id, stat: statOf(x.stat) })));
+          await snap(acc, "i", (r?.advertisingCampaignItems || []).map((x) => ({ id: x.id, campaign: k.id, start: x.start_date, stat: statOf(x.stat) })));
         }
         out.push({ account: acc.id, campaigns: camps.length, items: todo.length });
       } catch (e) {
@@ -20119,6 +20163,43 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
   }
   onCron("market-ads", "\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0420\u043E\u0437\u0435\u0442\u043A\u0438: \u0449\u043E\u0434\u0435\u043D\u043D\u0456 \u0437\u043D\u0456\u043C\u043A\u0438 \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0438 (\u0432\u0438\u0442\u0440\u0430\u0442\u0438 \u0437\u0430 \u0434\u0435\u043D\u044C \u0456 \u043F\u0435\u0440\u0456\u043E\u0434)", cronSnap);
   onCleanup(() => db.run(`DELETE FROM mp_ads_snap WHERE day < ?`, [kyivDay2(now() - 400 * 864e5)]));
+  app.get("/api/mp/ads/spend", async (c) => {
+    const u = c.get("user");
+    if (!(can(u, "analytics") || can(u, "an.view") || can(u, "market.view"))) throw fail(403, "\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043D\u044C\u043E \u043F\u0440\u0430\u0432.");
+    const per = range(c);
+    const today3 = kyivDay2(now());
+    const accs = (await db.all(`SELECT id, name FROM rz_accounts WHERE active = 1 ORDER BY id`)).filter((a) => shopAllowed(u, "rozetka", a.id));
+    const out = [];
+    let total = 0;
+    let known = false;
+    for (const acc of accs) {
+      const ids = (await db.all(`SELECT DISTINCT ref_id FROM mp_ads_snap WHERE account_id = ? AND kind = 'c' AND day <= ?`, [acc.id, nextDay2(per.to)])).map((r) => r.ref_id);
+      if (!ids.length) continue;
+      const s3 = await snapsFor(acc, "c", ids, per);
+      let sum = 0;
+      let any = false;
+      for (const id of ids) {
+        const rows = s3.by.get(Number(id)) || [];
+        const sd = rows.find((r) => r.start_day)?.start_day || "";
+        const a = at(rows, per.from, sd);
+        let b;
+        if (nextDay2(per.to) > today3) {
+          const last = rows.filter((r) => r.day <= today3).sort((x, y) => x.day < y.day ? 1 : -1)[0];
+          b = last ? { money: num7(last.last_money ?? last.money) } : null;
+        } else b = at(rows, nextDay2(per.to), sd);
+        if (a && b) {
+          sum += Math.max(0, b.money - a.money);
+          any = true;
+        }
+      }
+      if (any) {
+        out.push({ id: acc.id, name: acc.name, spend: r23(sum), since: s3.since });
+        total += sum;
+        known = true;
+      }
+    }
+    return c.json({ period: per, total: known ? r23(total) : null, accounts: out });
+  });
 }
 
 // src/modules/market/items.js
@@ -25071,7 +25152,7 @@ var schema13 = {
 // src/modules/market/schema.js
 var schema14 = {
   name: "market",
-  version: 13,
+  version: 14,
   tables: [
     // Реклама Розетки: знімок статистики за весь час (як віддає Розетка) — перший за кожен день (київський).
     // Різниця знімків = витрати / кліки за день чи період (Розетка сама за датами не фільтрує). kind: c — кампанія, i — оголошення (товар у кампанії).
@@ -25214,11 +25295,17 @@ var schema14 = {
   ],
   // після додавання колонок: дублі (кілька замовлень одного покупця) — пошук за останніми 9 цифрами телефону й за активними
   after: [
+    `CREATE INDEX IF NOT EXISTS mp_reviews_goods ON mp_reviews (mp, account_id, goods_id)`,
     `CREATE INDEX IF NOT EXISTS mp_orders_crm ON mp_orders (crm_code)`,
     `CREATE INDEX IF NOT EXISTS mp_orders_p9 ON mp_orders (substr(phone, -9))`,
     `CREATE INDEX IF NOT EXISTS mp_orders_active ON mp_orders (mp, status_group)`
   ],
   columns: [
+    // Реклама: останнє значення дня (для «сьогодні» без запиту до Розетки) і день старту реклами (до нього витрат не було).
+    ["mp_ads_snap", "last_money", "REAL"],
+    ["mp_ads_snap", "last_clicks", "INTEGER"],
+    ["mp_ads_snap", "last_at", "TEXT DEFAULT ''"],
+    ["mp_ads_snap", "start_day", "TEXT DEFAULT ''"],
     // Прив'язка товару, підтверджена людиною (вікно «Підтвердіть товари для LP-CRM») — окремо для кожного магазину;
     // qty — скільки штук основного товару LP-CRM на 1 шт товару маркетплейсу.
     ["mp_items", "qty", "REAL"],

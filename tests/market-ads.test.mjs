@@ -71,6 +71,18 @@ assert.ok(await db.get(`SELECT 1 FROM mp_ads_snap WHERE account_id = 1 AND kind 
 r = await req(`/api/mp/ads/campaign-orders?account=1&${P}&ids=10,11`);
 assert.deepEqual(r.j.campaigns, { 10: { orders: 2, sum: 350 }, 11: { orders: 0, sum: 0 } }, 'усі замовлення товарів кампанії за період (кожне один раз), без скасованих і старих');
 
+// «Весь час»: період з дня старту реклами — витрати за період = за весь час (на старті 0)
+r = await req(`/api/mp/ads/campaigns?account=1&from=2024-01-01&to=2026-11-28`);
+assert.deepEqual(r.j.campaigns.map((x) => x.spend.period), [250, 0], 'весь час — витрати від старту');
+// «Аналітика»: витрати на рекламу за період зі знімків (без запитів до Розетки)
+let sp = await req(`/api/mp/ads/spend?from=2026-11-20&to=2026-11-28`);
+assert.equal(sp.status, 200, JSON.stringify(sp.j));
+assert.equal(sp.j.total, 150, 'кінець (останній знімок сьогодні) − початок (20.11)');
+sp = await req(`/api/mp/ads/spend?from=2024-01-01&to=2026-11-28`);
+assert.equal(sp.j.total, 250, 'весь час');
+
+// відгуки на товар 111: 3 (оцінки 5, 4, без оцінки), один за період
+await db.run(`INSERT INTO mp_reviews (mp, account_id, id, goods_id, mark, created_at) VALUES ('rozetka', 1, 'r1', '111', 5, '2026-11-25 10:00:00'), ('rozetka', 1, 'r2', '111', 4, '2026-10-01 10:00:00'), ('rozetka', 1, 'r3', '111', 0, '2026-09-01 10:00:00'), ('rozetka', 2, 'r4', '111', 1, '2026-11-25 10:00:00')`);
 // ---------- товари кампанії ----------
 r = await req(`/api/mp/ads/campaigns/10?account=1&${P}`);
 assert.equal(r.status, 200, JSON.stringify(r.j));
@@ -79,6 +91,7 @@ assert.deepEqual([a.name, a.rate, a.rate_min, a.price, a.price_old, a.stat.click
 assert.deepEqual(a.period, { ad_orders: 1, ad_sum: 200, orders: 2, qty: 3, sum: 300 });
 assert.deepEqual(a.spend, { today: 0, period: 110, period_clicks: 25 }, 'оголошення: сьогодні з першого знімка дня, за період — різниця знімків');
 assert.deepEqual(b.spend, { today: 0, period: null, period_clicks: null });
+assert.deepEqual([a.reviews, b.reviews], [{ all: 3, avg: 4.5, period: 1 }, { all: 0, avg: null, period: 0 }], 'відгуки: лише цього магазину; середня — з оцінкою');
 assert.deepEqual(r.j.campaign.spend, { today: 479.5, period: 150 });
 assert.deepEqual([b.name, b.period.orders, b.period.ad_orders], ['Пилосос сірий', 1, 1]);
 
