@@ -18,6 +18,7 @@ await ord('o4', '2026-11-10', [{ id: '111', name: 'A', qty: 1, price: 100 }]); /
 
 const ok = (content) => new Response(JSON.stringify({ success: true, content }));
 const seen = [];
+const graphQ = [];
 const puts = [];
 const fetchFn = async (url, opts = {}) => {
   const u = new URL(url);
@@ -25,8 +26,16 @@ const fetchFn = async (url, opts = {}) => {
   if (opts.method === 'PUT') { puts.push([u.pathname, JSON.parse(opts.body), opts.headers.Authorization]); return ok({ id: 1 }); }
   if (u.searchParams.get('x') === 'deny' || (u.hostname === 'api-seller.rozetka.com.ua' && globalThis.DENY)) return new Response(JSON.stringify({ success: false, errors: { message: 'access_denied', code: 1010, description: 'В доступі відмовлено' } }));
   if (u.pathname === '/raising-campaigns/search') return ok({ advertisingCampaigns: [
-    { id: 10, title: 'Пилососи', start_date: '2026-09-22', end_date: '2029-09-22', daily_budget: 600, current_limit_budget: '120.50', status: 'active', type: 'CPC', is_editable: true, items_count: 2, statistics: { views: 1000, clicks: 50, money: '250.00', transactions: 5, cpo: '50.00', cpc: '5.00' } },
+    { id: 10, title: 'Пилососи', start_date: '2026-09-22', end_date: '2029-09-22', daily_budget: 600, current_limit_budget: globalThis.LEFT10 ?? '120.50', status: 'active', type: 'CPC', is_editable: true, items_count: 2, statistics: { views: 1000, clicks: 50, money: '250.00', transactions: 5, cpo: '50.00', cpc: '5.00' } },
     { id: 11, title: 'Порожня', start_date: '2026-09-22', end_date: '2029-09-22', daily_budget: 100, status: 'active', items_count: 0, statistics: {} }], _meta: { pageCount: 1 } });
+  if (u.pathname === '/promo-analytics/widgets/date-for-graph' && globalThis.GRAPH) {
+    graphQ.push(Object.fromEntries(u.searchParams));
+    assert.ok(u.searchParams.get('date_to') <= '2026-11-27', 'графік — лише до вчора');
+    const camp = u.searchParams.get('campaign');
+    const goods = u.searchParams.get('goods_id');
+    const money = opts.headers?.Authorization === 'Bearer tok2' ? [] : goods === '222' ? [{ start_period: '2026-11-25', sum: '30.50' }] : camp === '10' ? [{ start_period: '2026-11-20', sum: '60.00' }, { start_period: '2026-11-21', sum: 80 }] : !camp ? [{ start_period: '2026-11-20', sum: '400' }] : [];
+    return ok({ views: money.map((x) => ({ ...x, sum: 100 })), clicks: money.map((x) => ({ ...x, sum: 3 })), money });
+  }
   if (u.pathname === '/balances/balance-ads') return ok({ balance: -176.59 });
   if (u.pathname === '/raising/common/adv-balance-credit-limit') return ok({ limit: 30000 });
   if (u.pathname === '/promo-analytics/order/search') {
@@ -45,10 +54,11 @@ const fetchFn = async (url, opts = {}) => {
       { id: 2, campaign_id: 10, item_id: 222, max_day_money: '5.50', status: 'active', stat: { clicks: 20, views: 400, money: '100.00', transactions: 2, cpo: '50.00', cpc: '5.00' }, is_editable: true,
         item: { id: 222, name: 'Пилосос сірий', price: '9499.00' }, rate: { min: '1.70', current: '5.50' } }], _meta: { pageCount: 1 } });
   }
-  if (u.pathname === '/raising-campaigns/10') return ok({ id: 10, title: 'Пилососи', start_date: '2026-09-22', end_date: '2029-09-22', daily_budget: 600, current_limit_budget: '120.50', status: 'active', statistics: { views: 1000, clicks: 50, money: '250.00', transactions: 5, cpo: '50.00', cpc: '5.00' } });
+  if (u.pathname === '/raising-campaigns/10') return ok({ id: 10, title: 'Пилососи', start_date: '2026-09-22', end_date: '2029-09-22', daily_budget: 600, current_limit_budget: globalThis.LEFT10 ?? '120.50', status: 'active', statistics: { views: 1000, clicks: 50, money: '250.00', transactions: 5, cpo: '50.00', cpc: '5.00' } });
   return new Response('{}', { status: 404 });
 };
-const shared = { clock: () => Date.parse('2026-11-28T10:00:00Z') };
+let NOW = Date.parse('2026-11-28T10:00:00Z');
+const shared = { clock: () => NOW };
 const mk = () => createApp({ db, fetchFn, shared });
 const setup = await mk().request('/api/auth/setup', { method: 'POST', body: JSON.stringify({ login: 'owner', password: 'secret123' }), headers: { 'Content-Type': 'application/json' } });
 const H = { 'Content-Type': 'application/json', Cookie: setup.headers.get('set-cookie').split(';')[0] };
@@ -70,6 +80,18 @@ assert.equal(r.j.campaigns[1].spend.period, null, 'немає знімка на 
 assert.ok(await db.get(`SELECT 1 FROM mp_ads_snap WHERE account_id = 1 AND kind = 'c' AND ref_id = 10 AND day = '2026-11-28'`), 'знімок за сьогодні');
 r = await req(`/api/mp/ads/campaign-orders?account=1&${P}&ids=10,11`);
 assert.deepEqual(r.j.campaigns, { 10: { orders: 2, sum: 350 }, 11: { orders: 0, sum: 0 } }, 'усі замовлення товарів кампанії за період (кожне один раз), без скасованих і старих');
+
+// бюджет на день вичерпано: час першого знімка з залишком ≤ 0 (точно — бачили перехід з > 0)
+assert.equal(k.exhausted, null);
+globalThis.LEFT10 = '-2.10'; NOW = Date.parse('2026-11-28T12:15:00Z');
+r = await req(`/api/mp/ads/campaigns?account=1&${P}`);
+assert.deepEqual(r.j.campaigns[0].exhausted, { at: '2026-11-28T12:15:00.000Z', exact: true });
+NOW = Date.parse('2026-11-28T12:30:00Z');
+r = await req(`/api/mp/ads/campaigns/10?account=1&${P}`);
+assert.deepEqual(r.j.campaign.exhausted, { at: '2026-11-28T12:15:00.000Z', exact: true }, 'у кампанії — той самий час, не переписується');
+globalThis.LEFT10 = '50'; r = await req(`/api/mp/ads/campaigns?account=1&${P}`);
+assert.equal(r.j.campaigns[0].exhausted, null, 'бюджет підняли — позначку знято');
+globalThis.LEFT10 = undefined; NOW = Date.parse('2026-11-28T10:00:00Z');
 
 // «Весь час»: період з дня старту реклами — витрати за період = за весь час (на старті 0)
 r = await req(`/api/mp/ads/campaigns?account=1&from=2024-01-01&to=2026-11-28`);
@@ -94,6 +116,30 @@ assert.deepEqual(b.spend, { today: 0, period: null, period_clicks: null });
 assert.deepEqual([a.reviews, b.reviews], [{ all: 3, avg: 4.5, period: 1 }, { all: 0, avg: null, period: 0 }], 'відгуки: лише цього магазину; середня — з оцінкою');
 assert.deepEqual(r.j.campaign.spend, { today: 479.5, period: 150 });
 assert.deepEqual([b.name, b.period.orders, b.period.ad_orders], ['Пилосос сірий', 1, 1]);
+
+// ---------- витрати за минулі дні — з графіка «Аналітика реклами» Розетки ----------
+globalThis.GRAPH = true;
+await db.run(`DELETE FROM mp_ads_snap WHERE kind = 'c' AND ref_id = 10 AND day = '2026-11-20'`);
+r = await req(`/api/mp/ads/campaigns/10?account=1&${P}`);
+assert.deepEqual(r.j.campaign.spend, { today: 479.5, period: 140 }, 'немає знімка на початок — минулі дні з графіка Розетки (період до вчора)');
+assert.deepEqual(graphQ.at(-1), { date_from: '2026-11-20', date_to: '2026-11-27', interval: 'day', campaign: '10' });
+r = await req(`/api/mp/ads/campaigns/10?account=1&from=2026-11-20&to=2026-11-28`);
+assert.equal(r.j.campaign.spend.period, 619.5, 'період із сьогодні: минулі дні + сьогодні (бюджет − залишок)');
+r = await req(`/api/mp/ads/past-spend?account=1&from=2026-11-22&to=2026-11-28&campaign=10&goods=222,abc`);
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.deepEqual([r.j.upto, r.j.today, r.j.values], ['2026-11-27', '2026-11-28', { 222: { money: 30.5, clicks: 3 } }], 'товар кампанії — фільтр goods_id');
+assert.deepEqual(graphQ.at(-1), { date_from: '2026-11-22', date_to: '2026-11-27', interval: 'day', campaign: '10', goods_id: '222' });
+r = await req(`/api/mp/ads/past-spend?account=1&from=2026-11-28&to=2026-11-28&ids=10,11`);
+assert.deepEqual(r.j.values, { 10: { money: 0, clicks: 0 }, 11: { money: 0, clicks: 0 } }, 'лише сьогодні — без запитів до графіка');
+const nG = graphQ.length;
+r = await req(`/api/mp/ads/past-spend?account=1&from=2026-11-22&to=2026-11-28&campaign=10&goods=222`);
+assert.equal(graphQ.length, nG, 'минулі дні — з кешу');
+sp = await req(`/api/mp/ads/spend?from=2026-11-20&to=2026-11-28`);
+assert.equal(sp.j.total, 400, 'Аналітика: графік магазину (минулі дні) + сьогодні зі знімків');
+assert.deepEqual(graphQ.at(-1), { date_from: '2026-11-20', date_to: '2026-11-27', interval: 'day' });
+sp = await req(`/api/mp/ads/spend?from=2024-01-01&to=2026-11-28`);
+assert.equal(graphQ.at(-1).date_from, '2026-09-22', 'весь час — з першого старту кампаній, не з 2024 року');
+globalThis.GRAPH = false;
 
 // ---------- немає доступу; чужий магазин ----------
 globalThis.DENY = true;
