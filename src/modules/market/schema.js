@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'market',
-  version: 14,
+  version: 15,
   tables: [
   // Реклама Розетки: знімок статистики за весь час (як віддає Розетка) — перший за кожен день (київський).
   // Різниця знімків = витрати / кліки за день чи період (Розетка сама за датами не фільтрує). kind: c — кампанія, i — оголошення (товар у кампанії).
@@ -158,6 +158,10 @@ export const schema = {
     ['mp_ads_snap', 'last_clicks', 'INTEGER'],
     ['mp_ads_snap', 'last_at', "TEXT DEFAULT ''"],
     ['mp_ads_snap', 'start_day', "TEXT DEFAULT ''"],
+    // Кампанія: залишок бюджету на день при останньому знімку і коли сьогодні його вичерпано (exact = бачили перехід з >0 до ≤0).
+    ['mp_ads_snap', 'last_left', 'REAL'],
+    ['mp_ads_snap', 'exhausted_at', "TEXT DEFAULT ''"],
+    ['mp_ads_snap', 'exhausted_exact', 'INTEGER DEFAULT 0'],
     // Прив'язка товару, підтверджена людиною (вікно «Підтвердіть товари для LP-CRM») — окремо для кожного магазину;
     // qty — скільки штук основного товару LP-CRM на 1 шт товару маркетплейсу.
     ['mp_items', 'qty', 'REAL'],
