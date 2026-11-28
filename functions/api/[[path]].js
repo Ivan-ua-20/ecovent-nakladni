@@ -19803,7 +19803,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
   async function snapsFor(acc, kind, ids, { from, to }) {
     const lo = new Date(Date.parse(`${from}T12:00:00Z`) - 60 * 864e5).toISOString().slice(0, 10);
     const rows = ids.length ? await db.all(
-      `SELECT ref_id, day, money, clicks, last_money, last_clicks, start_day FROM mp_ads_snap
+      `SELECT ref_id, day, money, clicks, last_money, last_clicks, start_day, at FROM mp_ads_snap
       WHERE account_id = ? AND kind = ? AND day >= ? AND day <= ? AND ref_id IN (SELECT value FROM json_each(?))`,
       [acc.id, kind, lo, nextDay2(to), JSON.stringify(ids.map(Number))]
     ) : [];
@@ -19822,11 +19822,28 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const t = at(rows, s3.today, sd);
     const a = at(rows, s3.from, sd);
     const b = nextDay2(s3.to) > s3.today ? { money: stat.money, clicks: stat.clicks } : at(rows, nextDay2(s3.to), sd);
+    const first = rows.find((r) => r.day === s3.today);
+    const late = Boolean(first?.at) && kyivMinutes(first.at) > 40;
     return {
       today: t ? r23(Math.max(0, stat.money - t.money)) : null,
+      today_from: late ? first.at : "",
       period: a && b ? r23(Math.max(0, b.money - a.money)) : null,
       period_clicks: a && b ? Math.max(0, b.clicks - a.clicks) : null
     };
+  }
+  function kyivMinutes(iso) {
+    const [h10, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)).split(":").map(Number);
+    return h10 % 24 * 60 + m;
+  }
+  function allocateToday(list, campToday) {
+    if (campToday == null || !list.some((x) => x.spend.today_from)) return list;
+    const seen = list.reduce((t, x) => t + (x.spend.today || 0), 0);
+    if (campToday <= seen + 0.01) return list;
+    const base2 = seen > 0 ? (x) => x.spend.today || 0 : (x) => x.stat.money || 0;
+    const total = list.reduce((t, x) => t + base2(x), 0);
+    if (!(total > 0)) return list;
+    for (const x of list) x.spend = { ...x.spend, today: r23(campToday * base2(x) / total), today_est: true };
+    return list;
   }
   async function pastSpend(call2, accId, { from, to }, { campaign = 0, goods = "" } = {}) {
     const yest = addDays6(kyivDay2(now()), -1);
@@ -20096,7 +20113,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
         stat: campStat,
         spend: campSpend
       },
-      items: items.map((x) => {
+      items: allocateToday(items.map((x) => {
         const it = x.item || {};
         const item = String(x.item_id);
         return {
@@ -20122,7 +20139,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           reviews: revs.get(item) || { all: 0, avg: null, period: 0 },
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0 }
         };
-      })
+      }), campSpend.today)
     });
   });
   app.post("/api/mp/ads/items-bulk", async (c) => {
@@ -20221,7 +20238,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
         const camps = list.advertisingCampaigns || [];
         await snap(acc, "c", camps.map((x) => ({ id: x.id, start: x.start_date, stat: statOf(x.statistics), left: x.current_limit_budget, active: x.status === "active" })));
         const have = new Set((await db.all(`SELECT DISTINCT campaign_id FROM mp_ads_snap WHERE account_id = ? AND kind = 'i' AND day = ?`, [acc.id, today3])).map((r) => Number(r.campaign_id)));
-        const todo = camps.filter((x) => !have.has(Number(x.id))).slice(0, 5);
+        const todo = camps.filter((x) => !have.has(Number(x.id))).slice(0, 12);
         for (const k of todo) {
           const r = await call2(`raising-campaign-items/search?expand=rate&page=1&pageSize=100&campaign_id=${k.id}`);
           await snap(acc, "i", (r?.advertisingCampaignItems || []).map((x) => ({ id: x.id, campaign: k.id, start: x.start_date, stat: statOf(x.stat) })));
