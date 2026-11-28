@@ -29,10 +29,12 @@ export function createMpAdsPage({ can = () => true } = {}) {
   const save = () => { try { localStorage.setItem('mpAds', JSON.stringify({ account: st.account, status: st.status })); } catch { /* */ } };
   const picked = new Set(); // обрані оголошення в кампанії
 
-  const presets = [['today', 'Сьогодні'], ['7', 'Тиждень'], ['30', '30 днів'], ['month', 'Цей місяць'], ['prev', 'Минулий місяць']];
+  const presets = [['today', 'Сьогодні'], ['7', 'Тиждень'], ['30', '30 днів'], ['month', 'Цей місяць'], ['prev', 'Минулий місяць'], ['all', 'Весь час']];
+  const ALL_FROM = '2024-01-01'; // «Весь час»: з початку реклами (до старту кампанії витрат і замовлень з реклами немає)
   const rangeOf = (k) => {
     const t = kyivDay();
     if (k === 'today') return [t, t];
+    if (k === 'all') return [ALL_FROM, t];
     if (k === 'month') return [`${t.slice(0, 7)}-01`, t];
     if (k === 'prev') { const to = addDays(`${t.slice(0, 7)}-01`, -1); return [`${to.slice(0, 7)}-01`, to]; }
     return [addDays(t, -(Number(k) - 1)), t];
@@ -56,7 +58,8 @@ export function createMpAdsPage({ can = () => true } = {}) {
     $$('[data-pr]').forEach((b) => (b.onclick = () => { [st.from, st.to] = rangeOf(b.dataset.pr); reload(); }));
   };
   const qs = (extra = {}) => new URLSearchParams({ account: st.account, from: st.from, to: st.to, status: st.status, ...extra });
-  const note = (since) => `<div class="small muted ad-note">Сині колонки — <b>за обраний період</b>; решта — від Розетки за весь час кампанії. Витрати «сьогодні» і «за період» рахуємо зі щоденних знімків статистики${since ? ` (історія з ${dd(since)}; раніше — «—»)` : ''}. ДРР = витрати за період / сума замовлень з реклами: <span class="ad-g">до 10%</span> · <span class="ad-w">10–20%</span> · <span class="ad-r">понад 20%</span>.</div>`;
+  const note = (since) => (st.from === ALL_FROM ? '<div class="small muted ad-note"><b>Весь час</b>: витрати й замовлення з реклами — від старту кожної кампанії.</div>' : '') + noteP(since);
+  const noteP = (since) => `<div class="small muted ad-note">Сині колонки — <b>за обраний період</b>; решта — від Розетки за весь час кампанії. Витрати «сьогодні» і «за період» рахуємо зі щоденних знімків статистики${since ? ` (історія з ${dd(since)}; раніше — «—»)` : ''}. ДРР = витрати за період / сума замовлень з реклами: <span class="ad-g">до 10%</span> · <span class="ad-w">10–20%</span> · <span class="ad-r">понад 20%</span>.</div>`;
 
   // Вікно з одним числом (бюджет / ставка) + хто змінює в Розетці.
   async function askNumber(title, label, value, hint, submit) {
@@ -193,14 +196,14 @@ export function createMpAdsPage({ can = () => true } = {}) {
     picked.clear();
     const k = d.campaign;
     const again = () => viewCampaign(id);
-    const getters = { rate: (x) => x.rate, clicks: (x) => x.stat.clicks, money: (x) => x.stat.money, today: (x) => x.spend.today, period: (x) => x.spend.period, ad: (x) => x.period.ad_orders, orders: (x) => x.period.orders, cpo: (x) => (x.stat.orders ? x.stat.cpo : null) };
+    const getters = { reviews: (x) => x.reviews?.all ?? 0, start: (x) => Date.parse(x.start || 0) || 0, rate: (x) => x.rate, clicks: (x) => x.stat.clicks, money: (x) => x.stat.money, today: (x) => x.spend.today, period: (x) => x.spend.period, ad: (x) => x.period.ad_orders, orders: (x) => x.period.orders, cpo: (x) => (x.stat.orders ? x.stat.cpo : null) };
     const byAd = new Map(d.items.map((x) => [String(x.id), x]));
     const draw = () => {
       const cur = { sort: st.isort, dir: st.idir };
       const items = sorted(d.items, st.isort, st.idir, getters);
       const editable = d.items.filter((x) => x.editable && x.status !== 'finished');
       $('#adBody').innerHTML = `
-        <div class="head-row" style="margin-top:4px"><h3 style="margin:0">${esc(k.title)} ${badge(k.status)}</h3>
+        <div class="head-row" style="margin-top:4px"><h3 style="margin:0">${esc(k.title)} ${badge(k.status)} <span class="small muted" style="font-weight:400">реклама ${dd(k.start)} – ${dd(k.end)}</span></h3>
           <div class="btn-row">${canEdit() && k.status !== 'finished' ? `<button class="btn" id="adBud">✎ Бюджет</button><button class="btn" id="adCst">${k.status === 'active' ? '⏸ Призупинити' : '▶ Запустити'}</button>` : ''}<a class="btn" href="#/mpads">← До кампаній</a></div></div>
         <div class="ad-kpi">
           <div class="mp-box"><div class="mp-cap">Бюджет на день</div><b>${uah(k.budget)}</b>${k.left_today != null && k.status === 'active' ? `<div class="small ${k.left_today <= 0 ? 'ad-r' : 'muted'}">${k.left_today <= 0 ? 'вичерпано сьогодні' : `залишок ${uah(k.left_today)}`}</div>` : ''}</div>
@@ -217,9 +220,9 @@ export function createMpAdsPage({ can = () => true } = {}) {
           <button class="btn sm" data-bk="active">▶ Запустити</button><button class="btn sm" data-bk="paused">⏸ Призупинити</button></div>` : ''}
         <div class="table-wrap"><table class="list ad-table"><thead><tr>
           ${canEdit() ? `<th><input type="checkbox" id="adAll" aria-label="Обрати всі" ${editable.length && editable.every((x) => picked.has(x.id)) ? 'checked' : ''}></th>` : ''}
-          <th>Товар</th><th class="r">Ціна</th>${th('rate', 'Ставка', cur)}<th>Статус</th><th class="r">Покази</th>${th('clicks', 'Кліки', cur)}<th class="r">CTR</th><th class="r">CPC</th>
+          <th>Товар</th><th class="r">Ціна</th>${th('rate', 'Ставка', cur)}<th>Статус</th>${th('start', 'Період дії', cur, '')}<th class="r">Покази</th>${th('clicks', 'Кліки', cur)}<th class="r">CTR</th><th class="r">CPC</th>
           ${th('money', 'Витрати<br><span class="small">весь час</span>', cur)}${th('today', 'Витрати<br><span class="small">сьогодні</span>', cur)}${th('period', 'Витрати<br><span class="small">за період</span>', cur, 'r ad-per')}
-          <th class="r">Замовл.</th>${th('cpo', 'CPO', cur)}${th('ad', 'З реклами<br><span class="small">за період</span>', cur, 'r ad-per')}${th('orders', 'Усі замовл.<br><span class="small">за період</span>', cur, 'r ad-per')}</tr></thead>
+          <th class="r">Замовл.</th>${th('cpo', 'CPO', cur)}${th('reviews', 'Відгуки', cur)}${th('ad', 'З реклами<br><span class="small">за період</span>', cur, 'r ad-per')}${th('orders', 'Усі замовл.<br><span class="small">за період</span>', cur, 'r ad-per')}</tr></thead>
         <tbody>${items.map((x) => { const ed = canEdit() && x.editable && x.status !== 'finished'; return `<tr class="${picked.has(x.id) ? 'ad-picked' : ''}">
           ${canEdit() ? `<td>${ed ? `<input type="checkbox" data-pick="${x.id}" aria-label="Обрати товар" ${picked.has(x.id) ? 'checked' : ''}>` : ''}</td>` : ''}
           <td><div class="ad-item">${x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : ''}<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>
@@ -227,9 +230,11 @@ export function createMpAdsPage({ can = () => true } = {}) {
           <td class="r nowrap">${uah(x.price)}${x.price_old > x.price ? `<div class="small muted"><s>${uah(x.price_old)}</s></div>` : ''}</td>
           <td class="r nowrap" ${ed ? `data-rate="${x.id}" title="Змінити ставку"` : ''}><b class="${ed ? 'ad-ed' : ''}">${n2(x.rate)}</b><div class="small muted">мін. ${n2(x.rate_min)}</div></td>
           <td>${badge(x.status)}${ed && ['active', 'paused'].includes(x.status) ? `<div><button class="btn sm" data-ist="${x.id}" data-to="${x.status === 'active' ? 'paused' : 'active'}" aria-label="${x.status === 'active' ? 'Призупинити' : 'Запустити'}">${x.status === 'active' ? '⏸' : '▶'}</button></div>` : ''}</td>
+          <td class="nowrap small">з ${dd(x.start)}<div class="muted">до ${dd(x.end)}</div></td>
           <td class="r">${n0(x.stat.views)}</td><td class="r">${n0(x.stat.clicks)}</td><td class="r">${ctr(x.stat)}</td><td class="r">${n2(x.stat.cpc)}</td>
           <td class="r nowrap">${uah(x.stat.money)}</td><td class="r nowrap">${uahN(x.spend.today)}</td><td class="r nowrap ad-per">${uahN(x.spend.period)}</td>
           <td class="r">${x.stat.orders}</td><td class="r">${x.stat.orders ? n2(x.stat.cpo) : '—'}</td>
+          <td class="r nowrap" title="Відгуки на Розетці (з розділу «Відгуки»)"><b>${x.reviews?.all ?? 0}</b>${x.reviews?.avg ? ` <span class="small">★ ${nf.format(x.reviews.avg)}</span>` : ''}${x.reviews?.period ? `<div class="small ad-g">+${x.reviews.period} за період</div>` : ''}</td>
           <td class="r ad-per"><b>${x.period.ad_orders}</b>${x.period.ad_sum ? `<div class="small muted">${uah(x.period.ad_sum)}</div>` : ''}</td>
           <td class="r ad-per"><b>${x.period.orders}</b>${x.period.qty > x.period.orders ? `<div class="small muted">${n0(x.period.qty)} шт</div>` : ''}${x.period.sum ? `<div class="small muted">${uah(x.period.sum)}</div>` : ''}</td>
         </tr>`; }).join('')}</tbody></table></div>`;

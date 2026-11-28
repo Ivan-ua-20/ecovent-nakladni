@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'market',
-  version: 13,
+  version: 14,
   tables: [
   // Реклама Розетки: знімок статистики за весь час (як віддає Розетка) — перший за кожен день (київський).
   // Різниця знімків = витрати / кліки за день чи період (Розетка сама за датами не фільтрує). kind: c — кампанія, i — оголошення (товар у кампанії).
@@ -147,11 +147,17 @@ export const schema = {
   ],
   // після додавання колонок: дублі (кілька замовлень одного покупця) — пошук за останніми 9 цифрами телефону й за активними
   after: [
+    `CREATE INDEX IF NOT EXISTS mp_reviews_goods ON mp_reviews (mp, account_id, goods_id)`,
     `CREATE INDEX IF NOT EXISTS mp_orders_crm ON mp_orders (crm_code)`,
     `CREATE INDEX IF NOT EXISTS mp_orders_p9 ON mp_orders (substr(phone, -9))`,
     `CREATE INDEX IF NOT EXISTS mp_orders_active ON mp_orders (mp, status_group)`,
   ],
   columns: [
+    // Реклама: останнє значення дня (для «сьогодні» без запиту до Розетки) і день старту реклами (до нього витрат не було).
+    ['mp_ads_snap', 'last_money', 'REAL'],
+    ['mp_ads_snap', 'last_clicks', 'INTEGER'],
+    ['mp_ads_snap', 'last_at', "TEXT DEFAULT ''"],
+    ['mp_ads_snap', 'start_day', "TEXT DEFAULT ''"],
     // Прив'язка товару, підтверджена людиною (вікно «Підтвердіть товари для LP-CRM») — окремо для кожного магазину;
     // qty — скільки штук основного товару LP-CRM на 1 шт товару маркетплейсу.
     ['mp_items', 'qty', 'REAL'],

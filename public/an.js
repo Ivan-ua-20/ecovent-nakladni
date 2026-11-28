@@ -420,6 +420,26 @@ export function createAnalyticsUI(ctx) {
     return `<span class="d ${good ? 'good' : 'bad'}"><span aria-hidden="true">${up ? '▲' : '▼'}</span> ${pp ? `${nf1.format(Math.abs(dlt))} п.п.` : pct1(Math.abs(dlt))}</span>`;
   }
 
+  // Плитка «Витрати на рекламу Розетки» за період (рахує сервіс зі щоденних знімків) і ДРР від обороту без відмов.
+  const adsCache = new Map();
+  async function adsTile(d) {
+    if (d.own || !d.range?.from) return;
+    const key = `${d.range.from}|${d.range.to}`;
+    let s = adsCache.get(key);
+    if (!s) {
+      s = await api('GET', `/api/mp/ads/spend?from=${encodeURIComponent(d.range.from)}&to=${encodeURIComponent(d.range.to)}`).catch(() => null);
+      adsCache.set(key, s);
+    }
+    const box = $('#anBody .kpis');
+    if (!s || s.total == null || !box || box.querySelector('.kpi-ads')) return;
+    const net = d.kpi?.cur?.net || 0;
+    const drr = net > 0 ? Math.round((s.total / net) * 1000) / 10 : null;
+    const since = s.accounts.map((a) => a.since).sort()[0];
+    box.insertAdjacentHTML('beforeend', `<div class="kpi kpi-ads"><div class="kpi-l">Витрати на рекламу Розетки</div><div class="kpi-v">${uah(s.total)}</div>
+      <div class="kpi-m">${drr != null ? `${nf1.format(drr)}% від обороту без відмов` : ''}</div>
+      <div class="kpi-s"><span class="muted">${s.accounts.map((a) => `${esc(a.name)}: ${uah(a.spend)}`).join(' · ')}${since && since > d.range.from ? ` · рахуємо з ${since.split('-').reverse().join('.')}` : ''}</span></div></div>`);
+  }
+
   function renderBody(d) {
     const c = d.kpi.cur;
     const p = d.kpi.prev;
@@ -490,6 +510,7 @@ export function createAnalyticsUI(ctx) {
       </div>
       ${topTable(d.top)}`;
 
+    adsTile(d);
     $$('[data-m]').forEach((b) => (b.onclick = () => { ui.metric = b.dataset.m; persist(); renderBody(lastData); }));
     $$('[data-c]').forEach((b) => (b.onclick = () => { ui.cumulative = b.dataset.c === '1'; persist(); renderBody(lastData); }));
     const tg = $('#anTgt'); if (tg) tg.onchange = () => { ui.showTarget = tg.checked; persist(); renderBody(lastData); };
