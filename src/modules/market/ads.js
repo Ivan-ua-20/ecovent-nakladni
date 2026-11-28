@@ -3,11 +3,7 @@
 //   raising-campaigns/search            — кампанії зі статистикою за весь час (views, clicks, money, transactions, cpo, cpc);
 //   raising-campaign-items/search       — товари кампанії: ставка (rate.min/current), статус, статистика, товар;
 //   promo-analytics/order/search        — замовлення з реклами за період (кампанія, товар, сума);
-//   balances/balance-ads, raising/common/adv-balance-credit-limit — рекламний баланс і ліміт;
-//   promo-analytics/widgets/date-for-graph — «Аналітика реклами → Динаміка показників»: покази, кліки, витрати ПО ДНЯХ
-//     (date_from, date_to — до вчора, ≤90 днів; interval=day; фільтри campaign, goods_id) → { money: [{ start_period, sum }], clicks, views… }.
-// Витрати за період = минулі дні з date-for-graph + сьогодні (бюджет − залишок / наші знімки). Якщо Розетка не віддала графік —
-// рахуємо зі щоденних знімків (mp_ads_snap).
+//   balances/balance-ads, raising/common/adv-balance-credit-limit — рекламний баланс і ліміт.
 // Наша колонка «Усі замовлення за період» — з mp_orders (усі замовлення товару в магазині за обрані дати, без скасованих).
 // Доступ: розділ «Маркетплейси» і магазин; запити — особистим входом у Розетку (rzAct), якщо підключено, інакше службовим.
 // Розетка відповідає «access_denied» — вхід без прав на рекламу (Налаштування → Менеджери в кабінеті Розетки).
@@ -19,22 +15,20 @@ import { logAudit } from '../../core/requisites.js';
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const STATUS = { active: '1', paused: '0', finished: '2' };
 const TTL = 5 * 60 * 1000;
-const PAST_TTL = 30 * 60 * 1000; // витрати за минулі дні не змінюються
 const AD_STATUS = { paused: 0, active: 1, finished: 2 }; // як у кабінеті Розетки
 const money2 = (v) => Math.round(Number(String(v ?? '').replace(',', '.')) * 100) / 100;
 
 // Київський день (YYYY-MM-DD) для моменту ms.
 const kyivDay = (ms = Date.now()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date(ms));
-const addDays = (d, k) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 86400e3).toISOString().slice(0, 10);
-const nextDay = (d) => addDays(d, 1);
+const nextDay = (d) => new Date(Date.parse(`${d}T12:00:00Z`) + 86400e3).toISOString().slice(0, 10);
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
 export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared = {}, onCron = () => {}, onCleanup = () => {}, now = () => Date.now() }) {
   shared.adsCache ||= new Map();
   const cache = shared.adsCache;
-  const cached = async (key, fn, ttl = TTL) => {
+  const cached = async (key, fn) => {
     const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < ttl) return hit.value;
+    if (hit && Date.now() - hit.at < TTL) return hit.value;
     const value = await fn();
     cache.set(key, { at: Date.now(), value });
     if (cache.size > 300) cache.delete(cache.keys().next().value);
@@ -193,39 +187,6 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     };
   }
 
-  // ---------------------------------------------------------------- витрати за минулі дні — від Розетки (графік «Аналітика реклами»)
-  // call(path) → content. Діапазон обрізаємо до вчора; довгий — частинами по 90 днів (як дозволяє кабінет), до 6 частин.
-  // Повертає { money, clicks } або кидає помилку (тоді рахуємо зі знімків).
-  async function pastSpend(call, accId, { from, to }, { campaign = 0, goods = '' } = {}) {
-    const yest = addDays(kyivDay(now()), -1);
-    const end = to < yest ? to : yest;
-    if (from > end) return { money: 0, clicks: 0 };
-    if ((Date.parse(end) - Date.parse(from)) / 86400e3 >= 6 * 90) throw new Error('Завеликий період для графіка Розетки.');
-    return cached(`pg|${accId}|${campaign}|${goods}|${from}|${end}`, async () => {
-      let money = 0;
-      let clicks = 0;
-      for (let a = from; a <= end;) {
-        const b = addDays(a, 89) < end ? addDays(a, 89) : end;
-        const q = new URLSearchParams({ date_from: a, date_to: b, interval: 'day' });
-        if (campaign) q.set('campaign', String(campaign));
-        if (goods) q.set('goods_id', String(goods));
-        const g = await call(`promo-analytics/widgets/date-for-graph?${q}`);
-        if (!Array.isArray(g?.money)) throw new Error('Розетка не віддала витрати по днях.');
-        money += g.money.reduce((t, x) => t + money2(x?.sum || 0), 0);
-        clicks += (Array.isArray(g.clicks) ? g.clicks : []).reduce((t, x) => t + (Number(x?.sum) || 0), 0);
-        a = nextDay(b);
-      }
-      return { money: r2(money), clicks };
-    }, PAST_TTL);
-  }
-  // Витрати за період = минулі дні (past) + сьогодні, якщо період його містить. Захист: більше, ніж за весь час, — фільтр Розетки
-  // не спрацював (напр. повернула суму магазину замість кампанії) → не довіряємо.
-  function withToday(past, todaySpend, per, allTime) {
-    if (!past || past.money > allTime + 1) return null;
-    if (per.to < kyivDay(now())) return r2(past.money);
-    return todaySpend == null ? null : r2(past.money + todaySpend);
-  }
-
   // Товари кампанії (усі сторінки) — кеш 5 хв.
   const campaignItems = (c, acc, id, status) => cached(`ci|${acc.id}|${id}|${status}`, async () => {
     const out = [];
@@ -352,7 +313,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     const exh = await exhaustedToday(acc, rows.map((r) => r.id)).catch(() => new Map());
     const today = kyivDay(now());
     return c.json({
-      account: { id: acc.id, name: acc.name }, period: per, today, status: c.req.query('status') || 'active', history_since: s.since,
+      account: { id: acc.id, name: acc.name }, period: per, status: c.req.query('status') || 'active', history_since: s.since,
       balance: bal?.balance ?? null, limit: limit?.limit ?? null, adOrdersError: Array.isArray(ao) ? '' : ao.error,
       campaigns: camps.map((x, i) => {
         const stat = rows[i].stat;
@@ -388,23 +349,6 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     return c.json({ period: per, campaigns: out });
   });
 
-  // Витрати за минулі дні періоду з графіка Розетки — для рядків, де зі знімків невідомо (сторінка дозавантажує частинами).
-  // Кампанії: ids=10,11. Товари кампанії: campaign=10&goods=111,222 (goods — ID товару Розетки). До 8 за запит.
-  // Відповідь: { upto: останній день з Розетки, values: { id: { money, clicks } | null } }; сьогоднішні витрати додає сторінка.
-  app.get('/api/mp/ads/past-spend', async (c) => {
-    const acc = await accFor(c);
-    const per = range(c);
-    const campaign = Number(c.req.query('campaign')) || 0;
-    const list = String(c.req.query(campaign ? 'goods' : 'ids') || '').split(',').map((x) => x.trim()).filter((x) => /^\d+$/.test(x)).slice(0, 8);
-    const call = (p) => get(c, acc, p);
-    const values = {};
-    await Promise.all(list.map(async (x) => {
-      values[x] = await pastSpend(call, acc.id, per, campaign ? { campaign, goods: x } : { campaign: x }).catch((e) => { if (e.pending) throw e; return null; });
-    }));
-    const yest = addDays(kyivDay(now()), -1);
-    return c.json({ period: per, today: kyivDay(now()), upto: per.to < yest ? per.to : yest, values });
-  });
-
   // ---------------------------------------------------------------- товари кампанії
   app.get('/api/mp/ads/campaigns/:id{[0-9]+}', async (c) => {
     const acc = await accFor(c);
@@ -424,16 +368,8 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     await snap(acc, 'c', [{ id, start: camp.start_date, stat: statOf(camp.statistics), left: camp.current_limit_budget, active: camp.status === 'active' }]).catch(() => 0);
     const s = await snapsFor(acc, 'i', rowsS.map((r) => r.id), per);
     const sc = await snapsFor(acc, 'c', [id], per);
-    const exhC = (await exhaustedToday(acc, [id]).catch(() => new Map())).get(id) || null;
-    // витрати кампанії: сьогодні — бюджет − залишок; за період — зі знімків, а коли їх бракує — минулі дні з графіка Розетки
-    const campStat = statOf(camp.statistics);
     const left = camp.current_limit_budget != null ? num(camp.current_limit_budget) : null;
-    const spC = spendOf(sc, id, campStat, camp.start_date);
-    const campSpend = { today: left != null && camp.status === 'active' ? r2(Math.max(0, num(camp.daily_budget) - left)) : spC.today, period: spC.period };
-    if (campSpend.period == null) {
-      const past = await pastSpend((p) => get(c, acc, p), acc.id, per, { campaign: id }).catch((e) => { if (e.pending) throw e; return null; });
-      campSpend.period = withToday(past, campSpend.today, per, campStat.money);
-    }
+    const exhC = (await exhaustedToday(acc, [id]).catch(() => new Map())).get(id) || null;
     const adBy = new Map();
     for (const o of Array.isArray(ao) ? ao : []) {
       if (o.campaign !== id) continue;
@@ -442,9 +378,11 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
       adBy.set(o.item, x);
     }
     return c.json({
-      account: { id: acc.id, name: acc.name }, period: per, today: kyivDay(now()), adOrdersError: Array.isArray(ao) ? '' : ao.error, history_since: s.since,
+      account: { id: acc.id, name: acc.name }, period: per, adOrdersError: Array.isArray(ao) ? '' : ao.error, history_since: s.since,
       campaign: { id: camp.id, title: camp.title, start: camp.start_date, end: camp.end_date, budget: num(camp.daily_budget), left_today: left, exhausted: left != null && left <= 0 ? exhC : null,
-        status: camp.status, type: camp.type || 'CPC', stat: campStat, spend: campSpend },
+        status: camp.status, type: camp.type || 'CPC', stat: statOf(camp.statistics),
+        spend: (() => { const sp = spendOf(sc, id, statOf(camp.statistics), camp.start_date);
+          return { today: left != null && camp.status === 'active' ? r2(Math.max(0, num(camp.daily_budget) - left)) : sp.today, period: sp.period }; })() },
       items: items.map((x) => {
         const it = x.item || {};
         const item = String(x.item_id);
@@ -554,40 +492,18 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
   // знімки тримаємо рік (для порівняння періодів)
   onCleanup(() => db.run(`DELETE FROM mp_ads_snap WHERE day < ?`, [kyivDay(now() - 400 * 86400e3)]));
 
-  // ---------------------------------------------------------------- для «Аналітики»: витрати на рекламу за період
-  // Сума по всіх магазинах Розетки (до яких є доступ): минулі дні — з графіка Розетки (1 запит на магазин, кеш 30 хв),
-  // сьогодні — зі знімків (останній − перший знімок дня). Якщо графік недоступний — зі знімків: на кінець періоду − на початок.
-  async function spendViaRozetka(acc, per, today) {
-    if (shared.adsDenied.get(acc.id) === today) return null;
-    const call = async (path) => {
-      const r = await rzCall(acc, (t) => rzAdsGet(fetchFn, t, path));
-      if (r?.json?.success) return r.json.content;
-      throw new Error(r?.json?.errors?.description || r?.json?.errors?.message || `помилка ${r?.status}`);
-    };
-    // «Весь час» — з найранішого старту кампаній магазину (до нього витрат немає), щоб не перебирати роки по 90 днів
-    const st0 = (await db.get(`SELECT MIN(start_day) AS d FROM mp_ads_snap WHERE account_id = ? AND kind = 'c' AND start_day != ''`, [acc.id]))?.d;
-    const from = st0 && st0 > per.from ? (st0 > per.to ? per.to : st0) : per.from;
-    const past = await pastSpend(call, acc.id, { from, to: per.to });
-    let sum = past.money;
-    if (per.to >= today && per.from <= today) {
-      const t = await db.get(`SELECT SUM(MAX(0, COALESCE(last_money, money) - money)) AS s FROM mp_ads_snap WHERE account_id = ? AND kind = 'c' AND day = ?`, [acc.id, today]);
-      sum += num(t?.s);
-    }
-    return r2(sum);
-  }
+  // ---------------------------------------------------------------- для «Аналітики»: витрати на рекламу за період (зі знімків, без запитів до Розетки)
+  // Сума по кампаніях усіх магазинів Розетки (до яких є доступ): значення на кінець періоду − на початок.
   app.get('/api/mp/ads/spend', async (c) => {
     const u = c.get('user');
     if (!(can(u, 'analytics') || can(u, 'an.view') || can(u, 'market.view'))) throw fail(403, 'Недостатньо прав.');
     const per = range(c);
     const today = kyivDay(now());
-    const accs = (await db.all(`SELECT * FROM rz_accounts WHERE active = 1 ORDER BY id`)).filter((a) => shopAllowed(u, 'rozetka', a.id));
+    const accs = (await db.all(`SELECT id, name FROM rz_accounts WHERE active = 1 ORDER BY id`)).filter((a) => shopAllowed(u, 'rozetka', a.id));
     const out = [];
     let total = 0;
     let known = false;
     for (const acc of accs) {
-      // спершу — минулі дні з графіка Розетки (службовим входом) + сьогодні зі знімків; не вийшло — лише зі знімків
-      const viaRz = await spendViaRozetka(acc, per, today).catch((e) => { if (e.pending) throw e; return null; });
-      if (viaRz != null) { if (viaRz > 0) out.push({ id: acc.id, name: acc.name, spend: viaRz, since: per.from }); total += viaRz; known = true; continue; }
       const ids = (await db.all(`SELECT DISTINCT ref_id FROM mp_ads_snap WHERE account_id = ? AND kind = 'c' AND day <= ?`, [acc.id, nextDay(per.to)])).map((r) => r.ref_id);
       if (!ids.length) continue;
       const s = await snapsFor(acc, 'c', ids, per);
