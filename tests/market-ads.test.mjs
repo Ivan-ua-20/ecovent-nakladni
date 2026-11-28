@@ -111,8 +111,10 @@ assert.equal(r.status, 200, JSON.stringify(r.j));
 const [a, b] = r.j.items;
 assert.deepEqual([a.name, a.rate, a.rate_min, a.price, a.price_old, a.stat.clicks], ['Пилосос білий', 6.5, 1.7, 9499, 11100, 30]);
 assert.deepEqual(a.period, { ad_orders: 1, ad_sum: 200, orders: 2, qty: 3, sum: 300 });
-assert.deepEqual(a.spend, { today: 0, period: 110, period_clicks: 25 }, 'оголошення: сьогодні з першого знімка дня, за період — різниця знімків');
-assert.deepEqual(b.spend, { today: 0, period: null, period_clicks: null });
+// перший знімок товарів сьогодні зроблено вдень (неповний) — точні витрати кампанії за сьогодні (600 − 120,5 = 479,5)
+// розподілено між товарами: від першого знімка ще 0, тож пропорційно до витрат за весь час (150 : 100)
+assert.deepEqual(a.spend, { today: 287.7, today_from: '2026-11-28T12:30:00.000Z', today_est: true, period: 110, period_clicks: 25 }, 'оголошення: сьогодні — розподіл витрат кампанії, за період — різниця знімків');
+assert.deepEqual([b.spend.today, b.spend.today_est, b.spend.period], [191.8, true, null]);
 assert.deepEqual([a.reviews, b.reviews], [{ all: 3, avg: 4.5, period: 1 }, { all: 0, avg: null, period: 0 }], 'відгуки: лише цього магазину; середня — з оцінкою');
 assert.deepEqual(r.j.campaign.spend, { today: 479.5, period: 150 });
 assert.deepEqual([b.name, b.period.orders, b.period.ad_orders], ['Пилосос сірий', 1, 1]);

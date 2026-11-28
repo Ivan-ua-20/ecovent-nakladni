@@ -171,7 +171,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
   // Знімки рядків за [from − 60 днів; to + 1] — для розрахунку на межах періоду.
   async function snapsFor(acc, kind, ids, { from, to }) {
     const lo = new Date(Date.parse(`${from}T12:00:00Z`) - 60 * 86400e3).toISOString().slice(0, 10);
-    const rows = ids.length ? await db.all(`SELECT ref_id, day, money, clicks, last_money, last_clicks, start_day FROM mp_ads_snap
+    const rows = ids.length ? await db.all(`SELECT ref_id, day, money, clicks, last_money, last_clicks, start_day, at FROM mp_ads_snap
       WHERE account_id = ? AND kind = ? AND day >= ? AND day <= ? AND ref_id IN (SELECT value FROM json_each(?))`,
     [acc.id, kind, lo, nextDay(to), JSON.stringify(ids.map(Number))]) : [];
     const by = new Map();
@@ -186,11 +186,32 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     const t = at(rows, s.today, sd);
     const a = at(rows, s.from, sd);
     const b = nextDay(s.to) > s.today ? { money: stat.money, clicks: stat.clicks } : at(rows, nextDay(s.to), sd);
+    // Перший знімок сьогодні зроблено пізно (після 00:40 за Києвом) — «сьогодні» неповне: витрачене до нього не враховано.
+    const first = rows.find((r) => r.day === s.today);
+    const late = Boolean(first?.at) && kyivMinutes(first.at) > 40;
     return {
       today: t ? r2(Math.max(0, stat.money - t.money)) : null,
+      today_from: late ? first.at : '',
       period: a && b ? r2(Math.max(0, b.money - a.money)) : null,
       period_clicks: a && b ? Math.max(0, b.clicks - a.clicks) : null,
     };
+  }
+  // Хвилини від київської півночі для ISO-моменту.
+  function kyivMinutes(iso) {
+    const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)).split(':').map(Number);
+    return (h % 24) * 60 + m;
+  }
+  // Витрати товарів «сьогодні» неповні (знімки товарів почались пізно) — розподіляємо точні витрати кампанії за сьогодні
+  // (бюджет − залишок) між товарами: пропорційно до їхніх витрат від першого знімка, а якщо їх ще немає — до витрат за весь час.
+  function allocateToday(list, campToday) {
+    if (campToday == null || !list.some((x) => x.spend.today_from)) return list;
+    const seen = list.reduce((t, x) => t + (x.spend.today || 0), 0);
+    if (campToday <= seen + 0.01) return list;
+    const base = seen > 0 ? (x) => x.spend.today || 0 : (x) => x.stat.money || 0;
+    const total = list.reduce((t, x) => t + base(x), 0);
+    if (!(total > 0)) return list;
+    for (const x of list) x.spend = { ...x.spend, today: r2((campToday * base(x)) / total), today_est: true };
+    return list;
   }
 
   // ---------------------------------------------------------------- витрати за минулі дні — від Розетки (графік «Аналітика реклами»)
@@ -445,7 +466,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
       account: { id: acc.id, name: acc.name }, period: per, today: kyivDay(now()), adOrdersError: Array.isArray(ao) ? '' : ao.error, history_since: s.since,
       campaign: { id: camp.id, title: camp.title, start: camp.start_date, end: camp.end_date, budget: num(camp.daily_budget), left_today: left, exhausted: left != null && left <= 0 ? exhC : null,
         status: camp.status, type: camp.type || 'CPC', stat: campStat, spend: campSpend },
-      items: items.map((x) => {
+      items: allocateToday(items.map((x) => {
         const it = x.item || {};
         const item = String(x.item_id);
         return {
@@ -455,7 +476,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
           stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat), x.start_date), reviews: revs.get(item) || { all: 0, avg: null, period: 0 },
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0 },
         };
-      }),
+      }), campSpend.today),
     });
   });
 
@@ -537,7 +558,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
         const camps = list.advertisingCampaigns || [];
         await snap(acc, 'c', camps.map((x) => ({ id: x.id, start: x.start_date, stat: statOf(x.statistics), left: x.current_limit_budget, active: x.status === 'active' })));
         const have = new Set((await db.all(`SELECT DISTINCT campaign_id FROM mp_ads_snap WHERE account_id = ? AND kind = 'i' AND day = ?`, [acc.id, today])).map((r) => Number(r.campaign_id)));
-        const todo = camps.filter((x) => !have.has(Number(x.id))).slice(0, 5);
+        const todo = camps.filter((x) => !have.has(Number(x.id))).slice(0, 12); // усі ~40 кампаній — за ~10 хв після півночі
         for (const k of todo) {
           const r = await call(`raising-campaign-items/search?expand=rate&page=1&pageSize=100&campaign_id=${k.id}`);
           await snap(acc, 'i', (r?.advertisingCampaignItems || []).map((x) => ({ id: x.id, campaign: k.id, start: x.start_date, stat: statOf(x.stat) })));
