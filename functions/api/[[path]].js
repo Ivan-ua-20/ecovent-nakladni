@@ -4367,7 +4367,7 @@ function compactQuery(q) {
     lastSync: q.lastSync
   };
 }
-function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay2, addDays: addDays8, remap: remap2, rebrand: rebrand2, bump, getSt }) {
+function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay3, addDays: addDays8, remap: remap2, rebrand: rebrand2, bump, getSt }) {
   const getVal = async (key) => (await db.get(`SELECT value FROM settings WHERE key = ?`, [key]))?.value || "";
   const setVal = (key, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, value]);
   const modelOf = async () => {
@@ -4382,7 +4382,7 @@ function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay2, addDays: addDay
     }
   }
   async function addUsage(u) {
-    const month = kyivDay2().slice(0, 7);
+    const month = kyivDay3().slice(0, 7);
     const cur = await usage();
     const v = cur.month === month ? cur : { month, asks: 0, input: 0, output: 0 };
     v.asks += u.asks || 0;
@@ -4471,7 +4471,7 @@ function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay2, addDays: addDay
     const hist = (Array.isArray(b.messages) ? b.messages : []).filter((m) => ["user", "assistant"].includes(m.role) && String(m.text || "").trim()).slice(-(MAX_HISTORY + 1)).map((m) => ({ role: m.role, content: String(m.text).slice(0, 4e3) }));
     while (hist.length && hist[0].role !== "user") hist.shift();
     if (!hist.length || hist[hist.length - 1].role !== "user") throw fail(400, "\u041D\u0430\u043F\u0438\u0448\u0456\u0442\u044C \u043F\u0438\u0442\u0430\u043D\u043D\u044F.");
-    const today3 = kyivDay2();
+    const today3 = kyivDay3();
     const base2 = await inner(c, "POST", "/api/an/query", { from: addDays8(today3, -6), to: today3 });
     const o = base2.options || {};
     const list = (a, f) => (a || []).map(f).join("; ");
@@ -8848,11 +8848,11 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
     ]);
   }
   const neg = (items) => items.map((i) => ({ ...i, qty: -i.qty }));
-  const r23 = (x) => Math.round(Number(x) * 100) / 100;
+  const r24 = (x) => Math.round(Number(x) * 100) / 100;
   const moneyIn = (v, what) => {
     const raw2 = v === void 0 || v === null ? "" : String(v).replace(/\s/g, "").replace(",", ".");
     if (raw2 === "") return null;
-    const x = r23(raw2);
+    const x = r24(raw2);
     if (!(x >= 0 && x < 1e8)) throw fail(400, `${what} \u2014 \u0447\u0438\u0441\u043B\u043E \u0432\u0456\u0434 0.`);
     return x;
   };
@@ -8865,10 +8865,10 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       if (!w) continue;
       let price = w.price ?? i.price;
       const rrp = w.rrp ?? i.rrp;
-      if (w.price == null && w.rrp != null && r23(w.rrp) !== r23(i.rrp) && i.rrp > 0) price = r23(i.price / i.rrp * w.rrp);
-      if (r23(rrp) !== r23(i.rrp)) list.push(`${i.name}: \u0420\u0420\u0426 ${uah5(i.rrp)} \u2192 ${uah5(rrp)}`);
-      if (r23(price) !== r23(i.price)) list.push(`${i.name}: \u0446\u0456\u043D\u0430 ${uah5(i.price)} \u2192 ${uah5(price)}`);
-      if (r23(price) !== r23(i.price) || r23(rrp) !== r23(i.rrp)) ch.set(i.product_id, { price, rrp });
+      if (w.price == null && w.rrp != null && r24(w.rrp) !== r24(i.rrp) && i.rrp > 0) price = r24(i.price / i.rrp * w.rrp);
+      if (r24(rrp) !== r24(i.rrp)) list.push(`${i.name}: \u0420\u0420\u0426 ${uah5(i.rrp)} \u2192 ${uah5(rrp)}`);
+      if (r24(price) !== r24(i.price)) list.push(`${i.name}: \u0446\u0456\u043D\u0430 ${uah5(i.price)} \u2192 ${uah5(price)}`);
+      if (r24(price) !== r24(i.price) || r24(rrp) !== r24(i.rrp)) ch.set(i.product_id, { price, rrp });
     }
     if (!ch.size) return [];
     const s3 = await supplyOf(o.supply_id);
@@ -9344,7 +9344,7 @@ ${x.items.map((i) => `   ${i.name} \xD7 ${i.qty} \u2014 ${uah5(i.price)}`).join(
     const want = pricesIn((Array.isArray(b.items) ? b.items : []).map((x) => {
       const w = was.get(parseInt(x.product_id, 10));
       const rrp = moneyIn(x.rrp, "\u0420\u0420\u0426");
-      const price = x.price ?? (rrp != null && w?.rrp > 0 ? r23(w.price / w.rrp * rrp) : void 0);
+      const price = x.price ?? (rrp != null && w?.rrp > 0 ? r24(w.price / w.rrp * rrp) : void 0);
       return { product_id: x.product_id, price, rrp };
     }));
     if (want.size) await setClientPrices(c, await orderOf(o.id), want, { quiet: true });
@@ -12301,10 +12301,10 @@ ${link(c, `b2bclaims/${r.id}`)}`);
         const mode = RETURN_MODE[b.return_mode] ? b.return_mode : "";
         if (!mode) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C, \u0449\u043E \u0440\u043E\u0431\u0438\u0442\u0438 \u0437 \u0431\u0440\u0430\u043A\u043E\u0432\u0430\u043D\u0438\u043C \u0442\u043E\u0432\u0430\u0440\u043E\u043C.");
         const refund = cl.want === "refund" || cl.want === "other" ? Math.max(0, round2(Number(String(b.refund_amount ?? "").replace(",", ".")) || 0)) : 0;
-        const r23 = await set({ status: "approved", return_mode: mode, decision_note: note, refund_amount: refund, defect: mode === "warehouse" ? "awaiting" : "" });
+        const r24 = await set({ status: "approved", return_mode: mode, decision_note: note, refund_amount: refund, defect: mode === "warehouse" ? "awaiting" : "" });
         await notify(
           c,
-          r23,
+          r24,
           `\u2705 <b>\u0417\u0430\u044F\u0432\u043A\u0443 \u043F\u043E\u0433\u043E\u0434\u0436\u0435\u043D\u043E</b>${mode === "warehouse" ? "\n\u{1F4E6} \u0412\u0456\u0434\u043F\u0440\u0430\u0432\u0442\u0435 \u0431\u0440\u0430\u043A \u043D\u0430\u043C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 \u0456 \u0432\u043D\u0435\u0441\u0456\u0442\u044C \u0422\u0422\u041D \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0432 \u0437\u0430\u044F\u0432\u0446\u0456." : ""}`,
           { history: `\u043F\u043E\u0433\u043E\u0434\u0436\u0435\u043D\u043E: ${RETURN_MODE[mode]}${note ? ` \u2014 ${note}` : ""}${refund ? `; \u0434\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F ${uah5(refund)}` : ""}` }
         );
@@ -12329,10 +12329,10 @@ ${link(c, `b2bclaims/${r.id}`)}`);
         if (!["same", "other", "repair"].includes(cl.want)) throw fail(400, "\u041F\u0430\u0440\u0442\u043D\u0435\u0440 \u043F\u0440\u043E\u0441\u0438\u0442\u044C \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u043A\u043E\u0448\u0442\u0456\u0432 \u2014 \u043F\u043E\u0437\u043D\u0430\u0447\u0442\u0435 \xAB\u041A\u043E\u0448\u0442\u0438 \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043E\xBB.");
         const delivery = b.delivery === "pickup" ? "pickup" : "np";
         const sid = await exchangeSupply(c, cl, delivery);
-        const r23 = await set({ status: "resolved", exch_supply_id: sid });
+        const r24 = await set({ status: "resolved", exch_supply_id: sid });
         await notify(
           c,
-          r23,
+          r24,
           `\u{1F501} <b>\u0417\u0430\u043C\u0456\u043D\u0443 \u043E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u043E</b> \u2014 \u043E\u0431\u043C\u0456\u043D\u043D\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(sid)} (0 \u0433\u0440\u043D, \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u043E)
 ${delivery === "pickup" ? "\u{1F697} \u0421\u0430\u043C\u043E\u0432\u0438\u0432\u0456\u0437: \u0432\u043A\u0430\u0436\u0456\u0442\u044C \u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456, \u0445\u0442\u043E \u0437\u0430\u0431\u0438\u0440\u0430\u0454." : cl.deliver_to === "client" ? "\u{1F4EE} \u041E\u0444\u043E\u0440\u043C\u0456\u0442\u044C \u0456\u0437 \u043D\u0435\u0457 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 (\u0422\u0422\u041D \u0456 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F) \u2014 \u044F\u043A \u0437\u0432\u0438\u0447\u0430\u0439\u043D\u043E." : "\u{1F4EE} \u041E\u0444\u043E\u0440\u043C\u0456\u0442\u044C \u0456\u0437 \u043D\u0435\u0457 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0443 \u0441\u043E\u0431\u0456 \u0430\u0431\u043E \u043A\u043B\u0456\u0454\u043D\u0442\u0443 \u2014 \u044F\u043A \u0437\u0432\u0438\u0447\u0430\u0439\u043D\u043E."}`,
           { history: `\u0437\u0430\u043C\u0456\u043D\u0443 \u043E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u043E: \u043E\u0431\u043C\u0456\u043D\u043D\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(sid)}${note ? ` \u2014 ${note}` : ""}` }
@@ -14541,14 +14541,14 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
     const ship = new Map((await db.all(`SELECT s.partner_id, SUM(co.total) AS sum, COUNT(co.id) AS n FROM b2b_orders s
       JOIN b2b_orders co ON co.supply_id = s.id AND co.kind = 'client' AND co.status = 'crm'
       WHERE s.kind = 'supply' AND s.status IN ('open', 'invoice_wait') GROUP BY s.partner_id`)).map((r) => [r.partner_id, r]));
-    const r23 = (n) => Math.round((n || 0) * 100) / 100;
+    const r24 = (n) => Math.round((n || 0) * 100) / 100;
     return c.json(rows.map((r) => ({
       ...r,
-      debt: r23((debt.get(r.id)?.due || 0) + (ship.get(r.id)?.sum || 0)),
-      debt_invoiced: r23(debt.get(r.id)?.due),
-      debt_shipped: r23(ship.get(r.id)?.sum),
+      debt: r24((debt.get(r.id)?.due || 0) + (ship.get(r.id)?.sum || 0)),
+      debt_invoiced: r24(debt.get(r.id)?.due),
+      debt_shipped: r24(ship.get(r.id)?.sum),
       debt_shipped_cnt: ship.get(r.id)?.n || 0,
-      debt_overdue: r23(debt.get(r.id)?.overdue),
+      debt_overdue: r24(debt.get(r.id)?.overdue),
       debt_cnt: debt.get(r.id)?.n || 0
     })));
   });
@@ -19661,7 +19661,12 @@ var STATUS = { active: "1", paused: "0", finished: "2" };
 var TTL2 = 5 * 60 * 1e3;
 var AD_STATUS = { paused: 0, active: 1, finished: 2 };
 var money22 = (v) => Math.round(Number(String(v ?? "").replace(",", ".")) * 100) / 100;
-function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared: shared2 = {} }) {
+var kyivDay2 = (ms = Date.now()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(new Date(ms));
+var nextDay2 = (d) => new Date(Date.parse(`${d}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
+var r23 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared2 = {}, onCron = () => {
+}, onCleanup = () => {
+}, now = () => Date.now() }) {
   shared2.adsCache ||= /* @__PURE__ */ new Map();
   const cache = shared2.adsCache;
   const cached = async (key, fn) => {
@@ -19737,6 +19742,37 @@ function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared: shared2 = {} }
   }
   const num7 = (v) => Number(v) || 0;
   const statOf = (s3 = {}) => ({ views: num7(s3.views), clicks: num7(s3.clicks), money: num7(s3.money), orders: num7(s3.transactions), cpo: num7(s3.cpo), cpc: num7(s3.cpc) });
+  async function snap(acc, kind, rows) {
+    if (!rows.length) return;
+    const day2 = kyivDay2(now());
+    const at = new Date(now()).toISOString();
+    const st = rows.map((r) => [
+      `INSERT OR IGNORE INTO mp_ads_snap (account_id, kind, ref_id, day, campaign_id, money, clicks, views, orders, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [acc.id, kind, Number(r.id), day2, Number(r.campaign) || null, r.stat.money, r.stat.clicks, r.stat.views, r.stat.orders, at]
+    ]);
+    for (let i = 0; i < st.length; i += 80) await db.batch(st.slice(i, i + 80));
+  }
+  async function snapsFor(acc, kind, ids, { from, to }) {
+    const today3 = kyivDay2(now());
+    const days2 = [today3, from, nextDay2(to)];
+    const rows = ids.length ? await db.all(
+      `SELECT ref_id, day, money, clicks FROM mp_ads_snap WHERE account_id = ? AND kind = ? AND day IN (SELECT value FROM json_each(?)) AND ref_id IN (SELECT value FROM json_each(?))`,
+      [acc.id, kind, JSON.stringify(days2), JSON.stringify(ids.map(Number))]
+    ) : [];
+    const by = (d) => new Map(rows.filter((r) => r.day === d).map((r) => [Number(r.ref_id), r]));
+    const first = await db.get(`SELECT MIN(day) AS d FROM mp_ads_snap WHERE account_id = ? AND kind = ?`, [acc.id, kind]);
+    return { today: by(today3), start: by(from), end: nextDay2(to) > today3 ? null : by(nextDay2(to)), since: first?.d || today3 };
+  }
+  function spendOf(s3, id, stat) {
+    const t = s3.today.get(Number(id));
+    const a = s3.start.get(Number(id));
+    const b = s3.end ? s3.end.get(Number(id)) : { money: stat.money, clicks: stat.clicks };
+    return {
+      today: t ? r23(Math.max(0, stat.money - t.money)) : null,
+      period: a && b ? r23(Math.max(0, b.money - a.money)) : null,
+      period_clicks: a && b ? Math.max(0, b.clicks - a.clicks) : null
+    };
+  }
   const campaignItems = (c, acc, id, status) => cached(`ci|${acc.id}|${id}|${status}`, async () => {
     const out = [];
     for (let page = 1; page <= 5; page++) {
@@ -19848,28 +19884,43 @@ function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared: shared2 = {} }
       x.sum += o.sum;
       byCamp.set(o.campaign, x);
     }
+    const rows = camps.map((x) => ({ id: x.id, stat: statOf(x.statistics) }));
+    await snap(acc, "c", rows).catch(() => 0);
+    const s3 = await snapsFor(acc, "c", rows.map((r) => r.id), per);
+    const today3 = kyivDay2(now());
     return c.json({
       account: { id: acc.id, name: acc.name },
       period: per,
       status: c.req.query("status") || "active",
+      history_since: s3.since,
       balance: bal?.balance ?? null,
       limit: limit?.limit ?? null,
       adOrdersError: Array.isArray(ao) ? "" : ao.error,
-      campaigns: camps.map((x) => ({
-        id: x.id,
-        title: x.title,
-        start: x.start_date,
-        end: x.end_date,
-        budget: num7(x.daily_budget),
-        left_today: x.current_limit_budget != null ? num7(x.current_limit_budget) : null,
-        status: x.status,
-        pause_reason: x.pause_reason || 0,
-        type: x.type || "CPC",
-        items: num7(x.items_count),
-        editable: Boolean(x.is_editable),
-        stat: statOf(x.statistics),
-        period: { ad_orders: byCamp.get(x.id)?.orders || 0, ad_sum: Math.round((byCamp.get(x.id)?.sum || 0) * 100) / 100 }
-      }))
+      campaigns: camps.map((x, i) => {
+        const stat = rows[i].stat;
+        const sp = spendOf(s3, x.id, stat);
+        const budget = num7(x.daily_budget);
+        const left = x.current_limit_budget != null ? num7(x.current_limit_budget) : null;
+        const todaySpend = left != null && x.status === "active" ? r23(Math.max(0, budget - left)) : sp.today;
+        const adSum = r23(byCamp.get(x.id)?.sum || 0);
+        const periodSpend = per.from === today3 && per.to >= today3 && todaySpend != null ? todaySpend : sp.period;
+        return {
+          id: x.id,
+          title: x.title,
+          start: x.start_date,
+          end: x.end_date,
+          budget,
+          left_today: left,
+          status: x.status,
+          pause_reason: x.pause_reason || 0,
+          type: x.type || "CPC",
+          items: num7(x.items_count),
+          editable: Boolean(x.is_editable),
+          stat,
+          spend: { today: todaySpend, period: periodSpend },
+          period: { ad_orders: byCamp.get(x.id)?.orders || 0, ad_sum: adSum, drr: periodSpend != null && adSum > 0 ? r23(periodSpend / adSum * 100) : null }
+        };
+      })
     });
   });
   app.get("/api/mp/ads/campaign-orders", async (c) => {
@@ -19895,6 +19946,11 @@ function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared: shared2 = {} }
       adOrders(c, acc, per).catch((e) => ({ error: e.message }))
     ]);
     const ours = await ourOrders(acc, per, items.map((x) => String(x.item_id)));
+    const rowsS = items.map((x) => ({ id: x.id, campaign: id, stat: statOf(x.stat) }));
+    await snap(acc, "i", rowsS).catch(() => 0);
+    await snap(acc, "c", [{ id, stat: statOf(camp.statistics) }]).catch(() => 0);
+    const s3 = await snapsFor(acc, "i", rowsS.map((r) => r.id), per);
+    const sc = await snapsFor(acc, "c", [id], per);
     const adBy = /* @__PURE__ */ new Map();
     for (const o of Array.isArray(ao) ? ao : []) {
       if (o.campaign !== id) continue;
@@ -19907,6 +19963,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared: shared2 = {} }
       account: { id: acc.id, name: acc.name },
       period: per,
       adOrdersError: Array.isArray(ao) ? "" : ao.error,
+      history_since: s3.since,
       campaign: {
         id: camp.id,
         title: camp.title,
@@ -19916,7 +19973,12 @@ function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared: shared2 = {} }
         left_today: camp.current_limit_budget != null ? num7(camp.current_limit_budget) : null,
         status: camp.status,
         type: camp.type || "CPC",
-        stat: statOf(camp.statistics)
+        stat: statOf(camp.statistics),
+        spend: (() => {
+          const sp = spendOf(sc, id, statOf(camp.statistics));
+          const left = camp.current_limit_budget != null ? num7(camp.current_limit_budget) : null;
+          return { today: left != null && camp.status === "active" ? r23(Math.max(0, num7(camp.daily_budget) - left)) : sp.today, period: sp.period };
+        })()
       },
       items: items.map((x) => {
         const it = x.item || {};
@@ -19940,11 +20002,123 @@ function mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared: shared2 = {} }
           end: x.end_date,
           editable: Boolean(x.is_editable),
           stat: statOf(x.stat),
+          spend: spendOf(s3, x.id, statOf(x.stat)),
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0 }
         };
       })
     });
   });
+  app.post("/api/mp/ads/items-bulk", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const campaign = Number(b.campaign) || 0;
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0))].slice(0, 30);
+    if (!campaign || !ids.length) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0442\u043E\u0432\u0430\u0440\u0438 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457.");
+    const mode = b.rate != null && b.rate !== "" ? "rate" : b.pct != null && b.pct !== "" ? "pct" : b.status ? "status" : "";
+    if (!mode) throw fail(400, "\u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043C\u0456\u043D\u0435\u043D\u043E.");
+    if (mode === "status" && !["active", "paused"].includes(b.status)) throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0441\u0442\u0430\u0442\u0443\u0441.");
+    const pct3 = mode === "pct" ? Number(String(b.pct).replace(",", ".")) : 0;
+    if (mode === "pct" && !(pct3 >= -90 && pct3 <= 500 && pct3 !== 0)) throw fail(400, "\u0412\u0456\u0434\u0441\u043E\u0442\u043E\u043A \u2014 \u0432\u0456\u0434 \u221290 \u0434\u043E +500.");
+    const rateAll = mode === "rate" ? money22(b.rate) : 0;
+    if (mode === "rate" && !(rateAll > 0)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0441\u0442\u0430\u0432\u043A\u0443 \u0447\u0438\u0441\u043B\u043E\u043C, \u043D\u0430\u043F\u0440. 6.50.");
+    forget(acc, campaign);
+    const [camp, items] = await Promise.all([get(c, acc, `raising-campaigns/${campaign}`), campaignItems(c, acc, campaign, "")]);
+    const max = Number(camp.daily_budget) || 0;
+    const done = [];
+    const failed = [];
+    const notes = [];
+    for (const id of ids) {
+      const ad = items.find((x) => Number(x.id) === id);
+      const name = String(ad?.item?.name_ua || ad?.item?.name || ad?.item_id || id).slice(0, 60);
+      if (!ad) {
+        failed.push({ id, error: "\u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0432 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457" });
+        continue;
+      }
+      if (ad.is_editable === false) {
+        failed.push({ id, error: "\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u043D\u0435 \u0434\u043E\u0437\u0432\u043E\u043B\u044F\u0454 \u0437\u043C\u0456\u043D\u044E\u0432\u0430\u0442\u0438" });
+        continue;
+      }
+      const next = JSON.parse(JSON.stringify(ad));
+      const cur = Number(ad.rate?.current ?? ad.max_day_money) || 0;
+      const min = Number(ad.rate?.min) || 0;
+      let what = "";
+      if (mode === "status") {
+        next.status = AD_STATUS[b.status];
+        what = b.status === "paused" ? "\u043F\u0440\u0438\u0437\u0443\u043F\u0438\u043D\u0435\u043D\u043E" : "\u0437\u0430\u043F\u0443\u0449\u0435\u043D\u043E";
+      } else {
+        let rate = mode === "rate" ? rateAll : r23(cur * (1 + pct3 / 100));
+        if (min && rate < min) {
+          rate = min;
+          notes.push(`${name}: \u043F\u0456\u0434\u043D\u044F\u0442\u043E \u0434\u043E \u043C\u0456\u043D\u0456\u043C\u0430\u043B\u044C\u043D\u043E\u0457 ${min}`);
+        }
+        if (max && rate > max) {
+          rate = max;
+          notes.push(`${name}: \u043E\u0431\u043C\u0435\u0436\u0435\u043D\u043E \u0431\u044E\u0434\u0436\u0435\u0442\u043E\u043C ${max}`);
+        }
+        if (rate === cur) {
+          done.push(id);
+          continue;
+        }
+        next.max_day_money = rate;
+        next.rate = { ...ad.rate || {}, current: rate };
+        if (typeof next.status === "string") next.status = AD_STATUS[next.status] ?? next.status;
+        what = `\u0441\u0442\u0430\u0432\u043A\u0430 ${cur} \u2192 ${rate}`;
+      }
+      try {
+        await put(c, acc, `raising-campaign-items/${id}`, next);
+        done.push(id);
+        await audit(c, acc, `${campaign}/${id}`, `\u0440\u0435\u043A\u043B\u0430\u043C\u0430 (\u0433\u0440\u0443\u043F\u043E\u0432\u043E): \xAB${String(camp.title || campaign).slice(0, 50)}\xBB \u2192 ${name}: ${what}`);
+      } catch (e) {
+        if (e.pending) {
+          failed.push({ id, error: "\u043D\u0435 \u0432\u0441\u0442\u0438\u0433\u043B\u0438 \u2014 \u0441\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437", retry: true });
+          break;
+        }
+        failed.push({ id, error: String(e.message || e).slice(0, 200) });
+      }
+    }
+    forget(acc, campaign);
+    return c.json({ ok: true, done, failed, notes });
+  });
+  shared2.adsDenied ||= /* @__PURE__ */ new Map();
+  async function cronSnap() {
+    const today3 = kyivDay2(now());
+    const accs = await db.all(`SELECT * FROM rz_accounts WHERE active = 1 ORDER BY id`);
+    const out = [];
+    for (const acc of accs) {
+      if (shared2.adsDenied.get(acc.id) === today3) continue;
+      const call2 = async (path) => {
+        const r = await rzCall(acc, (t) => rzAdsGet(fetchFn, t, path));
+        if (r?.json?.success) return r.json.content;
+        if (r?.json?.errors?.message === "access_denied") {
+          shared2.adsDenied.set(acc.id, today3);
+          return null;
+        }
+        throw new Error(r?.json?.errors?.description || `\u043F\u043E\u043C\u0438\u043B\u043A\u0430 ${r?.status}`);
+      };
+      try {
+        const list = await call2("raising-campaigns/search?expand=statistics&page=1&pageSize=100&status=1");
+        if (!list) {
+          out.push({ account: acc.id, denied: true });
+          continue;
+        }
+        const camps = list.advertisingCampaigns || [];
+        await snap(acc, "c", camps.map((x) => ({ id: x.id, stat: statOf(x.statistics) })));
+        const have = new Set((await db.all(`SELECT DISTINCT campaign_id FROM mp_ads_snap WHERE account_id = ? AND kind = 'i' AND day = ?`, [acc.id, today3])).map((r) => Number(r.campaign_id)));
+        const todo = camps.filter((x) => !have.has(Number(x.id))).slice(0, 5);
+        for (const k of todo) {
+          const r = await call2(`raising-campaign-items/search?expand=rate&page=1&pageSize=100&campaign_id=${k.id}`);
+          await snap(acc, "i", (r?.advertisingCampaignItems || []).map((x) => ({ id: x.id, campaign: k.id, stat: statOf(x.stat) })));
+        }
+        out.push({ account: acc.id, campaigns: camps.length, items: todo.length });
+      } catch (e) {
+        if (e.pending) break;
+        out.push({ account: acc.id, error: String(e.message || e).slice(0, 120) });
+      }
+    }
+    return { ok: true, day: today3, accounts: out };
+  }
+  onCron("market-ads", "\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0420\u043E\u0437\u0435\u0442\u043A\u0438: \u0449\u043E\u0434\u0435\u043D\u043D\u0456 \u0437\u043D\u0456\u043C\u043A\u0438 \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0438 (\u0432\u0438\u0442\u0440\u0430\u0442\u0438 \u0437\u0430 \u0434\u0435\u043D\u044C \u0456 \u043F\u0435\u0440\u0456\u043E\u0434)", cronSnap);
+  onCleanup(() => db.run(`DELETE FROM mp_ads_snap WHERE day < ?`, [kyivDay2(now() - 400 * 864e5)]));
 }
 
 // src/modules/market/items.js
@@ -20765,11 +20939,11 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
     }
   }
   const rzSearch = (acc, opts) => rzCall(acc, (t) => rzOrdersSearch(fetchFn, t, opts));
-  const kyivDay2 = (d = /* @__PURE__ */ new Date()) => kyivDT(d).slice(0, 10);
+  const kyivDay3 = (d = /* @__PURE__ */ new Date()) => kyivDT(d).slice(0, 10);
   const addDaysStr = (day2, n) => new Date(Date.parse(`${day2}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
   const histState = (st) => {
     if (!st?.hist_from) return { started: false };
-    const end = st.hist_end || kyivDay2();
+    const end = st.hist_end || kyivDay3();
     const span = Math.max(1, Date.parse(end) - Date.parse(st.hist_from));
     const left = st.hist_done ? 0 : Math.max(0, Math.min(Date.parse(st.hist_to), Date.parse(end)) - Date.parse(st.hist_from));
     return {
@@ -20787,7 +20961,7 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
   async function histStart(mp, acc, period = {}) {
     if (mp !== "rozetka") throw fail(400, "\u0406\u0441\u0442\u043E\u0440\u0456\u044E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0454\u043C\u043E \u043B\u0438\u0448\u0435 \u0434\u043B\u044F \u0420\u043E\u0437\u0435\u0442\u043A\u0438.");
     const isDay3 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) && !Number.isNaN(Date.parse(v));
-    const today3 = kyivDay2();
+    const today3 = kyivDay3();
     const from = period.from ? String(period.from) : addDaysStr(today3, -HISTORY_YEARS * 365);
     const to = period.to ? String(period.to) : today3;
     if (!isDay3(from) || !isDay3(to)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0438 \u043F\u0435\u0440\u0456\u043E\u0434\u0443.");
@@ -20961,7 +21135,7 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
       page = 1;
       run = nowIso();
     }
-    const from = full ? "" : kyivDay2(new Date(Date.parse(st.rv_at || run) - RV_RECHECK_DAYS * 864e5));
+    const from = full ? "" : kyivDay3(new Date(Date.parse(st.rv_at || run) - RV_RECHECK_DAYS * 864e5));
     let saved = 0;
     let done = false;
     let error = "";
@@ -21515,7 +21689,7 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     return acc;
   };
   const { rzAct } = mountRzPersonal(app, { db, fetchFn, rzCall, accOf });
-  mountMarketAds(app, { db, fetchFn, rzAct, accOf, shared: shared2 });
+  mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared2, onCron, onCleanup, now: () => shared2.clock ? shared2.clock() : Date.now() });
   const ADS_PATH = /^(raising-campaigns|raising-campaign-items|raising\/common|raising\/analytic|promo-analytics|balances\/balance-ads)[\w\-/?=&%.,]*$/;
   app.get("/api/mp/ads/raw/:account", async (c) => {
     need(c, "api");
@@ -24897,8 +25071,24 @@ var schema13 = {
 // src/modules/market/schema.js
 var schema14 = {
   name: "market",
-  version: 12,
+  version: 13,
   tables: [
+    // Реклама Розетки: знімок статистики за весь час (як віддає Розетка) — перший за кожен день (київський).
+    // Різниця знімків = витрати / кліки за день чи період (Розетка сама за датами не фільтрує). kind: c — кампанія, i — оголошення (товар у кампанії).
+    `CREATE TABLE IF NOT EXISTS mp_ads_snap (
+    account_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    ref_id INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    campaign_id INTEGER,
+    money REAL DEFAULT 0,
+    clicks INTEGER DEFAULT 0,
+    views INTEGER DEFAULT 0,
+    orders INTEGER DEFAULT 0,
+    at TEXT DEFAULT '',
+    PRIMARY KEY (account_id, kind, ref_id, day)
+  )`,
+    `CREATE INDEX IF NOT EXISTS mp_ads_snap_day ON mp_ads_snap (day)`,
     // Особисті входи менеджерів у кабінет продавця Розетки (rzme.js): дії від їхнього імені. state — ok | bad (Розетка не прийняла вхід).
     `CREATE TABLE IF NOT EXISTS rz_user_logins (
     user_id INTEGER NOT NULL,
