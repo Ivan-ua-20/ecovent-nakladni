@@ -433,10 +433,12 @@ export function createAnalyticsUI(ctx) {
     const box = $('#anBody .kpis');
     if (!s || s.total == null || !box || box.querySelector('.kpi-ads')) return;
     const net = d.kpi?.cur?.net || 0;
-    const drr = net > 0 ? Math.round((s.total / net) * 1000) / 10 : null;
     const since = s.accounts.map((a) => a.since).sort()[0];
+    const partial = Boolean(since && since > d.range.from); // витрати відомі лише з дня першого знімка — частка від обороту за весь період некоректна
+    const drr = net > 0 && !partial ? (s.total / net) * 100 : null;
+    const pctTxt = (v) => new Intl.NumberFormat('uk-UA', { maximumFractionDigits: v < 1 ? 2 : 1 }).format(v);
     box.insertAdjacentHTML('beforeend', `<div class="kpi kpi-ads"><div class="kpi-l">Витрати на рекламу Розетки</div><div class="kpi-v">${uah(s.total)}</div>
-      <div class="kpi-m">${drr != null ? `${nf1.format(drr)}% від обороту без відмов` : ''}</div>
+      <div class="kpi-m">${drr != null ? `${pctTxt(drr)}% від обороту без відмов (усі канали)` : partial ? 'частка від обороту — коли історія покриє весь період' : ''}</div>
       <div class="kpi-s"><span class="muted">${s.accounts.map((a) => `${esc(a.name)}: ${uah(a.spend)}`).join(' · ')}${since && since > d.range.from ? ` · рахуємо з ${since.split('-').reverse().join('.')}` : ''}</span></div></div>`);
   }
 
