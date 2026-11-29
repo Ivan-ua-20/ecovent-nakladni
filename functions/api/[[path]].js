@@ -19768,7 +19768,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
   async function ourOrderLines(acc, { from, to }, itemIds) {
     const rows = await db.all(
       `SELECT o.id AS ord, json_extract(j.value, '$.id') AS item, substr(o.created_at, 1, 10) AS day, COALESCE(json_extract(j.value, '$.qty'), 1) AS qty,
-         COALESCE(json_extract(j.value, '$.qty'), 1) * COALESCE(json_extract(j.value, '$.price'), 0) AS sum
+         COALESCE(json_extract(j.value, '$.qty'), 1) * COALESCE(json_extract(j.value, '$.paid'), json_extract(j.value, '$.price'), 0) AS sum
        FROM mp_orders o, json_each(o.items) j
        WHERE o.mp = 'rozetka' AND o.account_id = ? AND o.created_at >= ? AND o.created_at <= ? AND ${rzSaleSql("o.")}
          AND json_extract(j.value, '$.id') IN (SELECT value FROM json_each(?))`,
@@ -21329,6 +21329,8 @@ var ROW = {
       name: String(p.item_name || p.item?.name || ""),
       qty: Number(p.quantity) || 1,
       price: money3(p.price),
+      // фактична ціна з промо / знижкою Розетки (price — звичайна; її бере LP-CRM)
+      ...p.price_with_discount != null && money3(p.price_with_discount) !== money3(p.price) ? { paid: money3(p.price_with_discount) } : {},
       ...p.item?.article ? { article: String(p.item.article).trim().slice(0, 120) } : {},
       ...p.item?.price_offer_id ? { offer: String(p.item.price_offer_id) } : {},
       ...p.item?.photo_preview ? { photo: String(p.item.photo_preview).slice(0, 300) } : {}
