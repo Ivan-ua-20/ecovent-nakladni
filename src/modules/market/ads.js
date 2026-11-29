@@ -586,6 +586,15 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     const { ok: ao, badList: adBadList } = await saleOnly(acc, await adOrders(c, acc, perO).catch((e) => ({ error: e.message })));
     const since = sinceMap(per, items);
     const ours = since.size ? ordersBySince(await ourOrderLines(acc, { ...per, from: [...since.values()].sort()[0] }, [...since.keys()]), since) : new Map();
+    // Замовлення товарів по днях (лише продажі): сьогодні, вчора, 3 дні (сьогодні + 2 попередні) — незалежно від обраного періоду.
+    const tday = kyivDay(now());
+    const dayKeys = { today: tday, yesterday: addDays(tday, -1), d3: addDays(tday, -2) };
+    const dLines = since.size ? await ourOrderLines(acc, { from: dayKeys.d3, to: tday }, [...since.keys()]) : [];
+    const byDay = (item, from, to) => {
+      const ids = new Set(); let sum = 0;
+      for (const l of dLines) if (l.item === item && l.day >= from && l.day <= to) { ids.add(l.order); sum += l.sum; }
+      return { orders: ids.size, sum: Math.round(sum * 100) / 100 };
+    };
     const rowsS = items.map((x) => ({ id: x.id, campaign: id, start: x.start_date, stat: statOf(x.stat) }));
     await snap(acc, 'i', rowsS).catch(() => 0);
     await snap(acc, 'c', [{ id, start: camp.start_date, stat: statOf(camp.statistics), left: camp.current_limit_budget, budget: camp.daily_budget, active: camp.status === 'active' }]).catch(() => 0);
@@ -622,7 +631,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
           id: x.id, item_id: item, name: it.name_ua || it.name || `Товар ${item}`, article: it.article || '', price: num(it.price), price_old: num(it.price_old), photo: it.photo_preview || '',
           url: it.url || '', category: it.catalog_category?.name || '', stock: it.stock_quantity ?? null, sold: it.sold ?? null,
           rate: num(x.rate?.current ?? x.max_day_money), rate_min: num(x.rate?.min), status: x.status, start: x.start_date, end: x.end_date, editable: Boolean(x.is_editable),
-          stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat), x.start_date), since: sinceOf(per, x.start_date),
+          stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat), x.start_date), since: sinceOf(per, x.start_date), days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0 },
         };
       }), campSpend.today), ybI, campSpend.yesterday),
