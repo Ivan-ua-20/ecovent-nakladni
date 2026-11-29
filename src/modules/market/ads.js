@@ -585,7 +585,12 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     const perO = clampFrom(per, [camp.start_date, ...items.map((x) => x.start_date)]);
     const { ok: ao, badList: adBadList } = await saleOnly(acc, await adOrders(c, acc, perO).catch((e) => ({ error: e.message })));
     const since = sinceMap(per, items);
-    const ours = since.size ? ordersBySince(await ourOrderLines(acc, { ...per, from: [...since.values()].sort()[0] }, [...since.keys()]), since) : new Map();
+    // Один запит за весь обраний період: «від старту реклами» (кожен товар — від своєї дати) і «за період» (від початку періоду).
+    // «Весь час» — від старту кампанії (perO), як і решта колонок.
+    const pFrom = [perO.from, ...since.values()].sort()[0];
+    const pLines = since.size ? await ourOrderLines(acc, { from: pFrom, to: per.to }, [...since.keys()]) : [];
+    const ours = ordersBySince(pLines, since);
+    const inPer = ordersBySince(pLines, new Map([...since.keys()].map((k) => [k, perO.from])));
     // Замовлення товарів по днях (лише продажі): сьогодні, вчора, 3 дні (сьогодні + 2 попередні) — незалежно від обраного періоду.
     const tday = kyivDay(now());
     const dayKeys = { today: tday, yesterday: addDays(tday, -1), d3: addDays(tday, -2) };
@@ -632,7 +637,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
           url: it.url || '', category: it.catalog_category?.name || '', stock: it.stock_quantity ?? null, sold: it.sold ?? null,
           rate: num(x.rate?.current ?? x.max_day_money), rate_min: num(x.rate?.min), status: x.status, start: x.start_date, end: x.end_date, editable: Boolean(x.is_editable),
           stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat), x.start_date), since: sinceOf(per, x.start_date), days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
-          period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0 },
+          period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0, p_orders: inPer.get(item)?.orders || 0, p_sum: inPer.get(item)?.sum || 0 },
         };
       }), campSpend.today), ybI, campSpend.yesterday),
     });
