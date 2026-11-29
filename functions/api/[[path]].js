@@ -19779,6 +19779,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           st.push([`UPDATE mp_ads_snap SET exhausted_at = '', exhausted_exact = 0 WHERE account_id = ? AND kind = 'c' AND ref_id = ? AND day = ? AND COALESCE(exhausted_at, '') != ''`, [acc.id, Number(r.id), day2]]);
         }
       }
+      if (kind === "c" && r.budget != null) st.push([`UPDATE mp_ads_snap SET last_budget = ? WHERE account_id = ? AND kind = 'c' AND ref_id = ? AND day = ?`, [Number(r.budget), acc.id, Number(r.id), day2]]);
       st.push([
         `UPDATE mp_ads_snap SET last_money = ?, last_clicks = ?, last_at = ?, last_left = ?, start_day = CASE WHEN ? != '' THEN ? ELSE start_day END WHERE account_id = ? AND kind = ? AND ref_id = ? AND day = ?`,
         [r.stat.money, r.stat.clicks, at2, r.left != null ? Number(r.left) : null, sd, sd, acc.id, kind, Number(r.id), day2]
@@ -19839,7 +19840,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     if (!ids.length) return /* @__PURE__ */ new Map();
     const t = kyivDay2(now());
     const y = addDays6(t, -1);
-    const rows = await db.all(`SELECT ref_id, day, money, last_money, last_left, at, last_at FROM mp_ads_snap WHERE account_id = ? AND kind = ? AND day IN (?, ?)
+    const rows = await db.all(`SELECT ref_id, day, money, last_money, last_left, last_budget, at, last_at FROM mp_ads_snap WHERE account_id = ? AND kind = ? AND day IN (?, ?)
       AND ref_id IN (SELECT value FROM json_each(?))`, [acc.id, kind, y, t, JSON.stringify(ids.map(Number))]);
     const by = /* @__PURE__ */ new Map();
     for (const r of rows) {
@@ -19854,7 +19855,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
   const early = (r) => Boolean(r?.at) && kyivMinutes(r.at) <= 40;
   function campYesterday(o, budget) {
     if (!o?.y) return null;
-    if (o.y.last_left != null && o.y.last_at && kyivMinutes(o.y.last_at) >= 23 * 60 + 30) return r23(Math.max(0, budget - Number(o.y.last_left)));
+    if (o.y.last_left != null && o.y.last_at && kyivMinutes(o.y.last_at) >= 23 * 60 + 30) return r23(Math.max(0, (o.y.last_budget != null ? Number(o.y.last_budget) : budget) - Number(o.y.last_left)));
     if (o.t && early(o.y)) return r23(Math.max(0, num7(o.t.money) - num7(o.y.money)));
     return null;
   }
@@ -20027,7 +20028,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       x.sum += o.sum;
       byCamp.set(o.campaign, x);
     }
-    const rows = camps.map((x) => ({ id: x.id, start: x.start_date, stat: statOf(x.statistics), left: x.current_limit_budget, active: x.status === "active" }));
+    const rows = camps.map((x) => ({ id: x.id, start: x.start_date, stat: statOf(x.statistics), left: x.current_limit_budget, budget: x.daily_budget, active: x.status === "active" }));
     await snap(acc, "c", rows).catch(() => 0);
     const s3 = await snapsFor(acc, "c", rows.map((r) => r.id), asked);
     const exh = await exhaustedToday(acc, rows.map((r) => r.id)).catch(() => /* @__PURE__ */ new Map());
@@ -20114,7 +20115,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const revs = await reviewsOf(acc, items.map((x) => String(x.item_id)), per).catch(() => /* @__PURE__ */ new Map());
     const rowsS = items.map((x) => ({ id: x.id, campaign: id, start: x.start_date, stat: statOf(x.stat) }));
     await snap(acc, "i", rowsS).catch(() => 0);
-    await snap(acc, "c", [{ id, start: camp.start_date, stat: statOf(camp.statistics), left: camp.current_limit_budget, active: camp.status === "active" }]).catch(() => 0);
+    await snap(acc, "c", [{ id, start: camp.start_date, stat: statOf(camp.statistics), left: camp.current_limit_budget, budget: camp.daily_budget, active: camp.status === "active" }]).catch(() => 0);
     const s3 = await snapsFor(acc, "i", rowsS.map((r) => r.id), per);
     const sc = await snapsFor(acc, "c", [id], per);
     const exhC = (await exhaustedToday(acc, [id]).catch(() => /* @__PURE__ */ new Map())).get(id) || null;
@@ -20281,7 +20282,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           continue;
         }
         const camps = list.advertisingCampaigns || [];
-        await snap(acc, "c", camps.map((x) => ({ id: x.id, start: x.start_date, stat: statOf(x.statistics), left: x.current_limit_budget, active: x.status === "active" })));
+        await snap(acc, "c", camps.map((x) => ({ id: x.id, start: x.start_date, stat: statOf(x.statistics), left: x.current_limit_budget, budget: x.daily_budget, active: x.status === "active" })));
         const have = new Set((await db.all(`SELECT DISTINCT campaign_id FROM mp_ads_snap WHERE account_id = ? AND kind = 'i' AND day = ?`, [acc.id, today3])).map((r) => Number(r.campaign_id)));
         const todo = camps.filter((x) => !have.has(Number(x.id))).slice(0, 12);
         for (const k of todo) {
@@ -25314,7 +25315,7 @@ var schema13 = {
 // src/modules/market/schema.js
 var schema14 = {
   name: "market",
-  version: 15,
+  version: 16,
   tables: [
     // Реклама Розетки: знімок статистики за весь час (як віддає Розетка) — перший за кожен день (київський).
     // Різниця знімків = витрати / кліки за день чи період (Розетка сама за датами не фільтрує). kind: c — кампанія, i — оголошення (товар у кампанії).
@@ -25472,6 +25473,8 @@ var schema14 = {
     ["mp_ads_snap", "last_left", "REAL"],
     ["mp_ads_snap", "exhausted_at", "TEXT DEFAULT ''"],
     ["mp_ads_snap", "exhausted_exact", "INTEGER DEFAULT 0"],
+    // Кампанія: бюджет на день при останньому знімку — «вчора» = цей бюджет − залишок на кінець дня (бюджет могли змінити).
+    ["mp_ads_snap", "last_budget", "REAL"],
     // Прив'язка товару, підтверджена людиною (вікно «Підтвердіть товари для LP-CRM») — окремо для кожного магазину;
     // qty — скільки штук основного товару LP-CRM на 1 шт товару маркетплейсу.
     ["mp_items", "qty", "REAL"],
