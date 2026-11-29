@@ -20297,6 +20297,47 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     }));
     return c.json({ values });
   });
+  app.post("/api/mp/ads/hide", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const campaign = Number(b.campaign) || 0;
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0))].slice(0, 100);
+    if (!campaign || !ids.length) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0442\u043E\u0432\u0430\u0440\u0438 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457.");
+    const camp = await get(c, acc, `raising-campaigns/${campaign}`);
+    const title = String(camp.title || campaign).slice(0, 60);
+    if (b.back) {
+      await db.run(`DELETE FROM mp_ads_hidden WHERE account_id = ? AND ad_id IN (SELECT value FROM json_each(?))`, [acc.id, JSON.stringify(ids)]);
+      await audit(c, acc, campaign, `\u0440\u0435\u043A\u043B\u0430\u043C\u0430: \xAB${title}\xBB \u2014 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0441\u0435\u0440\u0432\u0456\u0441\u0443 \u0442\u043E\u0432\u0430\u0440\u0456\u0432: ${ids.length}`);
+      return c.json({ ok: true, done: ids });
+    }
+    const mode = ["pause", "complete"].includes(b.rozetka) ? b.rozetka : "";
+    const items = await campaignItems(c, acc, campaign, "");
+    const failed = [];
+    if (mode === "complete") {
+      const live = ids.filter((id) => items.find((x) => Number(x.id) === id && x.status !== "finished"));
+      if (live.length) await put(c, acc, "raising-campaign-items/mass/to-complete", { items_id: live });
+    } else if (mode === "pause") {
+      for (const id of ids) {
+        const ad = items.find((x) => Number(x.id) === id);
+        if (!ad || ad.status !== "active") continue;
+        const next = JSON.parse(JSON.stringify(ad));
+        next.status = AD_STATUS.paused;
+        try {
+          await put(c, acc, `raising-campaign-items/${id}`, next);
+        } catch (e) {
+          if (e.pending) throw e;
+          failed.push({ id, error: String(e.message || e).slice(0, 200) });
+        }
+      }
+    }
+    const ok = ids.filter((id) => !failed.some((f) => f.id === id));
+    const at2 = new Date(now()).toISOString();
+    if (ok.length) await db.batch(ok.map((id) => [`INSERT INTO mp_ads_hidden (account_id, ad_id, at, by) VALUES (?, ?, ?, ?) ON CONFLICT(account_id, ad_id) DO UPDATE SET at = excluded.at, by = excluded.by`, [acc.id, id, at2, userName8(c)]]));
+    forget(acc, campaign);
+    const names = ok.map((id) => String(items.find((x) => Number(x.id) === id)?.item?.name_ua || id).slice(0, 50));
+    await audit(c, acc, campaign, `\u0440\u0435\u043A\u043B\u0430\u043C\u0430: \xAB${title}\xBB \u2014 \u043F\u0440\u0438\u0431\u0440\u0430\u043D\u043E \u0437\u0456 \u0441\u043F\u0438\u0441\u043A\u0443 \u0441\u0435\u0440\u0432\u0456\u0441\u0443 \u0442\u043E\u0432\u0430\u0440\u0456\u0432: ${ok.length}${mode === "pause" ? " (\u0443 \u0420\u043E\u0437\u0435\u0442\u0446\u0456 \u2014 \u043D\u0430 \u043F\u0430\u0443\u0437\u0443)" : mode === "complete" ? " (\u0443 \u0420\u043E\u0437\u0435\u0442\u0446\u0456 \u2014 \u0440\u0435\u043A\u043B\u0430\u043C\u0443 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E)" : ""}${ok.length <= 3 ? `: ${names.join(", ")}` : ""}`);
+    return c.json({ ok: true, done: ok, failed });
+  });
   app.get("/api/mp/ads/history", async (c) => {
     const acc = await accFor(c);
     const campaign = Number(c.req.query("campaign")) || 0;
@@ -20366,6 +20407,10 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     };
     await noteRates(acc, items.map((x) => ({ id: x.id, rate: x.rate?.current ?? x.max_day_money }))).catch(() => 0);
     const rh = await rateHist(acc, items.map((x) => x.id)).catch(() => /* @__PURE__ */ new Map());
+    const hidden = new Set((await db.all(
+      `SELECT ad_id FROM mp_ads_hidden WHERE account_id = ? AND ad_id IN (SELECT value FROM json_each(?))`,
+      [acc.id, JSON.stringify(items.map((x) => Number(x.id)))]
+    ).catch(() => [])).map((r) => Number(r.ad_id)));
     const rowsS = items.map((x) => ({ id: x.id, campaign: id, start: x.start_date, stat: statOf(x.stat) }));
     await snap(acc, "i", rowsS).catch(() => 0);
     await snap(acc, "c", [{ id, start: camp.start_date, stat: statOf(camp.statistics), left: camp.current_limit_budget, budget: camp.daily_budget, active: camp.status === "active" }]).catch(() => 0);
@@ -20438,6 +20483,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           spend: spendOf(s3, x.id, statOf(x.stat), x.start_date),
           since: sinceOf(per, x.start_date),
           rate_hist: rh.get(Number(x.id)) || [],
+          hidden: hidden.has(Number(x.id)),
           days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0, p_orders: inPer.get(item)?.orders || 0, p_sum: inPer.get(item)?.sum || 0 }
         };
@@ -25741,8 +25787,16 @@ var schema13 = {
 // src/modules/market/schema.js
 var schema14 = {
   name: "market",
-  version: 17,
+  version: 18,
   tables: [
+    // Реклама Розетки: товари (оголошення), прибрані зі списку кампанії в сервісі (у Розетці — на паузі / завершені / як є).
+    `CREATE TABLE IF NOT EXISTS mp_ads_hidden (
+    account_id INTEGER NOT NULL,
+    ad_id INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    by TEXT DEFAULT '',
+    PRIMARY KEY (account_id, ad_id)
+  )`,
     // Реклама Розетки: історія ставок оголошень (товар у кампанії). Пишемо, коли ставка змінилась: через сервіс (by — хто)
     // або помічено в Розетці (by = '' — змінили в кабінеті). prev = NULL — перше спостереження (відтоді відстежуємо).
     `CREATE TABLE IF NOT EXISTS mp_ads_rates (
