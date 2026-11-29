@@ -149,6 +149,8 @@ const ROW = {
     phone: String(o.user_phone || o.delivery?.recipient_phone || ''), total: money(o.cost ?? o.amount),
     delivery: String(o.delivery?.delivery_service_name || o.delivery_service?.name || ''), ttn: String(o.ttn || o.delivery?.ttn || ''),
     items: (o.purchases || []).map((p) => ({ id: String(p.item_id || p.item?.id || ''), name: String(p.item_name || p.item?.name || ''), qty: Number(p.quantity) || 1, price: money(p.price),
+      // фактична ціна з промо / знижкою Розетки (price — звичайна; її бере LP-CRM)
+      ...(p.price_with_discount != null && money(p.price_with_discount) !== money(p.price) ? { paid: money(p.price_with_discount) } : {}),
       ...(p.item?.article ? { article: String(p.item.article).trim().slice(0, 120) } : {}), ...(p.item?.price_offer_id ? { offer: String(p.item.price_offer_id) } : {}), ...(p.item?.photo_preview ? { photo: String(p.item.photo_preview).slice(0, 300) } : {}) })),
     goods: rzGoods(o),
     ...rzOther(o),
