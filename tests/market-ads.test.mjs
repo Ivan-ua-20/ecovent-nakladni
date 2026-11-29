@@ -74,7 +74,7 @@ assert.deepEqual([r.j.balance, r.j.limit, r.j.campaigns.length], [-176.59, 30000
 const k = r.j.campaigns[0];
 assert.deepEqual([k.budget, k.left_today, k.stat.views, k.stat.clicks, k.stat.money, k.stat.orders, k.items], [600, 120.5, 1000, 50, 250, 5, 2]);
 assert.deepEqual(k.period, { ad_orders: 2, ad_sum: 250, drr: 60 }, 'з реклами за період — лише цієї кампанії; ДРР = витрати за період / сума');
-assert.deepEqual(k.spend, { today: 479.5, period: 150 }, 'сьогодні: бюджет − залишок; період: знімок кінця − знімок початку');
+assert.deepEqual(k.spend, { today: 479.5, yesterday: null, period: 150 }, 'сьогодні: бюджет − залишок; період: знімок кінця − знімок початку');
 assert.equal(r.j.history_since, '2026-11-20');
 assert.equal(r.j.campaigns[1].spend.period, null, 'немає знімка на початок періоду — невідомо');
 assert.ok(await db.get(`SELECT 1 FROM mp_ads_snap WHERE account_id = 1 AND kind = 'c' AND ref_id = 10 AND day = '2026-11-28'`), 'знімок за сьогодні');
@@ -105,6 +105,12 @@ assert.equal(sp.j.total, 250, 'весь час');
 
 // відгуки на товар 111: 3 (оцінки 5, 4, без оцінки), один за період
 await db.run(`INSERT INTO mp_reviews (mp, account_id, id, goods_id, mark, created_at) VALUES ('rozetka', 1, 'r1', '111', 5, '2026-11-25 10:00:00'), ('rozetka', 1, 'r2', '111', 4, '2026-10-01 10:00:00'), ('rozetka', 1, 'r3', '111', 0, '2026-09-01 10:00:00'), ('rozetka', 2, 'r4', '111', 1, '2026-11-25 10:00:00')`);
+// «вчора» (27.11): кампанія — бюджет − залишок на кінець дня (знімок о 23:45); товари — знімки вчора пізні (вдень),
+// тож витрати кампанії за вчора (600 − 20 = 580) розподілено пропорційно до витрат товарів між знімками (30 : 10)
+await db.run(`INSERT INTO mp_ads_snap (account_id, kind, ref_id, day, campaign_id, money, clicks, views, orders, at, last_money, last_left, last_at) VALUES
+  (1, 'c', 10, '2026-11-27', NULL, 90, 0, 0, 0, '2026-11-27T10:00:00Z', 230, 20, '2026-11-27T21:45:00Z'),
+  (1, 'i', 1, '2026-11-27', 10, 120, 0, 0, 0, '2026-11-27T10:00:00Z', 150, NULL, '2026-11-27T21:45:00Z'),
+  (1, 'i', 2, '2026-11-27', 10, 90, 0, 0, 0, '2026-11-27T10:00:00Z', 100, NULL, '2026-11-27T21:45:00Z')`);
 // ---------- товари кампанії ----------
 r = await req(`/api/mp/ads/campaigns/10?account=1&${P}`);
 assert.equal(r.status, 200, JSON.stringify(r.j));
@@ -113,17 +119,17 @@ assert.deepEqual([a.name, a.rate, a.rate_min, a.price, a.price_old, a.stat.click
 assert.deepEqual(a.period, { ad_orders: 1, ad_sum: 200, orders: 2, qty: 3, sum: 300 });
 // перший знімок товарів сьогодні зроблено вдень (неповний) — точні витрати кампанії за сьогодні (600 − 120,5 = 479,5)
 // розподілено між товарами: від першого знімка ще 0, тож пропорційно до витрат за весь час (150 : 100)
-assert.deepEqual(a.spend, { today: 287.7, today_from: '2026-11-28T12:30:00.000Z', today_est: true, period: 110, period_clicks: 25 }, 'оголошення: сьогодні — розподіл витрат кампанії, за період — різниця знімків');
-assert.deepEqual([b.spend.today, b.spend.today_est, b.spend.period], [191.8, true, null]);
+assert.deepEqual(a.spend, { today: 287.7, today_from: '2026-11-28T12:30:00.000Z', today_est: true, period: 110, period_clicks: 25, yesterday: 435, yesterday_est: true }, 'оголошення: сьогодні — розподіл витрат кампанії, за період — різниця знімків');
+assert.deepEqual([b.spend.today, b.spend.today_est, b.spend.period, b.spend.yesterday], [191.8, true, null, 145]);
 assert.deepEqual([a.reviews, b.reviews], [{ all: 3, avg: 4.5, period: 1 }, { all: 0, avg: null, period: 0 }], 'відгуки: лише цього магазину; середня — з оцінкою');
-assert.deepEqual(r.j.campaign.spend, { today: 479.5, period: 150 });
+assert.deepEqual(r.j.campaign.spend, { today: 479.5, yesterday: 580, period: 150 }, 'кампанія вчора: бюджет − залишок на кінець дня');
 assert.deepEqual([b.name, b.period.orders, b.period.ad_orders], ['Пилосос сірий', 1, 1]);
 
 // ---------- витрати за минулі дні — з графіка «Аналітика реклами» Розетки ----------
 globalThis.GRAPH = true;
 await db.run(`DELETE FROM mp_ads_snap WHERE kind = 'c' AND ref_id = 10 AND day = '2026-11-20'`);
 r = await req(`/api/mp/ads/campaigns/10?account=1&${P}`);
-assert.deepEqual(r.j.campaign.spend, { today: 479.5, period: 140 }, 'немає знімка на початок — минулі дні з графіка Розетки (період до вчора)');
+assert.deepEqual(r.j.campaign.spend, { today: 479.5, yesterday: 580, period: 140 }, 'немає знімка на початок — минулі дні з графіка Розетки (період до вчора)');
 assert.deepEqual(graphQ.at(-1), { date_from: '2026-11-20', date_to: '2026-11-27', interval: 'day', campaign: '10' });
 r = await req(`/api/mp/ads/campaigns/10?account=1&from=2026-11-20&to=2026-11-28`);
 assert.equal(r.j.campaign.spend.period, 619.5, 'період із сьогодні: минулі дні + сьогодні (бюджет − залишок)');
