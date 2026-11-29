@@ -20198,6 +20198,25 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     }
     return c.json({ period: per, campaigns: out });
   });
+  app.get("/api/mp/ads/all-orders", async (c) => {
+    const acc = await accFor(c);
+    const list = [...new Set(String(c.req.query("goods") || "").split(",").map((x) => x.trim()).filter((x) => /^\d+$/.test(x)))].slice(0, 40);
+    const cache2 = shared2.adsAllOrders ||= /* @__PURE__ */ new Map();
+    if (cache2.size > 300) cache2.clear();
+    const key = `${acc.id}|${[...list].sort().join(",")}`;
+    const hit = cache2.get(key);
+    if (hit && hit.at > now() - 30 * 6e4) return c.json(hit.v);
+    const first = await db.get(`SELECT MIN(created_at) AS d FROM mp_orders WHERE mp = 'rozetka' AND account_id = ? AND created_at != ''`, [acc.id]);
+    const from = String(first?.d || "").slice(0, 10);
+    const values = {};
+    if (list.length && DAY_RE.test(from)) {
+      const by = ordersBySince(await ourOrderLines(acc, { from, to: kyivDay2(now()) }, list), new Map(list.map((g) => [g, from])));
+      for (const g of list) values[g] = by.get(g) || { orders: 0, qty: 0, sum: 0 };
+    }
+    const v = { from: DAY_RE.test(from) ? from : null, values };
+    cache2.set(key, { at: now(), v });
+    return c.json(v);
+  });
   app.get("/api/mp/ads/reviews", async (c) => {
     const acc = await accFor(c);
     const list = String(c.req.query("goods") || "").split(",").map((x) => x.trim()).filter((x) => /^\d+$/.test(x)).slice(0, 8);
