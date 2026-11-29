@@ -347,10 +347,10 @@ export function createMpAdsPage({ can = () => true } = {}) {
     try { d = await api('GET', `/api/mp/ads/campaigns?${qs()}`); } catch (e) { $('#adBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
     if (my !== gen) return;
     const allBy = new Map();
-    const allCell = (v) => (v ? `<b>${v.orders}</b>${v.sum ? `<div class="small muted">${uah(v.sum)}</div>` : ''}` : '<span class="muted">—</span>');
+    const allCell = (v) => (v ? (v.orders ? `<b class="nowrap">${uah(v.sum)}</b><div class="small muted nowrap">${n0(v.orders)} замовл.</div>` : '<span class="muted">0</span>') : '<span class="muted">—</span>');
     const draw = () => {
       const getters = { budget: (x) => x.budget, money: (x) => x.stat.money, today: (x) => x.spend.today, yest: (x) => x.spend.yesterday, period: (x) => x.spend.period, cpc: (x) => x.stat.cpc, cpo: (x) => (x.stat.orders ? x.stat.cpo : null),
-        drr: (x) => x.period.drr, clicks: (x) => x.stat.clicks, ad: (x) => x.period.ad_orders, all: (x) => allBy.get(x.id)?.orders ?? null };
+        drr: (x) => x.period.drr, clicks: (x) => x.stat.clicks, ad: (x) => x.period.ad_sum, all: (x) => allBy.get(x.id)?.sum ?? null };
       const rows = sorted(d.campaigns, st.sort, st.dir, getters);
       const sum = (f) => d.campaigns.reduce((t, x) => t + (Number(f(x)) || 0), 0);
       for (const x of d.campaigns) if (x.spend.period != null && x.period.ad_sum > 0) x.period.drr = Math.round((x.spend.period / x.period.ad_sum) * 10000) / 100;
@@ -381,7 +381,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
             <td class="r nowrap" ${canEdit() && x.editable && x.status !== 'finished' ? `data-bud="${x.id}" title="Змінити бюджет"` : ''}><span class="${canEdit() && x.editable ? 'ad-ed' : ''}">${uah(x.budget)}</span>${x.left_today != null && x.status === 'active' ? `<div class="small ${x.left_today <= 0 ? 'ad-r' : 'muted'}">${x.left_today <= 0 ? `<span title="${exhTitle(x.exhausted)}">${exhText(x.exhausted)}</span>` : `залишок ${uah(x.left_today)}`}</div>` : ''}</td>
             <td class="r nowrap">${uah(x.stat.money)}</td><td class="r nowrap">${todayCell(x)}</td><td class="r nowrap">${yCell(x)}</td><td class="r nowrap ad-per">${perCell(x)}</td>
             <td class="r">${n2(x.stat.cpc)}</td><td class="r">${x.stat.orders ? n2(x.stat.cpo) : '—'}</td><td class="r ad-per">${drrTag(x.period.drr)}</td><td class="r">${n0(x.stat.clicks)}</td>
-            <td class="r ad-per"><b>${x.period.ad_orders}</b>${x.period.ad_sum ? `<div class="small muted">${uah(x.period.ad_sum)}</div>` : ''}</td>
+            <td class="r ad-per">${x.period.ad_orders ? `<b class="nowrap">${uah(x.period.ad_sum)}</b><div class="small muted nowrap">${n0(x.period.ad_orders)} замовл.</div>` : '<span class="muted">0</span>'}</td>
             <td class="r ad-per" data-all="${x.id}">${allBy.has(x.id) ? allCell(allBy.get(x.id)) : '<span class="spinner"></span>'}</td>
             <td>${badge(x.status)}</td>
             ${canEdit() ? `<td class="nowrap">${x.editable && x.status !== 'finished' ? `<button class="btn sm" data-cedit="${x.id}" title="Редагувати кампанію" aria-label="Редагувати кампанію">✎</button> ` : ''}<button class="btn sm" data-ccopy="${x.id}" title="Копія кампанії з товарами" aria-label="Копія кампанії">⧉</button> ${x.editable && x.status !== 'finished' ? `<button class="btn sm" data-cst="${x.id}" data-to="${x.status === 'active' ? 'paused' : 'active'}">${x.status === 'active' ? '⏸ Пауза' : '▶ Запустити'}</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>`
@@ -434,7 +434,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
     picked.clear();
     const k = d.campaign;
     const again = () => viewCampaign(id);
-    const getters = { dtoday: (x) => x.days?.today?.sum ?? 0, dyest: (x) => x.days?.yesterday?.sum ?? 0, d3: (x) => x.days?.d3?.sum ?? 0, pclicks: (x) => x.spend.period_clicks ?? null, drr: (x) => (x.period.ad_sum > 0 && x.spend.period != null ? (x.spend.period / x.period.ad_sum) * 100 : null), pcpo: (x) => (x.period.ad_orders > 0 && x.spend.period != null ? x.spend.period / x.period.ad_orders : null), reviews: (x) => x.reviews?.all ?? 0, start: (x) => Date.parse(x.start || 0) || 0, rate: (x) => x.rate, clicks: (x) => x.stat.clicks, money: (x) => x.stat.money, today: (x) => x.spend.today, yest: (x) => x.spend.yesterday, period: (x) => x.spend.period, ad: (x) => x.period.ad_orders, orders: (x) => x.period.orders, total: (x) => x.total?.orders ?? -1, cpo: (x) => (x.stat.orders ? x.stat.cpo : null) };
+    const getters = { dtoday: (x) => x.days?.today?.sum ?? 0, dyest: (x) => x.days?.yesterday?.sum ?? 0, d3: (x) => x.days?.d3?.sum ?? 0, pclicks: (x) => x.spend.period_clicks ?? null, drr: (x) => (x.period.ad_sum > 0 && x.spend.period != null ? (x.spend.period / x.period.ad_sum) * 100 : null), pcpo: (x) => (x.period.ad_orders > 0 && x.spend.period != null ? x.spend.period / x.period.ad_orders : null), reviews: (x) => x.reviews?.all ?? 0, start: (x) => Date.parse(x.start || 0) || 0, rate: (x) => x.rate, clicks: (x) => x.stat.clicks, money: (x) => x.stat.money, today: (x) => x.spend.today, yest: (x) => x.spend.yesterday, period: (x) => x.spend.period, ad: (x) => x.period.ad_sum, orders: (x) => x.period.sum, total: (x) => x.total?.sum ?? -1, cpo: (x) => (x.stat.orders ? x.stat.cpo : null) };
     const byAd = new Map(d.items.map((x) => [String(x.id), x]));
     const draw = () => {
       const cur = { sort: st.isort, dir: st.idir };
@@ -476,7 +476,9 @@ export function createMpAdsPage({ can = () => true } = {}) {
       const clkKnown = items.some((x) => pclk(x) != null);
       const revCell = (x) => (x.reviews === undefined ? '<span class="spinner" title="Завантажую відгуки з Розетки…"></span>' : x.reviews === null ? '<span class="muted">—</span>'
         : `<b>${x.reviews.all}</b>${x.reviews.avg ? `<div class="small">★ ${nf.format(x.reviews.avg)}</div>` : ''}`);
-      const dayCell = (v) => (v && v.orders ? `<b>${v.orders}</b><div class="small muted">${uah(v.sum)}</div>` : '<span class="muted">0</span>');
+      // Замовлення: сума — великим, кількість — малим під нею
+      const ordCell = (n, sum) => (n ? `<b class="nowrap">${uah(sum)}</b><div class="small muted nowrap">${n0(n)} замовл.</div>` : '<span class="muted">0</span>');
+      const dayCell = (v) => ordCell(v?.orders, v?.sum);
       const revAll = items.filter((x) => x.reviews);
       const revN = revAll.reduce((t, x) => t + x.reviews.all, 0);
       const revAvg = revN ? revAll.reduce((t, x) => t + (x.reviews.avg || 0) * x.reviews.all, 0) / revAll.reduce((t, x) => t + (x.reviews.avg ? x.reviews.all : 0), 0) : null;
@@ -484,7 +486,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
       const ordS = sumBy((x) => x.period.sum);
       const drrAll = k.spend.period != null && ordS > 0 ? (k.spend.period / ordS) * 100 : null;
       const dSum = (key) => ({ orders: sumBy((x) => x.days?.[key]?.orders), sum: sumBy((x) => x.days?.[key]?.sum) });
-      const totCell = (x) => (x.total === undefined ? '<span class="spinner" title="Рахую замовлення за весь час…"></span>' : x.total === null ? '<span class="muted">—</span>' : `<b>${x.total.orders}</b>${x.total.sum ? `<div class="small muted">${uah(x.total.sum)}</div>` : ''}`);
+      const totCell = (x) => (x.total === undefined ? '<span class="spinner" title="Рахую замовлення за весь час…"></span>' : x.total === null ? '<span class="muted">—</span>' : ordCell(x.total.orders, x.total.sum));
       const cb = canEdit() ? 1 : 0;
       const tw = (n) => (n === 1 ? 'товар' : n >= 2 && n <= 4 ? 'товари' : 'товарів');
       $('#adBody').innerHTML = `
@@ -526,9 +528,9 @@ export function createMpAdsPage({ can = () => true } = {}) {
           ${det ? `<td class="nowrap small ad-sep">з ${dd(x.start)}<div class="muted">до ${dd(x.end)}</div></td><td class="r">${n0(x.stat.views)}</td><td class="r">${n0(x.stat.clicks)}</td><td class="r">${ctr(x.stat)}</td><td class="r">${n2(x.stat.cpc)}</td><td class="r nowrap">${uah(x.stat.money)}</td><td class="r">${x.stat.orders}</td><td class="r">${x.stat.orders ? n2(x.stat.cpo) : '—'}</td>` : ''}
           <td class="r nowrap ad-per ad-sep"><b>${perCell(x)}</b></td><td class="r ad-per">${pclk(x) == null ? '<span class="muted">—</span>' : n0(pclk(x))}</td>
           <td class="r nowrap ad-per small">${todayCell(x)}<div class="muted">${yCell(x)}</div></td><td class="r nowrap ad-per"><b class="${drrCls(drr)}">${pct(drr)}</b></td>
-          <td class="r ad-res ad-sep"><b>${x.period.ad_orders}</b>${x.period.ad_sum ? `<div class="small muted">${uah(x.period.ad_sum)}</div>` : ''}</td>
+          <td class="r ad-res ad-sep">${ordCell(x.period.ad_orders, x.period.ad_sum)}</td>
           <td class="r nowrap ad-res">${cpo == null ? '—' : uah(cpo)}${cpo != null && x.price ? `<div class="small muted">${pct((cpo / x.price) * 100)} ціни</div>` : ''}</td>
-          <td class="r ad-res" title="Усі наші замовлення товару (лише продажі) з ${dd(x.since || d.period.from)}"><b>${x.period.orders}</b>${x.period.sum ? `<div class="small muted">${uah(x.period.sum)}</div>` : ''}</td>
+          <td class="r ad-res" title="Усі наші замовлення товару (лише продажі) з ${dd(x.since || d.period.from)}">${ordCell(x.period.orders, x.period.sum)}</td>
           <td class="r ad-res" title="Усі наші замовлення товару за весь час, що є в сервісі${totalFrom ? ` (з ${dd(totalFrom)})` : ''}">${totCell(x)}</td>
           <td class="r ad-day ad-sep" title="Усі замовлення товару сьогодні (лише продажі)">${dayCell(x.days?.today)}</td><td class="r ad-day" title="Усі замовлення товару вчора">${dayCell(x.days?.yesterday)}</td><td class="r ad-day" title="Усі замовлення товару за 3 дні: сьогодні й 2 попередні">${dayCell(x.days?.d3)}</td>
           <td class="ad-sep"><span class="ad-v ${vc}" title="${esc(vh)}">${esc(vt)}</span></td>
@@ -537,8 +539,8 @@ export function createMpAdsPage({ can = () => true } = {}) {
           ${det ? `<td class="ad-sep"></td><td class="r">${n0(sumBy((x) => x.stat.views))}</td><td class="r">${n0(sumBy((x) => x.stat.clicks))}</td><td></td><td></td><td class="r nowrap">${uah(sumBy((x) => x.stat.money))}</td><td class="r">${n0(sumBy((x) => x.stat.orders))}</td><td></td>` : ''}
           <td class="r nowrap ad-per ad-sep">${spendP == null ? '—' : uah(spendP)}</td><td class="r ad-per">${clkKnown ? n0(sumBy(pclk)) : '—'}</td>
           <td class="r nowrap ad-per small">${uah(sumBy((x) => x.spend.today))}<div class="muted">${uah(sumBy((x) => x.spend.yesterday))}</div></td><td class="r nowrap ad-per"><span class="${drrCls(drrK)}">${pct(drrK)}</span></td>
-          <td class="r ad-res ad-sep">${n0(adN)}${adS ? `<div class="small muted">${uah(adS)}</div>` : ''}</td><td class="r nowrap ad-res">${spendP != null && adN ? uah(spendP / adN) : '—'}</td>
-          <td class="r ad-res">${n0(sumBy((x) => x.period.orders))}</td><td class="r ad-res">${items.every((x) => x.total) ? n0(sumBy((x) => x.total.orders)) : ''}</td>
+          <td class="r ad-res ad-sep">${ordCell(adN, adS)}</td><td class="r nowrap ad-res">${spendP != null && adN ? uah(spendP / adN) : '—'}</td>
+          <td class="r ad-res">${ordCell(sumBy((x) => x.period.orders), sumBy((x) => x.period.sum))}</td><td class="r ad-res">${items.every((x) => x.total) ? ordCell(sumBy((x) => x.total.orders), sumBy((x) => x.total.sum)) : ''}</td>
           <td class="r ad-day ad-sep">${dayCell(dSum('today'))}</td><td class="r ad-day">${dayCell(dSum('yesterday'))}</td><td class="r ad-day">${dayCell(dSum('d3'))}</td><td class="ad-sep"></td></tr></tfoot></table></div>
         <div class="small muted" style="margin-top:6px">Висновок: ДРР до 10 % — окупається (до 5 % — можна підняти ставку), 10–20 % — стежити, понад 20 % — дорого (але якщо ДРР від усіх замовлень товару до 10 % — «стежити»); без продажів і витрати понад 10 % ціни товару — дорого; менше 30 кліків за період — мало даних.</div>`;
       $$('[data-det]').forEach((b) => (b.onclick = () => { detSet(b.dataset.det === '1'); draw(); }));
