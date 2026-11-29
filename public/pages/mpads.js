@@ -2,7 +2,7 @@
 // Колонки Розетки (покази, кліки, витрати за весь час, замовлення з реклами, CPO, CPC) — за весь час кампанії;
 // витрати «сьогодні» — бюджет − залишок / наші знімки; «за період» — зі знімків, а де їх бракує — минулі дні з графіка
 // «Аналітика реклами» Розетки (/api/mp/ads/past-spend, дозавантажуємо частинами) + сьогодні; ДРР — витрати за період / сума
-// замовлень з реклами за період; «Усі замовл.» — усі замовлення товарів у магазині за період (без скасованих).
+// замовлень з реклами за період (лише продажі); «Усі замовл.» — усі замовлення товарів у магазині за період (без скасованих і не забраних).
 import { esc } from '../invoice.js';
 import { $, $$, main, api, toast, modal, confirmDanger } from '../core/ui.js';
 import { rzWho, wireRzWho } from './rzme.js';
@@ -74,7 +74,9 @@ export function createMpAdsPage({ can = () => true } = {}) {
   };
   const qs = (extra = {}) => new URLSearchParams({ account: st.account, from: st.from, to: st.to, status: st.status, ...extra });
   const note = (since) => (st.from === ALL_FROM ? '<div class="small muted ad-note"><b>Весь час</b>: витрати й замовлення з реклами — від старту кожної кампанії.</div>' : '') + noteP(since);
-  const noteP = () => '<div class="small muted ad-note">Сині колонки — <b>за обраний період</b>; решта — від Розетки за весь час кампанії. Витрати «за період»: минулі дні — з «Аналітики реклами» Розетки (по днях), сьогодні — бюджет − залишок або наші знімки статистики. ДРР = витрати за період / сума замовлень з реклами: <span class="ad-g">до 10%</span> · <span class="ad-w">10–20%</span> · <span class="ad-r">понад 20%</span>.</div>';
+  // Замовлення з реклами, які не враховано (скасовані, не оплачені, не забрані, повернення)
+  const notSale = (b) => (b?.orders ? `<div class="small muted" title="Скасовані, не оплачені, не забрані, повернення — у «З реклами» і ДРР не враховано">не враховано: ${n0(b.orders)} скас./не забраних · ${uah(b.sum)}</div>` : '');
+  const noteP = () => '<div class="small muted ad-note">Сині колонки — <b>за обраний період</b>; решта — від Розетки за весь час кампанії. Замовлення за період — лише продажі: виконані, у дорозі, в обробці (без скасованих, не оплачених, не забраних і повернень). Витрати «за період»: минулі дні — з «Аналітики реклами» Розетки (по днях), сьогодні — бюджет − залишок або наші знімки статистики. ДРР = витрати за період / сума замовлень з реклами: <span class="ad-g">до 10%</span> · <span class="ad-w">10–20%</span> · <span class="ad-r">понад 20%</span>.</div>';
 
   // Витрати за період для рядків, де зі знімків невідомо: минулі дні — з Розетки, + сьогодні (якщо період його містить).
   // Частинами по 8; після кожної — after() перемальовує. alive() — чи ще відкрита ця сторінка.
@@ -203,7 +205,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           <div class="mp-box"><div class="mp-cap">Витрати сьогодні · вчора</div><b>${uah(sum((x) => x.spend.today))} · ${d.campaigns.some((x) => x.spend.ywait) ? WAIT : d.campaigns.some((x) => x.spend.yesterday != null) ? uah(sum((x) => x.spend.yesterday)) : '—'}</b></div>
           <div class="mp-box ad-perbox"><div class="mp-cap">Витрати за період</div><b>${waitP ? WAIT : spendP == null ? '—' : uah(spendP)}</b></div>
           <div class="mp-box ad-perbox"><div class="mp-cap">ДРР за період</div><b class="${drrCls(drrAll)}">${drrAll == null ? '—' : `${nf.format(drrAll)}%`}</b></div>
-          <div class="mp-box ad-perbox"><div class="mp-cap">З реклами за ${dd(d.period.from)}–${dd(d.period.to)}</div><b>${n0(sum((x) => x.period.ad_orders))} · ${uah(adSum)}</b></div>
+          <div class="mp-box ad-perbox"><div class="mp-cap">З реклами за ${dd(d.period.from)}–${dd(d.period.to)}</div><b>${n0(sum((x) => x.period.ad_orders))} · ${uah(adSum)}</b>${notSale(d.ad_not_sale)}</div>
         </div>
         ${d.adOrdersError ? `<div class="alert warn small">Замовлення з реклами за період не завантажились: ${esc(d.adOrdersError)}</div>` : ''}
         ${note(d.history_since)}
@@ -280,7 +282,8 @@ export function createMpAdsPage({ can = () => true } = {}) {
           <div class="mp-box"><div class="mp-cap">Витрати вчора (${dd(yesterday())})</div><b>${yCell(k)}</b></div>
           <div class="mp-box ad-perbox"><div class="mp-cap">Витрати за період</div><b>${k.spend.period == null ? '—' : uah(k.spend.period)}</b></div>
           <div class="mp-box"><div class="mp-cap">Покази · кліки · CTR</div><b>${n0(k.stat.views)} · ${n0(k.stat.clicks)} · ${ctr(k.stat)}</b></div>
-          <div class="mp-box"><div class="mp-cap">Замовлення · CPO · CPC</div><b>${k.stat.orders} · ${k.stat.orders ? n2(k.stat.cpo) : '—'} · ${n2(k.stat.cpc)}</b></div>
+          <div class="mp-box" title="Дані Розетки за весь час кампанії — з усіма статусами, разом зі скасованими й не забраними"><div class="mp-cap">Замовлення · CPO · CPC <span class="small">(Розетка)</span></div><b>${k.stat.orders} · ${k.stat.orders ? n2(k.stat.cpo) : '—'} · ${n2(k.stat.cpc)}</b></div>
+          <div class="mp-box ad-perbox"><div class="mp-cap">З реклами за період · ДРР</div><b>${n0(d.items.reduce((t, x) => t + x.period.ad_orders, 0))} · ${uah(d.items.reduce((t, x) => t + x.period.ad_sum, 0))}${(() => { const a = d.items.reduce((t, x) => t + x.period.ad_sum, 0); return k.spend.period != null && a > 0 ? ` · <span class="${drrCls((k.spend.period / a) * 100)}">${nf.format(Math.round((k.spend.period / a) * 10000) / 100)}%</span>` : ''; })()}</b>${notSale(d.ad_not_sale)}</div>
         </div>
         ${d.adOrdersError ? `<div class="alert warn small">Замовлення з реклами за період не завантажились: ${esc(d.adOrdersError)}</div>` : ''}
         ${note(d.history_since)}
@@ -292,7 +295,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           ${canEdit() ? `<th><input type="checkbox" id="adAll" aria-label="Обрати всі" ${editable.length && editable.every((x) => picked.has(x.id)) ? 'checked' : ''}></th>` : ''}
           <th>Товар</th><th class="r">Ціна</th>${th('rate', 'Ставка', cur)}<th>Статус</th>${th('start', 'Період дії', cur, '')}<th class="r">Покази</th>${th('clicks', 'Кліки', cur)}<th class="r">CTR</th><th class="r">CPC</th>
           ${th('money', 'Витрати<br><span class="small">весь час</span>', cur)}${th('today', 'Витрати<br><span class="small">сьогодні</span>', cur)}${th('yest', 'Витрати<br><span class="small">вчора</span>', cur)}${th('period', 'Витрати<br><span class="small">за період</span>', cur, 'r ad-per')}
-          <th class="r">Замовл.</th>${th('cpo', 'CPO', cur)}${th('reviews', 'Відгуки', cur)}${th('ad', 'З реклами<br><span class="small">за період</span>', cur, 'r ad-per')}${th('orders', 'Усі замовл.<br><span class="small">за період</span>', cur, 'r ad-per')}</tr></thead>
+          <th class="r" title="Дані Розетки за весь час — з усіма статусами, разом зі скасованими й не забраними">Замовл.<br><span class="small">Розетка</span></th>${th('cpo', 'CPO', cur)}${th('reviews', 'Відгуки', cur)}${th('ad', 'З реклами<br><span class="small">за період</span>', cur, 'r ad-per')}${th('orders', 'Усі замовл.<br><span class="small">за період</span>', cur, 'r ad-per')}</tr></thead>
         <tbody>${items.map((x) => { const ed = canEdit() && x.editable && x.status !== 'finished'; return `<tr class="${picked.has(x.id) ? 'ad-picked' : ''}">
           ${canEdit() ? `<td>${ed ? `<input type="checkbox" data-pick="${x.id}" aria-label="Обрати товар" ${picked.has(x.id) ? 'checked' : ''}>` : ''}</td>` : ''}
           <td><div class="ad-item">${x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : ''}<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>

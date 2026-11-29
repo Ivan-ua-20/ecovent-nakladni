@@ -19655,6 +19655,13 @@ function mountRzPersonal(app, { db, fetchFn, rzCall, accOf }) {
   return { rzAct };
 }
 
+// src/modules/market/rzstatus.js
+var RZ_FAILED = ["11", "12", "19", "20", "38", "85", "88"];
+var RZ_CANCEL = ["17", "18", "28", "29", "31", "33", "35", "37", "39", "40", "41", "42", "44", "45", "49", "50"];
+var BAD = /* @__PURE__ */ new Set([...RZ_FAILED, ...RZ_CANCEL]);
+var rzNotSale = (status, group) => Number(group) === 3 || BAD.has(String(status ?? ""));
+var rzSaleSql = (p = "") => `${p}status_group != 3 AND ${p}status NOT IN (${[...BAD].map((x) => `'${x}'`).join(", ")})`;
+
 // src/modules/market/ads.js
 var DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 var STATUS = { active: "1", paused: "0", finished: "2" };
@@ -19724,12 +19731,32 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       }));
     });
   }
+  async function saleOnly(acc, list) {
+    if (!Array.isArray(list)) return { ok: list, bad: { orders: 0, sum: 0 }, badList: [] };
+    const ids = [...new Set(list.map((o) => o.order))];
+    const ours = /* @__PURE__ */ new Map();
+    for (let i = 0; i < ids.length; i += 500) {
+      const rows = await db.all(
+        `SELECT id, status, status_group FROM mp_orders WHERE mp = 'rozetka' AND account_id = ? AND id IN (SELECT value FROM json_each(?))`,
+        [acc.id, JSON.stringify(ids.slice(i, i + 500))]
+      ).catch(() => []);
+      for (const r of rows) ours.set(String(r.id), r);
+    }
+    const ok = [];
+    const badList = [];
+    for (const o of list) {
+      const m = ours.get(o.order);
+      (m ? rzNotSale(m.status, m.status_group) : rzNotSale(o.status, 0)) ? badList.push(o) : ok.push(o);
+    }
+    return { ok, badList, bad: badOf(badList) };
+  }
+  const badOf = (list) => ({ orders: new Set(list.map((o) => o.order)).size, sum: Math.round(list.reduce((t, o) => t + o.sum, 0) * 100) / 100 });
   async function ourOrders(acc, { from, to }, itemIds = null) {
     const rows = await db.all(
       `SELECT json_extract(j.value, '$.id') AS item, COUNT(DISTINCT o.id) AS orders, SUM(COALESCE(json_extract(j.value, '$.qty'), 1)) AS qty,
          SUM(COALESCE(json_extract(j.value, '$.qty'), 1) * COALESCE(json_extract(j.value, '$.price'), 0)) AS sum
        FROM mp_orders o, json_each(o.items) j
-       WHERE o.mp = 'rozetka' AND o.account_id = ? AND o.created_at >= ? AND o.created_at <= ? AND o.status_group != 3
+       WHERE o.mp = 'rozetka' AND o.account_id = ? AND o.created_at >= ? AND o.created_at <= ? AND ${rzSaleSql("o.")}
          ${itemIds ? `AND json_extract(j.value, '$.id') IN (SELECT value FROM json_each(?))` : ""}
        GROUP BY item`,
       itemIds ? [acc.id, `${from} 00:00:00`, `${to} 23:59:59`, JSON.stringify(itemIds)] : [acc.id, `${from} 00:00:00`, `${to} 23:59:59`]
@@ -19741,7 +19768,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       `SELECT o.id AS ord, json_extract(j.value, '$.id') AS item,
          COALESCE(json_extract(j.value, '$.qty'), 1) * COALESCE(json_extract(j.value, '$.price'), 0) AS sum
        FROM mp_orders o, json_each(o.items) j
-       WHERE o.mp = 'rozetka' AND o.account_id = ? AND o.created_at >= ? AND o.created_at <= ? AND o.status_group != 3
+       WHERE o.mp = 'rozetka' AND o.account_id = ? AND o.created_at >= ? AND o.created_at <= ? AND ${rzSaleSql("o.")}
          AND json_extract(j.value, '$.id') IN (SELECT value FROM json_each(?))`,
       [acc.id, `${from} 00:00:00`, `${to} 23:59:59`, JSON.stringify(itemIds)]
     );
@@ -20069,7 +20096,8 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     ]);
     const asked = per;
     per = clampFrom(per, camps.map((x) => x.start_date));
-    const ao = await adOrders(c, acc, per).catch((e) => ({ error: e.message }));
+    const aoAll = await adOrders(c, acc, per).catch((e) => ({ error: e.message }));
+    const { ok: ao, bad: adBad } = await saleOnly(acc, aoAll);
     const byCamp = /* @__PURE__ */ new Map();
     for (const o of Array.isArray(ao) ? ao : []) {
       const x = byCamp.get(o.campaign) || { orders: 0, sum: 0 };
@@ -20092,6 +20120,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       balance: bal?.balance ?? null,
       limit: limit?.limit ?? null,
       adOrdersError: Array.isArray(ao) ? "" : ao.error,
+      ad_not_sale: adBad,
       campaigns: camps.map((x, i) => {
         const stat = rows[i].stat;
         const sp = spendOf(s3, x.id, stat, x.start_date);
@@ -20186,7 +20215,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       campaignItems(c, acc, id, st)
     ]);
     const perO = clampFrom(per, [camp.start_date, ...items.map((x) => x.start_date)]);
-    const ao = await adOrders(c, acc, perO).catch((e) => ({ error: e.message }));
+    const { ok: ao, badList: adBadList } = await saleOnly(acc, await adOrders(c, acc, perO).catch((e) => ({ error: e.message })));
     const ours = await ourOrders(acc, perO, items.map((x) => String(x.item_id)));
     const revs = await reviewsOf(acc, items.map((x) => String(x.item_id)), per).catch(() => /* @__PURE__ */ new Map());
     const rowsS = items.map((x) => ({ id: x.id, campaign: id, start: x.start_date, stat: statOf(x.stat) }));
@@ -20222,6 +20251,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       today: kyivDay2(now()),
       adOrdersError: Array.isArray(ao) ? "" : ao.error,
       history_since: s3.since,
+      ad_not_sale: badOf(adBadList.filter((o) => o.campaign === id)),
       campaign: {
         id: camp.id,
         title: camp.title,
@@ -20933,8 +20963,6 @@ var MARKETS = [
 var RZ_NEW = ["1"];
 var RZ_DELIVERY = ["3", "4", "5", "81", "82"];
 var RZ_TTN2 = ["61", "80"];
-var RZ_FAILED = ["11", "12", "19", "20", "38", "85", "88"];
-var RZ_CANCEL = ["17", "18", "28", "29", "31", "33", "35", "37", "39", "40", "41", "42", "44", "45", "49", "50"];
 var RZ_CANCEL_CLIENT = ["45"];
 var RZ_CANCEL_AUTO = ["49", "50"];
 var RZ_GROUPS = ["new", "work", "ttn", "call", "dups", "delivery", "success", "failed", "cancelled"];
