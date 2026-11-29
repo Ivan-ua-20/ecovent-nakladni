@@ -19835,6 +19835,48 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const [h10, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)).split(":").map(Number);
     return h10 % 24 * 60 + m;
   }
+  async function yestRows(acc, kind, ids) {
+    if (!ids.length) return /* @__PURE__ */ new Map();
+    const t = kyivDay2(now());
+    const y = addDays6(t, -1);
+    const rows = await db.all(`SELECT ref_id, day, money, last_money, last_left, at, last_at FROM mp_ads_snap WHERE account_id = ? AND kind = ? AND day IN (?, ?)
+      AND ref_id IN (SELECT value FROM json_each(?))`, [acc.id, kind, y, t, JSON.stringify(ids.map(Number))]);
+    const by = /* @__PURE__ */ new Map();
+    for (const r of rows) {
+      const k = Number(r.ref_id);
+      const o = by.get(k) || {};
+      if (r.day === y) o.y = r;
+      else o.t = r;
+      by.set(k, o);
+    }
+    return by;
+  }
+  const early = (r) => Boolean(r?.at) && kyivMinutes(r.at) <= 40;
+  function campYesterday(o, budget) {
+    if (!o?.y) return null;
+    if (o.y.last_left != null && o.y.last_at && kyivMinutes(o.y.last_at) >= 23 * 60 + 30) return r23(Math.max(0, budget - Number(o.y.last_left)));
+    if (o.t && early(o.y)) return r23(Math.max(0, num7(o.t.money) - num7(o.y.money)));
+    return null;
+  }
+  function itemsYesterday(list, by, campY) {
+    let need2 = false;
+    for (const x of list) {
+      const o = by.get(Number(x.id));
+      if (o?.y && o.t && early(o.y)) x.spend = { ...x.spend, yesterday: r23(Math.max(0, num7(o.t.money) - num7(o.y.money))) };
+      else need2 = true;
+    }
+    if (!need2 || campY == null) return list;
+    const diff = (x) => {
+      const o = by.get(Number(x.id));
+      return o?.y && o.t ? Math.max(0, num7(o.t.money) - num7(o.y.money)) : 0;
+    };
+    const seen = list.reduce((t, x) => t + diff(x), 0);
+    const base2 = seen > 0 ? diff : (x) => x.stat.money || 0;
+    const total = list.reduce((t, x) => t + base2(x), 0);
+    if (!(total > 0)) return list;
+    for (const x of list) x.spend = { ...x.spend, yesterday: r23(campY * base2(x) / total), yesterday_est: true };
+    return list;
+  }
   function allocateToday(list, campToday) {
     if (campToday == null || !list.some((x) => x.spend.today_from)) return list;
     const seen = list.reduce((t, x) => t + (x.spend.today || 0), 0);
@@ -19989,6 +20031,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     await snap(acc, "c", rows).catch(() => 0);
     const s3 = await snapsFor(acc, "c", rows.map((r) => r.id), asked);
     const exh = await exhaustedToday(acc, rows.map((r) => r.id)).catch(() => /* @__PURE__ */ new Map());
+    const yb = await yestRows(acc, "c", rows.map((r) => r.id)).catch(() => /* @__PURE__ */ new Map());
     const today3 = kyivDay2(now());
     return c.json({
       account: { id: acc.id, name: acc.name },
@@ -20021,7 +20064,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           items: num7(x.items_count),
           editable: Boolean(x.is_editable),
           stat,
-          spend: { today: todaySpend, period: periodSpend },
+          spend: { today: todaySpend, yesterday: campYesterday(yb.get(Number(x.id)), budget), period: periodSpend },
           period: { ad_orders: byCamp.get(x.id)?.orders || 0, ad_sum: adSum, drr: periodSpend != null && adSum > 0 ? r23(periodSpend / adSum * 100) : null }
         };
       })
@@ -20078,7 +20121,9 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const campStat = statOf(camp.statistics);
     const left = camp.current_limit_budget != null ? num7(camp.current_limit_budget) : null;
     const spC = spendOf(sc, id, campStat, camp.start_date);
-    const campSpend = { today: left != null && camp.status === "active" ? r23(Math.max(0, num7(camp.daily_budget) - left)) : spC.today, period: spC.period };
+    const ybC = await yestRows(acc, "c", [id]).catch(() => /* @__PURE__ */ new Map());
+    const ybI = await yestRows(acc, "i", items.map((x) => x.id)).catch(() => /* @__PURE__ */ new Map());
+    const campSpend = { today: left != null && camp.status === "active" ? r23(Math.max(0, num7(camp.daily_budget) - left)) : spC.today, yesterday: campYesterday(ybC.get(id), num7(camp.daily_budget)), period: spC.period };
     if (campSpend.period == null) {
       const past = await pastSpend((p) => get(c, acc, p), acc.id, per, { campaign: id }).catch((e) => {
         if (e.pending) throw e;
@@ -20113,7 +20158,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
         stat: campStat,
         spend: campSpend
       },
-      items: allocateToday(items.map((x) => {
+      items: itemsYesterday(allocateToday(items.map((x) => {
         const it = x.item || {};
         const item = String(x.item_id);
         return {
@@ -20139,7 +20184,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           reviews: revs.get(item) || { all: 0, avg: null, period: 0 },
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0 }
         };
-      }), campSpend.today)
+      }), campSpend.today), ybI, campSpend.yesterday)
     });
   });
   app.post("/api/mp/ads/items-bulk", async (c) => {
