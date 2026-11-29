@@ -15,6 +15,7 @@ await ord('o1', '2026-11-25', [{ id: '111', name: 'A', qty: 2, price: 100 }]);
 await ord('o2', '2026-11-26', [{ id: '111', name: 'A', qty: 1, price: 100 }, { id: '222', name: 'B', qty: 1, price: 50 }]);
 await ord('o3', '2026-11-26', [{ id: '111', name: 'A', qty: 1, price: 100 }], 3); // скасоване — не рахуємо
 await ord('o4', '2026-11-10', [{ id: '111', name: 'A', qty: 1, price: 100 }]); // поза періодом
+await ord('o6', '2026-11-24', [{ id: '222', name: 'B', qty: 1, price: 50 }]); // до старту реклами товару 222 (26.11) — не рахуємо
 // старий рядок без групи, але з кодом «Клієнт не оплатив» — теж не рахуємо; 9005 — замовлення з реклами, яке в нас уже скасоване
 await db.run(`INSERT INTO mp_orders (mp, account_id, id, number, created_at, changed_at, status, status_name, customer, phone, total, items, status_group) VALUES
   ('rozetka', 1, 'o5', 'o5', '2026-11-26 11:00:00', '', '50', 'Клієнт не оплатив', 'К', '380', 100, '[{"id":"111","qty":1,"price":100}]', 0),
@@ -52,13 +53,18 @@ const fetchFn = async (url, opts = {}) => {
       { order_id: 9004, order_status: 50, order_cost_with_discount: '999.00', campaign_id: 10, item_id: 111, created_at: '2026-11-26 10:00:00' },
       { order_id: 9005, order_status: 26, order_cost_with_discount: '888.00', campaign_id: 10, item_id: 222, created_at: '2026-11-26 12:00:00' }], _meta: { pageCount: 1 } });
   }
+  if (u.pathname === '/item-comments/search') {
+    seen.push(`comments ${u.searchParams.get('goodsId')}`);
+    if (u.searchParams.get('goodsId') === '111') return ok({ itemComments: [{ id: 1, mark: 5 }, { id: 2, mark: 4 }, { id: 3, mark: 0 }, { id: 4, parent_id: 1, mark: 1 }], _meta: { totalCount: 3 } });
+    return ok({ itemComments: [], _meta: { totalCount: 0 } });
+  }
   if (u.pathname === '/raising-campaign-items/search') {
     const cid = u.searchParams.get('campaign_id');
     if (cid === '11') return ok({ advertisingCampaignItems: [], _meta: { pageCount: 1 } });
     return ok({ advertisingCampaignItems: [
       { id: 1, campaign_id: 10, item_id: 111, max_day_money: '6.50', status: 'active', stat: { clicks: 30, views: 600, money: '150.00', transactions: 3, cpo: '50.00', cpc: '5.00' }, is_editable: true,
         item: { id: 111, name_ua: 'Пилосос білий', article: '71526 V200', price: '9499.00', price_old: '11100.00', photo_preview: 'https://x/1.jpg', url: 'https://rozetka.com.ua/111/p111', catalog_category: { name: 'Пилососи' }, stock_quantity: 100 }, rate: { min: '1.70', current: '6.50' } },
-      { id: 2, campaign_id: 10, item_id: 222, max_day_money: '5.50', status: 'active', stat: { clicks: 20, views: 400, money: '100.00', transactions: 2, cpo: '50.00', cpc: '5.00' }, is_editable: true,
+      { id: 2, campaign_id: 10, item_id: 222, max_day_money: '5.50', status: 'active', start_date: '2026-11-26 00:00:00', stat: { clicks: 20, views: 400, money: '100.00', transactions: 2, cpo: '50.00', cpc: '5.00' }, is_editable: true,
         item: { id: 222, name: 'Пилосос сірий', price: '9499.00' }, rate: { min: '1.70', current: '5.50' } }], _meta: { pageCount: 1 } });
   }
   if (u.pathname === '/raising-campaigns/10') return ok({ id: 10, title: 'Пилососи', start_date: '2026-09-22', end_date: '2029-09-22', daily_budget: 600, current_limit_budget: globalThis.LEFT10 ?? '120.50', status: 'active', statistics: { views: 1000, clicks: 50, money: '250.00', transactions: 5, cpo: '50.00', cpc: '5.00' } });
@@ -129,8 +135,14 @@ assert.deepEqual(r.j.ad_not_sale, { orders: 2, sum: 1887 }, 'у кампанії
 // перший знімок товарів сьогодні зроблено вдень (неповний) — точні витрати кампанії за сьогодні (600 − 120,5 = 479,5)
 // розподілено між товарами: від першого знімка ще 0, тож пропорційно до витрат за весь час (150 : 100)
 assert.deepEqual(a.spend, { today: 287.7, today_from: '2026-11-28T12:30:00.000Z', today_est: true, period: 110, period_clicks: 25, yesterday: 360, yesterday_est: true }, 'оголошення: сьогодні — розподіл витрат кампанії, за період — різниця знімків');
-assert.deepEqual([b.spend.today, b.spend.today_est, b.spend.period, b.spend.yesterday], [191.8, true, null, 120]);
-assert.deepEqual([a.reviews, b.reviews], [{ all: 3, avg: 4.5, period: 1 }, { all: 0, avg: null, period: 0 }], 'відгуки: лише цього магазину; середня — з оцінкою');
+assert.deepEqual([b.spend.today, b.spend.today_est, b.spend.period, b.spend.yesterday], [191.8, true, 100, 120], 'реклама товару почалась у межах періоду — витрати за період = за весь час');
+assert.deepEqual([a.since, b.since], ['2026-11-20', '2026-11-26'], 'замовлення товару — від старту його реклами (або від початку періоду)');
+// відгуки — на картці товару Розетки за весь час (окремий запит, кеш)
+let rv = await req(`/api/mp/ads/reviews?account=1&goods=111,222,abc`);
+assert.deepEqual(rv.j.values, { 111: { all: 3, avg: 4.5 }, 222: { all: 0, avg: null } }, 'усього з Розетки; середня — з оцінкою, без відповідей');
+const nC = seen.filter((x) => x.startsWith('comments')).length;
+rv = await req(`/api/mp/ads/reviews?account=1&goods=111`);
+assert.deepEqual([rv.j.values[111].all, seen.filter((x) => x.startsWith('comments')).length], [3, nC], 'повторно — з кешу');
 assert.deepEqual(r.j.campaign.spend, { today: 479.5, yesterday: 480, period: 150 }, 'кампанія вчора: учорашній бюджет (500, тепер 600) − залишок на кінець дня');
 assert.deepEqual([b.name, b.period.orders, b.period.ad_orders], ['Пилосос сірий', 1, 1]);
 

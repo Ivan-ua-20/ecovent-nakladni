@@ -105,42 +105,40 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     return { ok, badList, bad: badOf(badList) };
   }
   const badOf = (list) => ({ orders: new Set(list.map((o) => o.order)).size, sum: Math.round(list.reduce((t, o) => t + o.sum, 0) * 100) / 100 });
-  // Наші замовлення товарів магазину за період (з mp_orders): item_id → { orders, qty, sum }, без скасованих.
-  async function ourOrders(acc, { from, to }, itemIds = null) {
-    const rows = await db.all(
-      `SELECT json_extract(j.value, '$.id') AS item, COUNT(DISTINCT o.id) AS orders, SUM(COALESCE(json_extract(j.value, '$.qty'), 1)) AS qty,
-         SUM(COALESCE(json_extract(j.value, '$.qty'), 1) * COALESCE(json_extract(j.value, '$.price'), 0)) AS sum
-       FROM mp_orders o, json_each(o.items) j
-       WHERE o.mp = 'rozetka' AND o.account_id = ? AND o.created_at >= ? AND o.created_at <= ? AND ${rzSaleSql('o.')}
-         ${itemIds ? `AND json_extract(j.value, '$.id') IN (SELECT value FROM json_each(?))` : ''}
-       GROUP BY item`,
-      itemIds ? [acc.id, `${from} 00:00:00`, `${to} 23:59:59`, JSON.stringify(itemIds)] : [acc.id, `${from} 00:00:00`, `${to} 23:59:59`],
-    );
-    return new Map(rows.map((r) => [String(r.item), { orders: r.orders, qty: r.qty, sum: Math.round(r.sum * 100) / 100 }]));
-  }
-  // Рядки наших замовлень за період для набору товарів (одним запитом): { order, item, sum }, без скасованих.
+  // Рядки наших замовлень за період для набору товарів (одним запитом): { order, item, day, qty, sum }, без скасованих.
   async function ourOrderLines(acc, { from, to }, itemIds) {
     const rows = await db.all(
-      `SELECT o.id AS ord, json_extract(j.value, '$.id') AS item,
+      `SELECT o.id AS ord, json_extract(j.value, '$.id') AS item, substr(o.created_at, 1, 10) AS day, COALESCE(json_extract(j.value, '$.qty'), 1) AS qty,
          COALESCE(json_extract(j.value, '$.qty'), 1) * COALESCE(json_extract(j.value, '$.price'), 0) AS sum
        FROM mp_orders o, json_each(o.items) j
        WHERE o.mp = 'rozetka' AND o.account_id = ? AND o.created_at >= ? AND o.created_at <= ? AND ${rzSaleSql('o.')}
          AND json_extract(j.value, '$.id') IN (SELECT value FROM json_each(?))`,
       [acc.id, `${from} 00:00:00`, `${to} 23:59:59`, JSON.stringify(itemIds)],
     );
-    return rows.map((r) => ({ order: String(r.ord), item: String(r.item), sum: Number(r.sum) || 0 }));
+    return rows.map((r) => ({ order: String(r.ord), item: String(r.item), day: String(r.day), qty: Number(r.qty) || 1, sum: Number(r.sum) || 0 }));
   }
-  // Відгуки на товари (з розділу «Відгуки» — уже завантажені з Розетки): усього, середня оцінка, нові за період.
-  async function reviewsOf(acc, itemIds, { from, to }) {
-    if (!itemIds.length) return new Map();
-    const rows = await db.all(
-      `SELECT goods_id AS item, COUNT(*) AS n, AVG(CASE WHEN mark > 0 THEN mark END) AS avg,
-         SUM(CASE WHEN created_at >= ? AND created_at <= ? THEN 1 ELSE 0 END) AS np
-       FROM mp_reviews WHERE mp = 'rozetka' AND account_id = ? AND goods_id IN (SELECT value FROM json_each(?)) GROUP BY goods_id`,
-      [`${from} 00:00:00`, `${to} 23:59:59`, acc.id, JSON.stringify(itemIds)],
-    );
-    return new Map(rows.map((r) => [String(r.item), { all: r.n, avg: r.avg ? Math.round(r.avg * 10) / 10 : null, period: r.np || 0 }]));
-  }
+  // Початок підрахунку замовлень товару: пізніша з дат — початок періоду або старт реклами товару (до реклами не рахуємо).
+  const sinceOf = (per, start) => { const d = String(start || '').slice(0, 10); return DAY_RE.test(d) && d > per.from ? d : per.from; };
+  // Товар → з якої дати рахувати (той самий товар у кампанії двічі — раніша дата).
+  const sinceMap = (per, items) => {
+    const m = new Map();
+    for (const x of items) { const k = String(x.item_id); const d = sinceOf(per, x.start_date); if (!m.has(k) || d < m.get(k)) m.set(k, d); }
+    return m;
+  };
+  // Наші замовлення по товарах, кожен — від своєї дати: item → { orders, qty, sum }.
+  const ordersBySince = (lines, since) => {
+    const out = new Map();
+    const seen = new Map();
+    for (const l of lines) {
+      if (!since.has(l.item) || l.day < since.get(l.item)) continue;
+      const x = out.get(l.item) || { orders: 0, qty: 0, sum: 0 };
+      const ids = seen.get(l.item) || new Set();
+      if (!ids.has(l.order)) { ids.add(l.order); x.orders++; }
+      x.qty += l.qty; x.sum = Math.round((x.sum + l.sum) * 100) / 100;
+      out.set(l.item, x); seen.set(l.item, ids);
+    }
+    return out;
+  };
   const num = (v) => Number(v) || 0;
   const statOf = (s = {}) => ({ views: num(s.views), clicks: num(s.clicks), money: num(s.money), orders: num(s.transactions), cpo: num(s.cpo), cpc: num(s.cpc) });
 
@@ -481,12 +479,13 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     const st = STATUS[c.req.query('status')] ?? '1';
     const ids = String(c.req.query('ids') || '').split(',').map(Number).filter((x) => x > 0).slice(0, 6);
     const items = await Promise.all(ids.map((id) => campaignItems(c, acc, id, st).catch(() => null)));
-    const starts = items.flat().filter(Boolean).map((x) => x.start_date);
-    // Один прохід по замовленнях за період для всіх кампаній запиту (раніше — окремий на кожну) + кеш на 5 хв.
-    const p = clampFrom(per, starts);
-    const sets = ids.map((_, i) => (items[i] ? [...new Set(items[i].map((x) => String(x.item_id)))] : null));
+    // Один прохід по замовленнях для всіх кампаній запиту (раніше — окремий на кожну) + кеш на 5 хв.
+    // Кожен товар — від дати старту його реклами (або від початку періоду, якщо реклама почалась раніше).
+    const sinces = ids.map((_, i) => (items[i] ? sinceMap(per, items[i]) : null));
+    const p = { ...per, from: sinces.flatMap((m) => (m ? [...m.values()] : [])).sort()[0] || per.from };
+    const sets = sinces.map((m) => (m ? [...m.keys()] : null));
     const cache = (shared.adsOrdersCache ||= new Map());
-    const key = (i) => `${acc.id}|${p.from}|${p.to}|${ids[i]}|${sets[i].join(',')}`;
+    const key = (i) => `${acc.id}|${p.to}|${ids[i]}|${[...sinces[i]].map(([k, d]) => `${k}:${d}`).join(',')}`;
     const out = {};
     const need = [];
     for (let i = 0; i < ids.length; i++) {
@@ -499,15 +498,39 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
       const lines = all.length ? await ourOrderLines(acc, p, all) : [];
       if (cache.size > 300) cache.clear();
       for (const i of need) {
-        const want = new Set(sets[i]);
+        const since = sinces[i];
         const orders = new Set();
         let sum = 0;
-        for (const l of lines) if (want.has(l.item)) { orders.add(l.order); sum += l.sum; }
+        for (const l of lines) if (since.has(l.item) && l.day >= since.get(l.item)) { orders.add(l.order); sum += l.sum; }
         out[ids[i]] = { orders: orders.size, sum: Math.round(sum * 100) / 100 };
         cache.set(key(i), { at: now(), v: out[ids[i]] });
       }
     }
     return c.json({ period: per, campaigns: out });
+  });
+
+  // Відгуки на картці товару Розетки за весь час (як у кабінеті: «Відгуки про товари», пошук за кодом товару).
+  // goods=111,222 (ID товару Розетки), до 8 за запит; кеш на 6 год. Відповідь: { values: { id: { all, avg } | null } }.
+  app.get('/api/mp/ads/reviews', async (c) => {
+    const acc = await accFor(c);
+    const list = String(c.req.query('goods') || '').split(',').map((x) => x.trim()).filter((x) => /^\d+$/.test(x)).slice(0, 8);
+    const cache = (shared.adsReviews ||= new Map());
+    if (cache.size > 2000) cache.clear();
+    const values = {};
+    await Promise.all(list.map(async (g) => {
+      const k = `${acc.id}|${g}`;
+      const hit = cache.get(k);
+      if (hit && hit.at > now() - 6 * 3600e3) { values[g] = hit.v; return; }
+      try {
+        const r = await get(c, acc, `item-comments/search?goodsId=${g}&type=comment&page=1&perPage=100&sort=-created`);
+        const rows = (Array.isArray(r?.itemComments) ? r.itemComments : []).filter((x) => !Number(x.parent_id));
+        const marks = rows.map((x) => Number(x.mark) || 0).filter((m) => m > 0);
+        const v = { all: Number(r?._meta?.totalCount ?? rows.length) || 0, avg: marks.length ? Math.round((marks.reduce((t, m) => t + m, 0) / marks.length) * 10) / 10 : null };
+        cache.set(k, { at: now(), v });
+        values[g] = v;
+      } catch (e) { if (e.pending) throw e; values[g] = null; }
+    }));
+    return c.json({ values });
   });
 
   // Витрати за минулі дні періоду з графіка Розетки — для рядків, де зі знімків невідомо (сторінка дозавантажує частинами).
@@ -539,8 +562,8 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     ]);
     const perO = clampFrom(per, [camp.start_date, ...items.map((x) => x.start_date)]);
     const { ok: ao, badList: adBadList } = await saleOnly(acc, await adOrders(c, acc, perO).catch((e) => ({ error: e.message })));
-    const ours = await ourOrders(acc, perO, items.map((x) => String(x.item_id)));
-    const revs = await reviewsOf(acc, items.map((x) => String(x.item_id)), per).catch(() => new Map());
+    const since = sinceMap(per, items);
+    const ours = since.size ? ordersBySince(await ourOrderLines(acc, { ...per, from: [...since.values()].sort()[0] }, [...since.keys()]), since) : new Map();
     const rowsS = items.map((x) => ({ id: x.id, campaign: id, start: x.start_date, stat: statOf(x.stat) }));
     await snap(acc, 'i', rowsS).catch(() => 0);
     await snap(acc, 'c', [{ id, start: camp.start_date, stat: statOf(camp.statistics), left: camp.current_limit_budget, budget: camp.daily_budget, active: camp.status === 'active' }]).catch(() => 0);
@@ -577,7 +600,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
           id: x.id, item_id: item, name: it.name_ua || it.name || `Товар ${item}`, article: it.article || '', price: num(it.price), price_old: num(it.price_old), photo: it.photo_preview || '',
           url: it.url || '', category: it.catalog_category?.name || '', stock: it.stock_quantity ?? null, sold: it.sold ?? null,
           rate: num(x.rate?.current ?? x.max_day_money), rate_min: num(x.rate?.min), status: x.status, start: x.start_date, end: x.end_date, editable: Boolean(x.is_editable),
-          stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat), x.start_date), reviews: revs.get(item) || { all: 0, avg: null, period: 0 },
+          stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat), x.start_date), since: sinceOf(per, x.start_date),
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0 },
         };
       }), campSpend.today), ybI, campSpend.yesterday),
