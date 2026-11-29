@@ -12,6 +12,7 @@ import { mountMarketTtn } from './ttn.js';
 import { mountRzPersonal } from './rzme.js';
 import { mountMarketAds } from './ads.js';
 import { mountMarketItems } from './items.js';
+import { RZ_FAILED, RZ_CANCEL } from './rzstatus.js';
 import { mountMarketRemind, recallSql, RECALL_DAYS } from './remind.js';
 
 const KEEP_DAYS = 45;
@@ -50,8 +51,6 @@ export const MARKETS = [
 const RZ_NEW = ['1'];
 const RZ_DELIVERY = ['3', '4', '5', '81', '82']; // 81 «Прийнято від продавця» — посилку вже забрали, вона в дорозі
 const RZ_TTN = ['61', '80']; // «Створено ТТН»: заплановано передачу перевізникові, очікує отримання від продавця (+ будь-яке «в обробці» з ТТН)
-const RZ_FAILED = ['11', '12', '19', '20', '38', '85', '88'];
-const RZ_CANCEL = ['17', '18', '28', '29', '31', '33', '35', '37', '39', '40', '41', '42', '44', '45', '49', '50'];
 const RZ_CANCEL_CLIENT = ['45']; // «Скасовано покупцем» — сам у кабінеті Розетки
 const RZ_CANCEL_AUTO = ['49', '50']; // Розетка сама: повторне замовлення (дубль), не оплатив вчасно
 export const RZ_GROUPS = ['new', 'work', 'ttn', 'call', 'dups', 'delivery', 'success', 'failed', 'cancelled'];

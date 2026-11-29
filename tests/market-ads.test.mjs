@@ -15,6 +15,10 @@ await ord('o1', '2026-11-25', [{ id: '111', name: 'A', qty: 2, price: 100 }]);
 await ord('o2', '2026-11-26', [{ id: '111', name: 'A', qty: 1, price: 100 }, { id: '222', name: 'B', qty: 1, price: 50 }]);
 await ord('o3', '2026-11-26', [{ id: '111', name: 'A', qty: 1, price: 100 }], 3); // скасоване — не рахуємо
 await ord('o4', '2026-11-10', [{ id: '111', name: 'A', qty: 1, price: 100 }]); // поза періодом
+// старий рядок без групи, але з кодом «Клієнт не оплатив» — теж не рахуємо; 9005 — замовлення з реклами, яке в нас уже скасоване
+await db.run(`INSERT INTO mp_orders (mp, account_id, id, number, created_at, changed_at, status, status_name, customer, phone, total, items, status_group) VALUES
+  ('rozetka', 1, 'o5', 'o5', '2026-11-26 11:00:00', '', '50', 'Клієнт не оплатив', 'К', '380', 100, '[{"id":"111","qty":1,"price":100}]', 0),
+  ('rozetka', 1, '9005', '9005', '2026-11-26 12:00:00', '', '45', 'Скасовано покупцем', 'К', '380', 888, '[{"id":"999","qty":1,"price":888}]', 3)`);
 
 const ok = (content) => new Response(JSON.stringify({ success: true, content }));
 const seen = [];
@@ -43,7 +47,10 @@ const fetchFn = async (url, opts = {}) => {
     return ok({ advertisingOrders: [
       { order_id: 9001, order_status: 1, order_cost_with_discount: '200.00', campaign_id: 10, item_id: 111, created_at: '2026-11-25 10:00:00' },
       { order_id: 9002, order_status: 1, order_cost_with_discount: '50.00', campaign_id: 10, item_id: 222, created_at: '2026-11-26 10:00:00' },
-      { order_id: 9003, order_status: 1, order_cost_with_discount: '70.00', campaign_id: 99, item_id: 333, created_at: '2026-11-26 10:00:00' }], _meta: { pageCount: 1 } });
+      { order_id: 9003, order_status: 1, order_cost_with_discount: '70.00', campaign_id: 99, item_id: 333, created_at: '2026-11-26 10:00:00' },
+      // не продажі: у Розетці «Клієнт не оплатив»; у Розетці ще «в обробці», але в нашій копії вже скасоване
+      { order_id: 9004, order_status: 50, order_cost_with_discount: '999.00', campaign_id: 10, item_id: 111, created_at: '2026-11-26 10:00:00' },
+      { order_id: 9005, order_status: 26, order_cost_with_discount: '888.00', campaign_id: 10, item_id: 222, created_at: '2026-11-26 12:00:00' }], _meta: { pageCount: 1 } });
   }
   if (u.pathname === '/raising-campaign-items/search') {
     const cid = u.searchParams.get('campaign_id');
@@ -74,6 +81,7 @@ assert.deepEqual([r.j.balance, r.j.limit, r.j.campaigns.length], [-176.59, 30000
 const k = r.j.campaigns[0];
 assert.deepEqual([k.budget, k.left_today, k.stat.views, k.stat.clicks, k.stat.money, k.stat.orders, k.items], [600, 120.5, 1000, 50, 250, 5, 2]);
 assert.deepEqual(k.period, { ad_orders: 2, ad_sum: 250, drr: 60 }, 'з реклами за період — лише цієї кампанії; ДРР = витрати за період / сума');
+assert.deepEqual(r.j.ad_not_sale, { orders: 2, sum: 1887 }, 'скасовані / не оплачені з реклами — не рахуємо, показуємо окремо');
 assert.deepEqual(k.spend, { today: 479.5, yesterday: null, period: 150 }, 'сьогодні: бюджет − залишок; період: знімок кінця − знімок початку');
 assert.equal(r.j.history_since, '2026-11-20');
 assert.equal(r.j.campaigns[1].spend.period, null, 'немає знімка на початок періоду — невідомо');
@@ -117,6 +125,7 @@ assert.equal(r.status, 200, JSON.stringify(r.j));
 const [a, b] = r.j.items;
 assert.deepEqual([a.name, a.rate, a.rate_min, a.price, a.price_old, a.stat.clicks], ['Пилосос білий', 6.5, 1.7, 9499, 11100, 30]);
 assert.deepEqual(a.period, { ad_orders: 1, ad_sum: 200, orders: 2, qty: 3, sum: 300 });
+assert.deepEqual(r.j.ad_not_sale, { orders: 2, sum: 1887 }, 'у кампанії — не продажі з реклами окремо');
 // перший знімок товарів сьогодні зроблено вдень (неповний) — точні витрати кампанії за сьогодні (600 − 120,5 = 479,5)
 // розподілено між товарами: від першого знімка ще 0, тож пропорційно до витрат за весь час (150 : 100)
 assert.deepEqual(a.spend, { today: 287.7, today_from: '2026-11-28T12:30:00.000Z', today_est: true, period: 110, period_clicks: 25, yesterday: 360, yesterday_est: true }, 'оголошення: сьогодні — розподіл витрат кампанії, за період — різниця знімків');
