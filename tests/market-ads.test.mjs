@@ -223,11 +223,19 @@ assert.deepEqual(puts.at(-1), ['/raising-campaigns/10', { id: 10, title: 'Пил
 // ставка: межі (мін. 1.70, не більше бюджету 600), оголошення — як у Розетці, змінено лише ставку
 assert.match((await post('/api/mp/ads/items/1', { account: 1, campaign: 10, rate: 1 })).j.error, /мінімальну \(1\.7 грн\)/);
 assert.match((await post('/api/mp/ads/items/1', { account: 1, campaign: 10, rate: 700 })).j.error, /бюджет кампанії на день \(600 грн\)/);
+NOW = Date.parse('2026-11-28T13:05:00Z');
 r = await post('/api/mp/ads/items/1', { account: 1, campaign: 10, rate: '7,25' });
 assert.equal(r.status, 200, JSON.stringify(r.j));
 let [path, body] = puts.at(-1);
 assert.equal(path, '/raising-campaign-items/1');
 assert.deepEqual([body.id, body.item_id, body.max_day_money, body.rate.current, body.rate.min, body.status], [1, 111, 7.25, 7.25, '1.70', 1]);
+// історія ставки: перше спостереження (перегляд о 12:30) → зміна через сервіс (хто) → Розетка віддає 6,50 — змінили в кабінеті (помічено)
+NOW = Date.parse('2026-11-28T13:10:00Z');
+let rh = (await req(`/api/mp/ads/campaigns/10?account=1&${P}`)).j.items.find((x) => x.id === 1).rate_hist;
+assert.deepEqual(rh.map((h) => [h.at.slice(11, 16), h.prev, h.rate, h.by]), [['13:10', 7.25, 6.5, ''], ['13:05', 6.5, 7.25, 'owner'], ['12:30', null, 6.5, '']]);
+await req(`/api/mp/ads/campaigns/10?account=1&${P}`);
+assert.equal((await db.get(`SELECT COUNT(*) AS n FROM mp_ads_rates WHERE ad_id = 1`)).n, 3, 'без змін — нових записів немає');
+NOW = Date.parse('2026-11-28T10:00:00Z');
 await post('/api/mp/ads/items/2', { account: 1, campaign: 10, status: 'paused' });
 [path, body] = puts.at(-1);
 assert.deepEqual([path, body.status, body.max_day_money], ['/raising-campaign-items/2', 0, '5.50'], 'пауза — ставка без змін');

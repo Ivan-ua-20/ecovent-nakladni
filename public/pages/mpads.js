@@ -115,6 +115,13 @@ export function createMpAdsPage({ can = () => true } = {}) {
       after();
     }
   }
+  // Підказка до ставки: останні 3 зміни (коли, з → на, хто; «у кабінеті Розетки» — помічено сервісом).
+  const dtm = (iso) => new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  function rateTip(x, ed) {
+    const h = x.rate_hist || [];
+    const lines = h.map((r) => (r.prev == null ? `${dtm(r.at)} — ${n2(r.rate)} (відтоді відстежуємо)` : `${dtm(r.at)} — ${n2(r.prev)} → ${n2(r.rate)} · ${r.by ? r.by : 'у кабінеті Розетки (помічено)'}`));
+    return `${ed ? 'Клік — змінити ставку.\n' : ''}Історія ставки${lines.length ? ` (останні ${lines.length}):\n${lines.join('\n')}` : ': ще немає змін'}`;
+  }
   // Перемикач «Деталі за весь час» у товарах кампанії (пам'ятається в цьому браузері)
   const detOn = () => { try { return localStorage.getItem('mpads.det') === '1'; } catch { return false; } };
   const detSet = (v) => { try { localStorage.setItem('mpads.det', v ? '1' : '0'); } catch { /* приватний режим */ } };
@@ -522,7 +529,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           ${cb ? `<td>${ed ? `<input type="checkbox" data-pick="${x.id}" aria-label="Обрати товар" ${picked.has(x.id) ? 'checked' : ''}>` : ''}</td>` : ''}
           <td><div class="ad-item">${x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : ''}<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>
             <div class="small muted">${uah(x.price)}${x.price_old > x.price ? ` <s>${uah(x.price_old)}</s>` : ''}${x.stock != null ? ` · склад ${x.stock}` : ''} · з ${dd(x.start)}${x.article ? ` · ${esc(x.article)}` : ''}</div></div></div></td>
-          <td class="r nowrap" ${ed ? `data-rate="${x.id}" title="Змінити ставку"` : ''}><b class="${ed ? 'ad-ed' : ''}">${n2(x.rate)}</b><div class="small muted">мін. ${n2(x.rate_min)}</div></td>
+          <td class="r nowrap" ${ed ? `data-rate="${x.id}"` : ''} title="${esc(rateTip(x, ed))}"><b class="${ed ? 'ad-ed' : ''}">${n2(x.rate)}</b>${(x.rate_hist || []).some((h) => h.prev != null) ? ' <span class="ad-rh" aria-hidden="true">🕘</span>' : ''}<div class="small muted">мін. ${n2(x.rate_min)}</div></td>
           <td class="r nowrap" title="Відгуки на картці товару Розетки за весь час">${revCell(x)}</td>
           <td>${badge(x.status)}${ed && ['active', 'paused'].includes(x.status) ? `<div><button class="btn sm" data-ist="${x.id}" data-to="${x.status === 'active' ? 'paused' : 'active'}" aria-label="${x.status === 'active' ? 'Призупинити' : 'Запустити'}">${x.status === 'active' ? '⏸' : '▶'}</button></div>` : ''}</td>
           ${det ? `<td class="nowrap small ad-sep">з ${dd(x.start)}<div class="muted">до ${dd(x.end)}</div></td><td class="r">${n0(x.stat.views)}</td><td class="r">${n0(x.stat.clicks)}</td><td class="r">${ctr(x.stat)}</td><td class="r">${n2(x.stat.cpc)}</td><td class="r nowrap">${uah(x.stat.money)}</td><td class="r">${x.stat.orders}</td><td class="r">${x.stat.orders ? n2(x.stat.cpo) : '—'}</td>` : ''}
