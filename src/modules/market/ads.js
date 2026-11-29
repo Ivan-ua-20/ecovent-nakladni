@@ -97,17 +97,17 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     );
     return new Map(rows.map((r) => [String(r.item), { orders: r.orders, qty: r.qty, sum: Math.round(r.sum * 100) / 100 }]));
   }
-  // Для кампанії: замовлення, де є хоч один її товар (кожне замовлення — один раз), і сума саме цих товарів.
-  async function ourOrdersTotal(acc, { from, to }, itemIds) {
-    if (!itemIds.length) return { orders: 0, sum: 0 };
-    const r = await db.get(
-      `SELECT COUNT(DISTINCT o.id) AS orders, SUM(COALESCE(json_extract(j.value, '$.qty'), 1) * COALESCE(json_extract(j.value, '$.price'), 0)) AS sum
+  // Рядки наших замовлень за період для набору товарів (одним запитом): { order, item, sum }, без скасованих.
+  async function ourOrderLines(acc, { from, to }, itemIds) {
+    const rows = await db.all(
+      `SELECT o.id AS ord, json_extract(j.value, '$.id') AS item,
+         COALESCE(json_extract(j.value, '$.qty'), 1) * COALESCE(json_extract(j.value, '$.price'), 0) AS sum
        FROM mp_orders o, json_each(o.items) j
        WHERE o.mp = 'rozetka' AND o.account_id = ? AND o.created_at >= ? AND o.created_at <= ? AND o.status_group != 3
          AND json_extract(j.value, '$.id') IN (SELECT value FROM json_each(?))`,
       [acc.id, `${from} 00:00:00`, `${to} 23:59:59`, JSON.stringify(itemIds)],
     );
-    return { orders: r?.orders || 0, sum: Math.round((r?.sum || 0) * 100) / 100 };
+    return rows.map((r) => ({ order: String(r.ord), item: String(r.item), sum: Number(r.sum) || 0 }));
   }
   // Відгуки на товари (з розділу «Відгуки» — уже завантажені з Розетки): усього, середня оцінка, нові за період.
   async function reviewsOf(acc, itemIds, { from, to }) {
@@ -130,11 +130,14 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     if (!rows.length) return;
     const day = kyivDay(now());
     const at = new Date(now()).toISOString();
+    const ago = (m) => new Date(now() - m * 60e3).toISOString();
+    const late = kyivMinutes(at) >= 23 * 60 + 30 ? 1 : 0;
     const st = [];
     for (const r of rows) {
       const sd = String(r.start || '').slice(0, 10);
-      st.push([`INSERT OR IGNORE INTO mp_ads_snap (account_id, kind, ref_id, day, campaign_id, money, clicks, views, orders, at, last_money, last_clicks, last_at, start_day) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [acc.id, kind, Number(r.id), day, Number(r.campaign) || null, r.stat.money, r.stat.clicks, r.stat.views, r.stat.orders, at, r.stat.money, r.stat.clicks, at, sd]]);
+      st.push([`INSERT OR IGNORE INTO mp_ads_snap (account_id, kind, ref_id, day, campaign_id, money, clicks, views, orders, at, last_money, last_clicks, last_at, start_day, last_left, last_budget) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [acc.id, kind, Number(r.id), day, Number(r.campaign) || null, r.stat.money, r.stat.clicks, r.stat.views, r.stat.orders, at, r.stat.money, r.stat.clicks, at, sd,
+          r.left != null ? Number(r.left) : null, kind === 'c' && r.budget != null ? Number(r.budget) : null]]);
       // Бюджет на день вичерпано: запам'ятовуємо час першого знімка з залишком ≤ 0 (точно — якщо попередній знімок дня був > 0);
       // бюджет підняли й залишок знову > 0 — позначку знімаємо (наступне вичерпання запишеться заново).
       if (kind === 'c' && r.left != null) {
@@ -146,9 +149,19 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
           st.push([`UPDATE mp_ads_snap SET exhausted_at = '', exhausted_exact = 0 WHERE account_id = ? AND kind = 'c' AND ref_id = ? AND day = ? AND COALESCE(exhausted_at, '') != ''`, [acc.id, Number(r.id), day]]);
         }
       }
-      if (kind === 'c' && r.budget != null) st.push([`UPDATE mp_ads_snap SET last_budget = ? WHERE account_id = ? AND kind = 'c' AND ref_id = ? AND day = ?`, [Number(r.budget), acc.id, Number(r.id), day]]);
-      st.push([`UPDATE mp_ads_snap SET last_money = ?, last_clicks = ?, last_at = ?, last_left = ?, start_day = CASE WHEN ? != '' THEN ? ELSE start_day END WHERE account_id = ? AND kind = ? AND ref_id = ? AND day = ?`,
-        [r.stat.money, r.stat.clicks, at, r.left != null ? Number(r.left) : null, sd, sd, acc.id, kind, Number(r.id), day]]);
+      // Останній знімок дня — одним записом і лише коли треба (ліміт D1 — 100 тис. записаних рядків на добу):
+      // змінились цифри (не частіше ніж раз на 9 хв), бюджет щойно вичерпано / поповнено, змінилась дата старту,
+      // минуло 25 хв від попереднього, або після 23:30 (для «вчора» потрібен залишок на кінець дня). Інакше рядок не чіпаємо.
+      const left = r.left != null ? Number(r.left) : null;
+      const budget = kind === 'c' && r.budget != null ? Number(r.budget) : null;
+      st.push([`UPDATE mp_ads_snap SET last_money = ?, last_clicks = ?, last_at = ?, last_left = ?, last_budget = COALESCE(?, last_budget),
+          start_day = CASE WHEN ? != '' THEN ? ELSE start_day END
+        WHERE account_id = ? AND kind = ? AND ref_id = ? AND day = ? AND (? = 1 OR COALESCE(last_at, '') = '' OR last_at <= ?
+          OR (last_at <= ? AND (last_money IS NOT ? OR last_clicks IS NOT ? OR last_left IS NOT ? OR (? IS NOT NULL AND last_budget IS NOT ?)))
+          OR (? IS NOT NULL AND (? <= 0) != (COALESCE(last_left, 1) <= 0))
+          OR (? != '' AND COALESCE(start_day, '') != ?))`,
+        [r.stat.money, r.stat.clicks, at, left, budget, sd, sd, acc.id, kind, Number(r.id), day, late, ago(25),
+          ago(9), r.stat.money, r.stat.clicks, left, budget, budget, left, left, sd, sd]]);
     }
     for (let i = 0; i < st.length; i += 80) await db.batch(st.slice(i, i + 80));
   }
@@ -447,9 +460,30 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     const ids = String(c.req.query('ids') || '').split(',').map(Number).filter((x) => x > 0).slice(0, 6);
     const items = await Promise.all(ids.map((id) => campaignItems(c, acc, id, st).catch(() => null)));
     const starts = items.flat().filter(Boolean).map((x) => x.start_date);
+    // Один прохід по замовленнях за період для всіх кампаній запиту (раніше — окремий на кожну) + кеш на 5 хв.
+    const p = clampFrom(per, starts);
+    const sets = ids.map((_, i) => (items[i] ? [...new Set(items[i].map((x) => String(x.item_id)))] : null));
+    const cache = (shared.adsOrdersCache ||= new Map());
+    const key = (i) => `${acc.id}|${p.from}|${p.to}|${ids[i]}|${sets[i].join(',')}`;
     const out = {};
+    const need = [];
     for (let i = 0; i < ids.length; i++) {
-      out[ids[i]] = items[i] ? await ourOrdersTotal(acc, clampFrom(per, starts), [...new Set(items[i].map((x) => String(x.item_id)))]) : null;
+      if (!sets[i]) { out[ids[i]] = null; continue; }
+      const hit = cache.get(key(i));
+      if (hit && hit.at > now() - 5 * 60e3) out[ids[i]] = hit.v; else need.push(i);
+    }
+    if (need.length) {
+      const all = [...new Set(need.flatMap((i) => sets[i]))];
+      const lines = all.length ? await ourOrderLines(acc, p, all) : [];
+      if (cache.size > 300) cache.clear();
+      for (const i of need) {
+        const want = new Set(sets[i]);
+        const orders = new Set();
+        let sum = 0;
+        for (const l of lines) if (want.has(l.item)) { orders.add(l.order); sum += l.sum; }
+        out[ids[i]] = { orders: orders.size, sum: Math.round(sum * 100) / 100 };
+        cache.set(key(i), { at: now(), v: out[ids[i]] });
+      }
     }
     return c.json({ period: per, campaigns: out });
   });
