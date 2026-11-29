@@ -96,6 +96,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
         const t = r.period.to >= r.today ? x.spend.today : 0;
         if (t == null) continue;
         x.spend.period = Math.round((v.money + t) * 100) / 100;
+        if (x.spend.period_clicks == null && v.clicks != null) x.spend.period_clicks = v.clicks;
       }
       after();
     }
@@ -114,6 +115,9 @@ export function createMpAdsPage({ can = () => true } = {}) {
       after();
     }
   }
+  // Перемикач «Деталі за весь час» у товарах кампанії (пам'ятається в цьому браузері)
+  const detOn = () => { try { return localStorage.getItem('mpads.det') === '1'; } catch { return false; } };
+  const detSet = (v) => { try { localStorage.setItem('mpads.det', v ? '1' : '0'); } catch { /* приватний режим */ } };
   // Відгуки на картці товару (усього, з Розетки) — частинами по 8 товарів.
   async function fillReviews(items, after, alive) {
     const ids = [...new Set(items.map((x) => x.item_id))];
@@ -293,51 +297,98 @@ export function createMpAdsPage({ can = () => true } = {}) {
     picked.clear();
     const k = d.campaign;
     const again = () => viewCampaign(id);
-    const getters = { reviews: (x) => x.reviews?.all ?? 0, start: (x) => Date.parse(x.start || 0) || 0, rate: (x) => x.rate, clicks: (x) => x.stat.clicks, money: (x) => x.stat.money, today: (x) => x.spend.today, yest: (x) => x.spend.yesterday, period: (x) => x.spend.period, ad: (x) => x.period.ad_orders, orders: (x) => x.period.orders, total: (x) => x.total?.orders ?? -1, cpo: (x) => (x.stat.orders ? x.stat.cpo : null) };
+    const getters = { pclicks: (x) => x.spend.period_clicks ?? null, drr: (x) => (x.period.ad_sum > 0 && x.spend.period != null ? (x.spend.period / x.period.ad_sum) * 100 : null), pcpo: (x) => (x.period.ad_orders > 0 && x.spend.period != null ? x.spend.period / x.period.ad_orders : null), reviews: (x) => x.reviews?.all ?? 0, start: (x) => Date.parse(x.start || 0) || 0, rate: (x) => x.rate, clicks: (x) => x.stat.clicks, money: (x) => x.stat.money, today: (x) => x.spend.today, yest: (x) => x.spend.yesterday, period: (x) => x.spend.period, ad: (x) => x.period.ad_orders, orders: (x) => x.period.orders, total: (x) => x.total?.orders ?? -1, cpo: (x) => (x.stat.orders ? x.stat.cpo : null) };
     const byAd = new Map(d.items.map((x) => [String(x.id), x]));
     const draw = () => {
       const cur = { sort: st.isort, dir: st.idir };
       const items = sorted(d.items, st.isort, st.idir, getters);
       const editable = d.items.filter((x) => x.editable && x.status !== 'finished');
+      // ---- варіант «Групи колонок»: головне за період + висновок; деталі за весь час — за перемикачем
+      const det = detOn();
+      const pclk = (x) => x.spend.period_clicks ?? null;
+      const drrOf = (x) => (x.period.ad_sum > 0 && x.spend.period != null ? (x.spend.period / x.period.ad_sum) * 100 : null);
+      const cpoOf = (x) => (x.period.ad_orders > 0 && x.spend.period != null ? x.spend.period / x.period.ad_orders : null);
+      const pct = (v) => (v == null ? '—' : `${nf.format(Math.round(v * 10) / 10)} %`);
+      const verdict = (x) => {
+        if (x.status === 'finished') return ['gr', 'Завершена', 'Реклама товару завершена'];
+        if (x.status !== 'active') return ['gr', 'На паузі', 'Реклама товару призупинена'];
+        if (x.spend.period == null) return ['gr', '—', 'Ще немає витрат за період'];
+        const drr = drrOf(x);
+        if (x.period.ad_orders > 0) {
+          if (drr <= 5) return ['ok', 'Окупається — можна +10 %', `ДРР ${pct(drr)}: витрати набагато менші за продажі — можна підняти ставку, щоб отримати більше показів`];
+          if (drr <= 10) return ['ok', 'Окупається', `ДРР ${pct(drr)} — до 10 %`];
+          if (drr <= 20) return ['warn', 'ДРР 10–20 % — стежити', `ДРР ${pct(drr)}`];
+          return ['bad', 'Дорого — знизити ставку', `ДРР ${pct(drr)} — понад 20 %`];
+        }
+        if (x.price > 0 && x.spend.period >= x.price * 0.1) return ['bad', 'Дорого без продажів', `Витрачено ${uah(x.spend.period)} — понад 10 % ціни товару, а продажів з реклами немає`];
+        const c = pclk(x);
+        if (c == null || c < 30) return ['warn', `Мало даних${c != null ? ` — ${n0(c)} кл.` : ''}`, 'Для висновку потрібно хоча б 30 кліків за період'];
+        return ['warn', 'Кліки є, продажів немає', `${n0(c)} кліків без продажу — перевірте ціну, фото й відгуки`];
+      };
+      const sumBy = (f) => items.reduce((t, x) => t + (f(x) || 0), 0);
+      const known = items.filter((x) => x.spend.period != null);
+      const spendP = known.length ? sumBy((x) => x.spend.period) : null;
+      const adN = sumBy((x) => x.period.ad_orders);
+      const adS = sumBy((x) => x.period.ad_sum);
+      const drrK = spendP != null && adS > 0 ? (spendP / adS) * 100 : null;
+      const drrC = k.spend.period != null && adS > 0 ? (k.spend.period / adS) * 100 : null;
+      const noSale = known.filter((x) => !x.period.ad_orders);
+      const noSaleSum = noSale.reduce((t, x) => t + x.spend.period, 0);
+      const clkKnown = items.some((x) => pclk(x) != null);
+      const rev = (x) => (x.reviews === undefined ? '' : x.reviews === null || !x.reviews.all ? ' · ★ 0' : ` · ★ ${x.reviews.avg ? nf.format(x.reviews.avg) : '—'} (${x.reviews.all})`);
+      const totCell = (x) => (x.total === undefined ? '<span class="spinner" title="Рахую замовлення за весь час…"></span>' : x.total === null ? '<span class="muted">—</span>' : `<b>${x.total.orders}</b>${x.total.sum ? `<div class="small muted">${uah(x.total.sum)}</div>` : ''}`);
+      const cb = canEdit() ? 1 : 0;
+      const tw = (n) => (n === 1 ? 'товар' : n >= 2 && n <= 4 ? 'товари' : 'товарів');
       $('#adBody').innerHTML = `
-        <div class="head-row" style="margin-top:4px"><h3 style="margin:0">${esc(k.title)} ${badge(k.status)} <span class="small muted" style="font-weight:400">реклама ${dd(k.start)} – ${dd(k.end)}</span></h3>
+        <div class="head-row" style="margin-top:4px"><h3 style="margin:0">${esc(k.title)} ${badge(k.status)} <span class="small muted" style="font-weight:400">реклама ${dd(k.start)} – ${dd(k.end)} · бюджет ${uah(k.budget)}/день${k.left_today != null && k.status === 'active' ? ` · ${k.left_today <= 0 ? `<span class="ad-r" title="${exhTitle(k.exhausted)}">${exhText(k.exhausted)}</span>` : `залишок ${uah(k.left_today)}`}` : ''}</span></h3>
           <div class="btn-row">${canEdit() && k.status !== 'finished' ? `<button class="btn" id="adBud">✎ Бюджет</button><button class="btn" id="adCst">${k.status === 'active' ? '⏸ Призупинити' : '▶ Запустити'}</button>` : ''}<a class="btn" href="#/mpads">← До кампаній</a></div></div>
         <div class="ad-kpi">
-          <div class="mp-box"><div class="mp-cap">Бюджет на день</div><b>${uah(k.budget)}</b>${k.left_today != null && k.status === 'active' ? `<div class="small ${k.left_today <= 0 ? 'ad-r' : 'muted'}">${k.left_today <= 0 ? `<span title="${exhTitle(k.exhausted)}">${exhText(k.exhausted)}</span>` : `залишок ${uah(k.left_today)}`}</div>` : ''}</div>
-          <div class="mp-box"><div class="mp-cap">Витрати: весь час · сьогодні</div><b>${uah(k.stat.money)} · ${k.spend.today == null ? '—' : uah(k.spend.today)}</b></div>
-          <div class="mp-box"><div class="mp-cap">Витрати вчора (${dd(yesterday())})</div><b>${yCell(k)}</b></div>
-          <div class="mp-box ad-perbox"><div class="mp-cap">Витрати за період</div><b>${k.spend.period == null ? '—' : uah(k.spend.period)}</b></div>
-          <div class="mp-box"><div class="mp-cap">Покази · кліки · CTR</div><b>${n0(k.stat.views)} · ${n0(k.stat.clicks)} · ${ctr(k.stat)}</b></div>
-          <div class="mp-box" title="Дані Розетки за весь час кампанії — з усіма статусами, разом зі скасованими й не забраними"><div class="mp-cap">Замовлення · CPO · CPC <span class="small">(Розетка)</span></div><b>${k.stat.orders} · ${k.stat.orders ? n2(k.stat.cpo) : '—'} · ${n2(k.stat.cpc)}</b></div>
-          <div class="mp-box ad-perbox"><div class="mp-cap">З реклами за період · ДРР</div><b>${n0(d.items.reduce((t, x) => t + x.period.ad_orders, 0))} · ${uah(d.items.reduce((t, x) => t + x.period.ad_sum, 0))}${(() => { const a = d.items.reduce((t, x) => t + x.period.ad_sum, 0); return k.spend.period != null && a > 0 ? ` · <span class="${drrCls((k.spend.period / a) * 100)}">${nf.format(Math.round((k.spend.period / a) * 10000) / 100)}%</span>` : ''; })()}</b>${notSale(d.ad_not_sale)}</div>
+          <div class="mp-box ad-perbox"><div class="mp-cap">Витрати за період</div><b>${k.spend.period == null ? '—' : uah(k.spend.period)}</b><div class="small muted">сьогодні ${k.spend.today == null ? '—' : uah(k.spend.today)} · вчора ${yCell(k)}</div></div>
+          <div class="mp-box ad-perbox"><div class="mp-cap">З реклами за період</div><b>${n0(adN)} · ${uah(adS)}</b>${notSale(d.ad_not_sale) || '<div class="small muted">лише продажі</div>'}</div>
+          <div class="mp-box ad-perbox"><div class="mp-cap">ДРР</div><b class="${drrCls(drrC)}">${pct(drrC)}</b><div class="small muted">ціль — до 10 %</div></div>
+          <div class="mp-box ad-perbox"><div class="mp-cap">Ціна замовлення</div><b>${k.spend.period != null && adN > 0 ? uah(k.spend.period / adN) : '—'}</b><div class="small muted" title="Дані Розетки за весь час кампанії — з усіма статусами, разом зі скасованими й не забраними">Розетка за весь час: ${k.stat.orders} замовл. · CPO ${k.stat.orders ? uah(k.stat.cpo) : '—'}</div></div>
+          <div class="mp-box"><div class="mp-cap">Кліки · CTR · CPC <span class="small">(весь час)</span></div><b>${n0(k.stat.clicks)} · ${ctr(k.stat)} · ${n2(k.stat.cpc)} ₴</b><div class="small muted">покази ${n0(k.stat.views)} · витрати ${uah(k.stat.money)}</div></div>
+          <div class="mp-box"><div class="mp-cap">Без продажів за період</div><b class="${noSaleSum > 0 ? 'ad-r' : ''}">${known.length ? uah(noSaleSum) : '—'}</b><div class="small muted">${noSale.length} ${tw(noSale.length)} з ${items.length}${spendP ? ` · ${Math.round((noSaleSum / spendP) * 100)} % витрат` : ''}</div></div>
         </div>
         ${d.adOrdersError ? `<div class="alert warn small">Замовлення з реклами за період не завантажились: ${esc(d.adOrdersError)}</div>` : ''}
-        ${note(d.history_since)}
         ${canEdit() ? `<div class="ad-bulk" id="adBulk" ${picked.size ? '' : 'hidden'}>
           <b>Обрано: <span id="adN">${picked.size}</span></b><button class="btn sm" id="adClr" aria-label="Зняти вибір">✕</button><span style="flex:1"></span>
           <button class="btn sm" data-bk="rate">✎ Встановити ставку…</button><button class="btn sm" data-bk="m10">Ставка −10%</button><button class="btn sm" data-bk="p10">Ставка +10%</button><button class="btn sm" data-bk="pct">± %…</button>
           <button class="btn sm" data-bk="active">▶ Запустити</button><button class="btn sm" data-bk="paused">⏸ Призупинити</button></div>` : ''}
-        <div class="table-wrap"><table class="list ad-table"><thead><tr>
-          ${canEdit() ? `<th><input type="checkbox" id="adAll" aria-label="Обрати всі" ${editable.length && editable.every((x) => picked.has(x.id)) ? 'checked' : ''}></th>` : ''}
-          <th>Товар</th><th class="r">Ціна</th>${th('rate', 'Ставка', cur)}<th>Статус</th>${th('start', 'Період дії', cur, '')}<th class="r">Покази</th>${th('clicks', 'Кліки', cur)}<th class="r">CTR</th><th class="r">CPC</th>
-          ${th('money', 'Витрати<br><span class="small">весь час</span>', cur)}${th('today', 'Витрати<br><span class="small">сьогодні</span>', cur)}${th('yest', 'Витрати<br><span class="small">вчора</span>', cur)}${th('period', 'Витрати<br><span class="small">за період</span>', cur, 'r ad-per')}
-          <th class="r" title="Дані Розетки за весь час — з усіма статусами, разом зі скасованими й не забраними">Замовл.<br><span class="small">Розетка</span></th>${th('cpo', 'CPO', cur)}${th('reviews', 'Відгуки<br><span class="small">усього</span>', cur)}${th('ad', 'З реклами<br><span class="small">за період</span>', cur, 'r ad-per')}${th('orders', 'Усі замовл.<br><span class="small">від старту реклами</span>', cur, 'r ad-per')}${th('total', 'Усі замовл.<br><span class="small">за весь час</span>', cur)}</tr></thead>
-        <tbody>${items.map((x) => { const ed = canEdit() && x.editable && x.status !== 'finished'; return `<tr class="${picked.has(x.id) ? 'ad-picked' : ''}">
-          ${canEdit() ? `<td>${ed ? `<input type="checkbox" data-pick="${x.id}" aria-label="Обрати товар" ${picked.has(x.id) ? 'checked' : ''}>` : ''}</td>` : ''}
+        <div class="ad-tools"><span class="small muted">Сині й зелені колонки — за період ${dd(d.period.from)}–${dd(d.period.to)}; замовлення — лише продажі (виконані, у дорозі, в обробці).</span>
+          <span class="ad-sw" role="group" aria-label="Які колонки показувати"><button class="chip ${det ? '' : 'on'}" data-det="0">Лише головне</button><button class="chip ${det ? 'on' : ''}" data-det="1">+ Деталі за весь час</button></span></div>
+        <div class="table-wrap"><table class="list ad-table ad-v1"><thead>
+          <tr class="ad-gh"><th colspan="${3 + cb}">Товар</th>${det ? '<th colspan="9" class="ad-sep">За весь час кампанії (Розетка)</th>' : ''}<th colspan="4" class="ad-per ad-sep">Реклама за період</th><th colspan="4" class="ad-res ad-sep">Замовлення</th><th class="ad-sep">Висновок</th></tr>
+          <tr>${cb ? `<th><input type="checkbox" id="adAll" aria-label="Обрати всі" ${editable.length && editable.every((x) => picked.has(x.id)) ? 'checked' : ''}></th>` : ''}
+          <th>Назва</th>${th('rate', 'Ставка', cur)}<th>Статус</th>
+          ${det ? `${th('start', 'Період дії', cur, 'ad-sep')}<th class="r">Покази</th>${th('clicks', 'Кліки', cur)}<th class="r">CTR</th><th class="r">CPC</th>${th('money', 'Витрати', cur)}<th class="r" title="Дані Розетки за весь час — з усіма статусами, разом зі скасованими й не забраними">Замовл.</th>${th('cpo', 'CPO', cur)}${th('reviews', 'Відгуки', cur)}` : ''}
+          ${th('period', 'Витрати', cur, 'r ad-per ad-sep')}${th('pclicks', 'Кліки', cur, 'r ad-per')}${th('yest', 'Сьогодні<br><span class="small">/ вчора</span>', cur, 'r ad-per')}${th('drr', 'ДРР', cur, 'r ad-per')}
+          ${th('ad', 'З реклами', cur, 'r ad-res ad-sep')}${th('pcpo', 'CPO', cur, 'r ad-res')}${th('orders', 'Від старту<br><span class="small">реклами</span>', cur, 'r ad-res')}${th('total', 'За весь<br><span class="small">час</span>', cur, 'r ad-res')}
+          <th class="ad-sep">&nbsp;</th></tr></thead>
+        <tbody>${items.map((x) => { const ed = canEdit() && x.editable && x.status !== 'finished'; const [vc, vt, vh] = verdict(x); const drr = drrOf(x); const cpo = cpoOf(x); return `<tr class="${picked.has(x.id) ? 'ad-picked' : ''}">
+          ${cb ? `<td>${ed ? `<input type="checkbox" data-pick="${x.id}" aria-label="Обрати товар" ${picked.has(x.id) ? 'checked' : ''}>` : ''}</td>` : ''}
           <td><div class="ad-item">${x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : ''}<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>
-            <div class="small muted">${esc(x.article)}${x.category ? ` · ${esc(x.category)}` : ''}${x.stock != null ? ` · склад ${x.stock}` : ''}</div></div></div></td>
-          <td class="r nowrap">${uah(x.price)}${x.price_old > x.price ? `<div class="small muted"><s>${uah(x.price_old)}</s></div>` : ''}</td>
+            <div class="small muted">${uah(x.price)}${x.price_old > x.price ? ` <s>${uah(x.price_old)}</s>` : ''}${x.stock != null ? ` · склад ${x.stock}` : ''} · з ${dd(x.start)}${rev(x)}${x.article ? ` · ${esc(x.article)}` : ''}</div></div></div></td>
           <td class="r nowrap" ${ed ? `data-rate="${x.id}" title="Змінити ставку"` : ''}><b class="${ed ? 'ad-ed' : ''}">${n2(x.rate)}</b><div class="small muted">мін. ${n2(x.rate_min)}</div></td>
           <td>${badge(x.status)}${ed && ['active', 'paused'].includes(x.status) ? `<div><button class="btn sm" data-ist="${x.id}" data-to="${x.status === 'active' ? 'paused' : 'active'}" aria-label="${x.status === 'active' ? 'Призупинити' : 'Запустити'}">${x.status === 'active' ? '⏸' : '▶'}</button></div>` : ''}</td>
-          <td class="nowrap small">з ${dd(x.start)}<div class="muted">до ${dd(x.end)}</div></td>
-          <td class="r">${n0(x.stat.views)}</td><td class="r">${n0(x.stat.clicks)}</td><td class="r">${ctr(x.stat)}</td><td class="r">${n2(x.stat.cpc)}</td>
-          <td class="r nowrap">${uah(x.stat.money)}</td><td class="r nowrap">${todayCell(x)}</td><td class="r nowrap">${yCell(x)}</td><td class="r nowrap ad-per">${perCell(x)}</td>
-          <td class="r">${x.stat.orders}</td><td class="r">${x.stat.orders ? n2(x.stat.cpo) : '—'}</td>
-          <td class="r nowrap" title="Відгуки на картці товару Розетки за весь час">${x.reviews === undefined ? '<span class="spinner" title="Завантажую відгуки з Розетки…"></span>' : x.reviews === null ? '<span class="muted">—</span>' : `<b>${x.reviews.all}</b>${x.reviews.avg ? ` <span class="small">★ ${nf.format(x.reviews.avg)}</span>` : ''}`}</td>
-          <td class="r ad-per"><b>${x.period.ad_orders}</b>${x.period.ad_sum ? `<div class="small muted">${uah(x.period.ad_sum)}</div>` : ''}</td>
-          <td class="r ad-per" title="Усі наші замовлення товару (виконані, у дорозі, в обробці) з ${dd(x.since || d.period.from)} — з дати старту реклами товару, якщо вона пізніша за початок періоду"><b>${x.period.orders}</b>${x.since && x.since > d.period.from ? `<div class="small muted">з ${dd(x.since)}</div>` : ''}${x.period.qty > x.period.orders ? `<div class="small muted">${n0(x.period.qty)} шт</div>` : ''}${x.period.sum ? `<div class="small muted">${uah(x.period.sum)}</div>` : ''}</td>
-          <td class="r" title="Усі наші замовлення товару за весь час, що є в сервісі${totalFrom ? ` (з ${dd(totalFrom)})` : ''}: виконані, у дорозі, в обробці">${x.total === undefined ? '<span class="spinner" title="Рахую замовлення за весь час…"></span>' : x.total === null ? '<span class="muted">—</span>' : `<b>${x.total.orders}</b>${x.total.qty > x.total.orders ? `<div class="small muted">${n0(x.total.qty)} шт</div>` : ''}${x.total.sum ? `<div class="small muted">${uah(x.total.sum)}</div>` : ''}`}</td>
-        </tr>`; }).join('')}</tbody></table></div>`;
+          ${det ? `<td class="nowrap small ad-sep">з ${dd(x.start)}<div class="muted">до ${dd(x.end)}</div></td><td class="r">${n0(x.stat.views)}</td><td class="r">${n0(x.stat.clicks)}</td><td class="r">${ctr(x.stat)}</td><td class="r">${n2(x.stat.cpc)}</td><td class="r nowrap">${uah(x.stat.money)}</td><td class="r">${x.stat.orders}</td><td class="r">${x.stat.orders ? n2(x.stat.cpo) : '—'}</td>
+            <td class="r nowrap">${x.reviews === undefined ? '<span class="spinner"></span>' : x.reviews === null ? '—' : `${x.reviews.all}${x.reviews.avg ? ` <span class="small">★ ${nf.format(x.reviews.avg)}</span>` : ''}`}</td>` : ''}
+          <td class="r nowrap ad-per ad-sep"><b>${perCell(x)}</b></td><td class="r ad-per">${pclk(x) == null ? '<span class="muted">—</span>' : n0(pclk(x))}</td>
+          <td class="r nowrap ad-per small">${todayCell(x)}<div class="muted">${yCell(x)}</div></td><td class="r nowrap ad-per"><b class="${drrCls(drr)}">${pct(drr)}</b></td>
+          <td class="r ad-res ad-sep"><b>${x.period.ad_orders}</b>${x.period.ad_sum ? `<div class="small muted">${uah(x.period.ad_sum)}</div>` : ''}</td>
+          <td class="r nowrap ad-res">${cpo == null ? '—' : uah(cpo)}${cpo != null && x.price ? `<div class="small muted">${pct((cpo / x.price) * 100)} ціни</div>` : ''}</td>
+          <td class="r ad-res" title="Усі наші замовлення товару (лише продажі) з ${dd(x.since || d.period.from)}"><b>${x.period.orders}</b>${x.period.sum ? `<div class="small muted">${uah(x.period.sum)}</div>` : ''}</td>
+          <td class="r ad-res" title="Усі наші замовлення товару за весь час, що є в сервісі${totalFrom ? ` (з ${dd(totalFrom)})` : ''}">${totCell(x)}</td>
+          <td class="ad-sep"><span class="ad-v ${vc}" title="${esc(vh)}">${esc(vt)}</span></td>
+        </tr>`; }).join('')}</tbody>
+        <tfoot><tr class="ad-sum">${cb ? '<td></td>' : ''}<td>Разом · ${items.length} ${tw(items.length)}</td><td></td><td></td>
+          ${det ? `<td class="ad-sep"></td><td class="r">${n0(sumBy((x) => x.stat.views))}</td><td class="r">${n0(sumBy((x) => x.stat.clicks))}</td><td></td><td></td><td class="r nowrap">${uah(sumBy((x) => x.stat.money))}</td><td class="r">${n0(sumBy((x) => x.stat.orders))}</td><td></td><td></td>` : ''}
+          <td class="r nowrap ad-per ad-sep">${spendP == null ? '—' : uah(spendP)}</td><td class="r ad-per">${clkKnown ? n0(sumBy(pclk)) : '—'}</td>
+          <td class="r nowrap ad-per small">${uah(sumBy((x) => x.spend.today))}<div class="muted">${uah(sumBy((x) => x.spend.yesterday))}</div></td><td class="r nowrap ad-per"><span class="${drrCls(drrK)}">${pct(drrK)}</span></td>
+          <td class="r ad-res ad-sep">${n0(adN)}${adS ? `<div class="small muted">${uah(adS)}</div>` : ''}</td><td class="r nowrap ad-res">${spendP != null && adN ? uah(spendP / adN) : '—'}</td>
+          <td class="r ad-res">${n0(sumBy((x) => x.period.orders))}</td><td class="r ad-res">${items.every((x) => x.total) ? n0(sumBy((x) => x.total.orders)) : ''}</td><td class="ad-sep"></td></tr></tfoot></table></div>
+        <div class="small muted" style="margin-top:6px">Висновок: ДРР до 10 % — окупається (до 5 % — можна підняти ставку), 10–20 % — стежити, понад 20 % — дорого; без продажів і витрати понад 10 % ціни товару — дорого; менше 30 кліків за період — мало даних.</div>`;
+      $$('[data-det]').forEach((b) => (b.onclick = () => { detSet(b.dataset.det === '1'); draw(); }));
 
       $$('.ad-sort').forEach((b) => (b.onclick = () => { const key = b.dataset.s; if (st.isort === key) st.idir = -st.idir; else { st.isort = key; st.idir = -1; } draw(); }));
       if ($('#adBud')) $('#adBud').onclick = () => askNumber(`Бюджет на день — «${k.title}»`, 'Бюджет на день, грн', k.budget, 'Ставка жодного товару не може бути більшою за бюджет на день.', (v) => saveBudget(k, v, again));
