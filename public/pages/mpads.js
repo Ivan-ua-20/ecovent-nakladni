@@ -2,7 +2,7 @@
 // Колонки Розетки (покази, кліки, витрати за весь час, замовлення з реклами, CPO, CPC) — за весь час кампанії;
 // витрати «сьогодні» — бюджет − залишок / наші знімки; «за період» — зі знімків, а де їх бракує — минулі дні з графіка
 // «Аналітика реклами» Розетки (/api/mp/ads/past-spend, дозавантажуємо частинами) + сьогодні; ДРР — витрати за період / сума
-// замовлень з реклами за період (лише продажі); «Усі замовл.» — усі замовлення товарів у магазині за період (без скасованих і не забраних).
+// замовлень з реклами за період (лише продажі); «Усі замовл.» — усі замовлення товарів у магазині від старту реклами кожного товару в межах періоду (без скасованих і не забраних); «Відгуки» — усього на картці товару Розетки.
 import { esc } from '../invoice.js';
 import { $, $$, main, api, toast, modal, confirmDanger } from '../core/ui.js';
 import { rzWho, wireRzWho } from './rzme.js';
@@ -97,6 +97,18 @@ export function createMpAdsPage({ can = () => true } = {}) {
         if (t == null) continue;
         x.spend.period = Math.round((v.money + t) * 100) / 100;
       }
+      after();
+    }
+  }
+  // Відгуки на картці товару (усього, з Розетки) — частинами по 8 товарів.
+  async function fillReviews(items, after, alive) {
+    const ids = [...new Set(items.map((x) => x.item_id))];
+    for (let i = 0; i < ids.length; i += 8) {
+      const part = ids.slice(i, i + 8);
+      let r = null;
+      try { r = await api('GET', `/api/mp/ads/reviews?${qs({ goods: part.join(',') })}`); } catch { /* лишиться «—» */ }
+      if (!alive()) return;
+      for (const x of items) if (part.includes(x.item_id)) x.reviews = r?.values?.[x.item_id] ?? null;
       after();
     }
   }
@@ -212,7 +224,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
         ${rows.length ? `<div class="table-wrap"><table class="list ad-table"><thead><tr>
             <th>Кампанія</th>${th('budget', 'Бюджет / день', st)}${th('money', 'Витрати<br><span class="small">весь час</span>', st)}${th('today', 'Витрати<br><span class="small">сьогодні</span>', st)}${th('yest', 'Витрати<br><span class="small">вчора</span>', st)}${th('period', 'Витрати<br><span class="small">за період</span>', st, 'r ad-per')}
             ${th('cpc', 'CPC', st)}${th('cpo', 'CPO', st)}${th('drr', 'ДРР<br><span class="small">за період</span>', st, 'r ad-per')}${th('clicks', 'Кліки', st)}
-            ${th('ad', 'З реклами<br><span class="small">за період</span>', st, 'r ad-per')}${th('all', 'Усі замовл.<br><span class="small">за період</span>', st, 'r ad-per')}<th>Статус</th>${canEdit() ? '<th></th>' : ''}</tr></thead>
+            ${th('ad', 'З реклами<br><span class="small">за період</span>', st, 'r ad-per')}${th('all', 'Усі замовл.<br><span class="small">від старту реклами</span>', st, 'r ad-per')}<th>Статус</th>${canEdit() ? '<th></th>' : ''}</tr></thead>
           <tbody>${rows.map((x) => `<tr class="click" data-c="${x.id}">
             <td><b>${esc(x.title)}</b><div class="small muted">${x.items} тов. · ${dd(x.start)} – ${dd(x.end)}</div></td>
             <td class="r nowrap" ${canEdit() && x.editable && x.status !== 'finished' ? `data-bud="${x.id}" title="Змінити бюджет"` : ''}><span class="${canEdit() && x.editable ? 'ad-ed' : ''}">${uah(x.budget)}</span>${x.left_today != null && x.status === 'active' ? `<div class="small ${x.left_today <= 0 ? 'ad-r' : 'muted'}">${x.left_today <= 0 ? `<span title="${exhTitle(x.exhausted)}">${exhText(x.exhausted)}</span>` : `залишок ${uah(x.left_today)}`}</div>` : ''}</td>
@@ -295,7 +307,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           ${canEdit() ? `<th><input type="checkbox" id="adAll" aria-label="Обрати всі" ${editable.length && editable.every((x) => picked.has(x.id)) ? 'checked' : ''}></th>` : ''}
           <th>Товар</th><th class="r">Ціна</th>${th('rate', 'Ставка', cur)}<th>Статус</th>${th('start', 'Період дії', cur, '')}<th class="r">Покази</th>${th('clicks', 'Кліки', cur)}<th class="r">CTR</th><th class="r">CPC</th>
           ${th('money', 'Витрати<br><span class="small">весь час</span>', cur)}${th('today', 'Витрати<br><span class="small">сьогодні</span>', cur)}${th('yest', 'Витрати<br><span class="small">вчора</span>', cur)}${th('period', 'Витрати<br><span class="small">за період</span>', cur, 'r ad-per')}
-          <th class="r" title="Дані Розетки за весь час — з усіма статусами, разом зі скасованими й не забраними">Замовл.<br><span class="small">Розетка</span></th>${th('cpo', 'CPO', cur)}${th('reviews', 'Відгуки', cur)}${th('ad', 'З реклами<br><span class="small">за період</span>', cur, 'r ad-per')}${th('orders', 'Усі замовл.<br><span class="small">за період</span>', cur, 'r ad-per')}</tr></thead>
+          <th class="r" title="Дані Розетки за весь час — з усіма статусами, разом зі скасованими й не забраними">Замовл.<br><span class="small">Розетка</span></th>${th('cpo', 'CPO', cur)}${th('reviews', 'Відгуки<br><span class="small">усього</span>', cur)}${th('ad', 'З реклами<br><span class="small">за період</span>', cur, 'r ad-per')}${th('orders', 'Усі замовл.<br><span class="small">від старту реклами</span>', cur, 'r ad-per')}</tr></thead>
         <tbody>${items.map((x) => { const ed = canEdit() && x.editable && x.status !== 'finished'; return `<tr class="${picked.has(x.id) ? 'ad-picked' : ''}">
           ${canEdit() ? `<td>${ed ? `<input type="checkbox" data-pick="${x.id}" aria-label="Обрати товар" ${picked.has(x.id) ? 'checked' : ''}>` : ''}</td>` : ''}
           <td><div class="ad-item">${x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : ''}<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>
@@ -307,9 +319,9 @@ export function createMpAdsPage({ can = () => true } = {}) {
           <td class="r">${n0(x.stat.views)}</td><td class="r">${n0(x.stat.clicks)}</td><td class="r">${ctr(x.stat)}</td><td class="r">${n2(x.stat.cpc)}</td>
           <td class="r nowrap">${uah(x.stat.money)}</td><td class="r nowrap">${todayCell(x)}</td><td class="r nowrap">${yCell(x)}</td><td class="r nowrap ad-per">${perCell(x)}</td>
           <td class="r">${x.stat.orders}</td><td class="r">${x.stat.orders ? n2(x.stat.cpo) : '—'}</td>
-          <td class="r nowrap" title="Відгуки на Розетці (з розділу «Відгуки»)"><b>${x.reviews?.all ?? 0}</b>${x.reviews?.avg ? ` <span class="small">★ ${nf.format(x.reviews.avg)}</span>` : ''}${x.reviews?.period ? `<div class="small ad-g">+${x.reviews.period} за період</div>` : ''}</td>
+          <td class="r nowrap" title="Відгуки на картці товару Розетки за весь час">${x.reviews === undefined ? '<span class="spinner" title="Завантажую відгуки з Розетки…"></span>' : x.reviews === null ? '<span class="muted">—</span>' : `<b>${x.reviews.all}</b>${x.reviews.avg ? ` <span class="small">★ ${nf.format(x.reviews.avg)}</span>` : ''}`}</td>
           <td class="r ad-per"><b>${x.period.ad_orders}</b>${x.period.ad_sum ? `<div class="small muted">${uah(x.period.ad_sum)}</div>` : ''}</td>
-          <td class="r ad-per"><b>${x.period.orders}</b>${x.period.qty > x.period.orders ? `<div class="small muted">${n0(x.period.qty)} шт</div>` : ''}${x.period.sum ? `<div class="small muted">${uah(x.period.sum)}</div>` : ''}</td>
+          <td class="r ad-per" title="Усі наші замовлення товару (виконані, у дорозі, в обробці) з ${dd(x.since || d.period.from)} — з дати старту реклами товару, якщо вона пізніша за початок періоду"><b>${x.period.orders}</b>${x.since && x.since > d.period.from ? `<div class="small muted">з ${dd(x.since)}</div>` : ''}${x.period.qty > x.period.orders ? `<div class="small muted">${n0(x.period.qty)} шт</div>` : ''}${x.period.sum ? `<div class="small muted">${uah(x.period.sum)}</div>` : ''}</td>
         </tr>`; }).join('')}</tbody></table></div>`;
 
       $$('.ad-sort').forEach((b) => (b.onclick = () => { const key = b.dataset.s; if (st.isort === key) st.idir = -st.idir; else { st.isort = key; st.idir = -1; } draw(); }));
@@ -365,6 +377,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
     };
     draw();
     fillPast(d.items, (x) => x.item_id, { campaign: k.id }, draw, () => my === gen && Boolean($('#adBody')));
+    fillReviews(d.items, draw, () => my === gen && Boolean($('#adBody')));
     fillYest([k], (x) => x.id, {}, draw, () => my === gen && Boolean($('#adBody')));
     fillYest(d.items, (x) => x.item_id, { campaign: k.id }, draw, () => my === gen && Boolean($('#adBody')));
   }
