@@ -592,6 +592,30 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
   // Витрати за минулі дні періоду з графіка Розетки — для рядків, де зі знімків невідомо (сторінка дозавантажує частинами).
   // Кампанії: ids=10,11. Товари кампанії: campaign=10&goods=111,222 (goods — ID товару Розетки). До 8 за запит.
   // Відповідь: { upto: останній день з Розетки, values: { id: { money, clicks } | null } }; сьогоднішні витрати додає сторінка.
+  // Історія змін реклами магазину (або однієї кампанії): дії через сервіс (журнал змін: хто, коли, що)
+  // + зміни ставок, помічені в кабінеті Розетки (для кампанії — з назвами товарів). Новіші першими, до 200.
+  app.get('/api/mp/ads/history', async (c) => {
+    const acc = await accFor(c);
+    const campaign = Number(c.req.query('campaign')) || 0;
+    const pre = `${acc.id}:`;
+    const rows = await db.all(campaign
+      ? `SELECT at, user_name, ref_id, action FROM audit_log WHERE kind = 'rz-ads' AND (ref_id = ? OR (ref_id >= ? AND ref_id < ?)) ORDER BY at DESC LIMIT 200`
+      : `SELECT at, user_name, ref_id, action FROM audit_log WHERE kind = 'rz-ads' AND ref_id >= ? AND ref_id < ? ORDER BY at DESC LIMIT 200`,
+    campaign ? [`${pre}${campaign}`, `${pre}${campaign}/`, `${pre}${campaign}0`] : [pre, `${acc.id};`]);
+    const out = rows.map((r) => ({ at: r.at, who: r.user_name || '', what: String(r.action || '').replace(/^реклама(?: \(групово\))?: /, ''), source: 'service' }));
+    if (campaign) { // зміни ставок у кабінеті Розетки (помічені сервісом)
+      const items = await campaignItems(c, acc, campaign, '').catch(() => []);
+      const name = new Map(items.map((x) => [Number(x.id), String(x.item?.name_ua || x.item?.name || x.item_id).slice(0, 80)]));
+      if (name.size) {
+        const rr = await db.all(`SELECT ad_id, at, rate, prev FROM mp_ads_rates WHERE account_id = ? AND by = '' AND prev IS NOT NULL AND ad_id IN (SELECT value FROM json_each(?)) ORDER BY at DESC LIMIT 100`,
+          [acc.id, JSON.stringify([...name.keys()])]);
+        for (const r of rr) out.push({ at: r.at, who: '', what: `${name.get(Number(r.ad_id))}: ставка ${r.prev} → ${r.rate}`, source: 'rozetka' });
+      }
+    }
+    out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+    return c.json({ rows: out.slice(0, 200) });
+  });
+
   app.get('/api/mp/ads/past-spend', async (c) => {
     const acc = await accFor(c);
     const per = range(c);
