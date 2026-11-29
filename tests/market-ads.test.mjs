@@ -153,6 +153,8 @@ assert.deepEqual(r.j.ad_not_sale, { orders: 2, sum: 1887 }, 'у кампанії
 assert.deepEqual(a.spend, { today: 287.7, today_from: '2026-11-28T12:30:00.000Z', today_est: true, period: 110, period_clicks: 25, yesterday: 360, yesterday_est: true }, 'оголошення: сьогодні — розподіл витрат кампанії, за період — різниця знімків');
 assert.deepEqual([b.spend.today, b.spend.today_est, b.spend.period, b.spend.yesterday], [191.8, true, 100, 120], 'реклама товару почалась у межах періоду — витрати за період = за весь час');
 assert.deepEqual([a.since, b.since], ['2026-11-20', '2026-11-26'], 'замовлення товару — від старту його реклами (або від початку періоду)');
+assert.deepEqual([a.days, b.days.d3], [{ today: { orders: 0, sum: 0 }, yesterday: { orders: 0, sum: 0 }, d3: { orders: 1, sum: 100 } }, { orders: 1, sum: 50 }],
+  'по днях: сьогодні (28.11), вчора, 3 дні (26–28.11) — лише продажі');
 // усі наші замовлення товару за весь час (лише продажі): 111 — o1, o2, o3(скас.), o4(10.11), o5(не оплатив) → o1, o2, o4; 222 — o2, o6
 let ao = await req(`/api/mp/ads/all-orders?account=1&goods=111,222,333`);
 assert.deepEqual(ao.j, { from: '2026-11-10', values: { 111: { orders: 3, qty: 4, sum: 400 }, 222: { orders: 2, qty: 2, sum: 100 }, 333: { orders: 0, qty: 0, sum: 0 } } },

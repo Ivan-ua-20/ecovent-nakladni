@@ -20287,6 +20287,18 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const { ok: ao, badList: adBadList } = await saleOnly(acc, await adOrders(c, acc, perO).catch((e) => ({ error: e.message })));
     const since = sinceMap(per, items);
     const ours = since.size ? ordersBySince(await ourOrderLines(acc, { ...per, from: [...since.values()].sort()[0] }, [...since.keys()]), since) : /* @__PURE__ */ new Map();
+    const tday = kyivDay2(now());
+    const dayKeys = { today: tday, yesterday: addDays6(tday, -1), d3: addDays6(tday, -2) };
+    const dLines = since.size ? await ourOrderLines(acc, { from: dayKeys.d3, to: tday }, [...since.keys()]) : [];
+    const byDay = (item, from, to) => {
+      const ids = /* @__PURE__ */ new Set();
+      let sum = 0;
+      for (const l of dLines) if (l.item === item && l.day >= from && l.day <= to) {
+        ids.add(l.order);
+        sum += l.sum;
+      }
+      return { orders: ids.size, sum: Math.round(sum * 100) / 100 };
+    };
     const rowsS = items.map((x) => ({ id: x.id, campaign: id, start: x.start_date, stat: statOf(x.stat) }));
     await snap(acc, "i", rowsS).catch(() => 0);
     await snap(acc, "c", [{ id, start: camp.start_date, stat: statOf(camp.statistics), left: camp.current_limit_budget, budget: camp.daily_budget, active: camp.status === "active" }]).catch(() => 0);
@@ -20358,6 +20370,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           stat: statOf(x.stat),
           spend: spendOf(s3, x.id, statOf(x.stat), x.start_date),
           since: sinceOf(per, x.start_date),
+          days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0 }
         };
       }), campSpend.today), ybI, campSpend.yesterday)
