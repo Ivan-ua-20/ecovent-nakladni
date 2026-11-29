@@ -734,7 +734,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     }
     let recommended = null;
     if (items.length) {
-      const r = await get(c, acc, `raising-campaigns/recommended-bid-amount?${items.map((x) => `item_ids[]=${x}`).join('&')}&seller_bid=${money2(c.req.query('rate')) || 1}`).catch((e) => { if (e.pending) throw e; return null; });
+      const r = await get(c, acc, `raising-campaigns/recommended-bid-amount?item_ids=${items.join(',')}&seller_bid=${money2(c.req.query('rate')) || 1}`).catch((e) => { if (e.pending) throw e; return null; });
       recommended = Number(r?.recommended_bid_amount) || null;
     }
     return c.json({ min, recommended });

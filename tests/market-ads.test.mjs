@@ -43,7 +43,7 @@ const fetchFn = async (url, opts = {}) => {
     return ok({ items: [] });
   }
   if (u.pathname === '/catalog-categories/adv-min-tariff/4630') return ok({ min_tariff: '1.77' });
-  if (u.pathname === '/raising-campaigns/recommended-bid-amount') return ok({ recommended_bid_amount: '8.50' });
+  if (u.pathname === '/raising-campaigns/recommended-bid-amount') return ok(u.searchParams.get('item_ids') === '5' ? { recommended_bid_amount: '8.50', do_recommend: true } : {}); // товари — через кому, як у кабінеті
   if (opts.method === 'PUT') { puts.push([u.pathname, JSON.parse(opts.body), opts.headers.Authorization]); return ok({ id: 1 }); }
   if (u.searchParams.get('x') === 'deny' || (u.hostname === 'api-seller.rozetka.com.ua' && globalThis.DENY)) return new Response(JSON.stringify({ success: false, errors: { message: 'access_denied', code: 1010, description: 'В доступі відмовлено' } }));
   if (u.pathname === '/raising-campaigns/search') return ok({ advertisingCampaigns: [
