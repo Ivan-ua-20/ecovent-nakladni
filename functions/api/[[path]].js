@@ -15473,6 +15473,20 @@ async function rzAdsPut(fetchFn, token, path, body) {
   }
   return { status: res.status, json: await res.json().catch(() => null) };
 }
+async function rzAdsPost(fetchFn, token, path, body) {
+  let res;
+  try {
+    res = await fetchFn(`${RZ_API}/${String(path).replace(/^\/+/, "")}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Content-Language": "uk", Accept: "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body)
+    });
+  } catch (e) {
+    if (e.pending) throw e;
+    throw Object.assign(new Error("\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454. \u0421\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437 \u0437\u0430 \u0445\u0432\u0438\u043B\u0438\u043D\u0443."), { status: 502 });
+  }
+  return { status: res.status, json: await res.json().catch(() => null) };
+}
 async function rzMessageCounts(fetchFn, token) {
   return await getContent(fetchFn, token, "/messages/counts") || {};
 }
@@ -20349,12 +20363,179 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       }), campSpend.today), ybI, campSpend.yesterday)
     });
   });
+  async function post(c, acc, path, body) {
+    const r = await rzAct(c, acc, (t) => rzAdsPost(fetchFn, t, path, body));
+    const j = r?.json;
+    if (j?.success) return j.content;
+    const e = j?.errors || {};
+    if (e.message === "access_denied") throw fail(403, `\u041D\u0435\u043C\u0430\u0454 \u043F\u0440\u0430\u0432 \u0437\u043C\u0456\u043D\u044E\u0432\u0430\u0442\u0438 \u0440\u0435\u043A\u043B\u0430\u043C\u0443 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \xAB${acc.name}\xBB \u2014 \u043F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u0432\u0445\u0456\u0434 \u0437 \u043F\u0440\u0430\u0432\u0430\u043C\u0438 \u043D\u0430 \u0440\u0435\u043A\u043B\u0430\u043C\u0443 (\u043A\u0430\u0431\u0456\u043D\u0435\u0442 \u0420\u043E\u0437\u0435\u0442\u043A\u0438 \u2192 \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u041C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0438).`);
+    const det = e.details && typeof e.details === "object" ? Object.values(e.details).flat().filter((x) => typeof x === "string").join("; ") : "";
+    throw fail(400, `\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u043B\u0430: ${[e.description || e.message || `\u043F\u043E\u043C\u0438\u043B\u043A\u0430 ${r?.status || ""}`, det].filter(Boolean).join(" \u2014 ")}`);
+  }
+  function campaignBody(b, { needStart = true } = {}) {
+    const title = String(b.title || "").trim().replace(/\s+/g, " ");
+    if (title.length < 2 || title.length > 100) throw fail(400, "\u041D\u0430\u0437\u0432\u0430 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \u2014 \u0432\u0456\u0434 2 \u0434\u043E 100 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.");
+    const budget = money22(b.budget);
+    if (!(budget >= 1 && budget <= 99999)) throw fail(400, "\u0411\u044E\u0434\u0436\u0435\u0442 \u043D\u0430 \u0434\u0435\u043D\u044C \u2014 \u0432\u0456\u0434 1 \u0434\u043E 99 999 \u0433\u0440\u043D.");
+    const start = String(b.start || "");
+    const end = String(b.end || "");
+    if (needStart && !DAY_RE.test(start)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0443 \u043F\u043E\u0447\u0430\u0442\u043A\u0443.");
+    if (!DAY_RE.test(end)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0443 \u0437\u0430\u043A\u0456\u043D\u0447\u0435\u043D\u043D\u044F.");
+    if (needStart && start < kyivDay2(now())) throw fail(400, "\u041F\u043E\u0447\u0430\u0442\u043E\u043A \u043D\u0435 \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u0432 \u043C\u0438\u043D\u0443\u043B\u043E\u043C\u0443.");
+    if (DAY_RE.test(start) && end <= start) throw fail(400, "\u041A\u0456\u043D\u0435\u0446\u044C \u043C\u0430\u0454 \u0431\u0443\u0442\u0438 \u043F\u0456\u0437\u043D\u0456\u0448\u0435 \u0437\u0430 \u043F\u043E\u0447\u0430\u0442\u043E\u043A.");
+    return { title, budget, start, end };
+  }
+  const forgetAll = (acc) => {
+    for (const k of [...cache.keys()]) if (k.includes(`|${acc.id}|`)) cache.delete(k);
+  };
+  app.post("/api/mp/ads/campaigns", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const p = campaignBody(b);
+    const copy = Number(b.copy_from) || 0;
+    const body = { title: p.title, start_date: p.start, end_date: p.end, daily_budget: p.budget, is_external: false };
+    const res = await post(c, acc, copy ? `raising-campaigns/${copy}/copy` : "raising-campaigns/create", body);
+    let id = Number(res?.id || res?.advertisingCampaign?.id || res?.campaign?.id) || 0;
+    if (!id) {
+      const list = await get(c, acc, "raising-campaigns/search?page=1&pageSize=20&sort=-id").catch(() => null);
+      id = Number((list?.advertisingCampaigns || []).find((x) => String(x.title).trim() === p.title)?.id) || 0;
+    }
+    forgetAll(acc);
+    await audit(c, acc, id || "new", `\u0440\u0435\u043A\u043B\u0430\u043C\u0430: \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u044E \xAB${p.title.slice(0, 80)}\xBB${copy ? ` (\u043A\u043E\u043F\u0456\u044F ${copy})` : ""} \u2014 ${p.budget} \u0433\u0440\u043D/\u0434\u0435\u043D\u044C, ${p.start} \u2013 ${p.end}`);
+    return c.json({ ok: true, id });
+  });
+  app.post("/api/mp/ads/campaigns/:id{[0-9]+}/edit", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const id = Number(c.req.param("id"));
+    const cur = await get(c, acc, `raising-campaigns/${id}`);
+    const curStart = String(cur.start_date || "").slice(0, 10);
+    const started = curStart && curStart <= kyivDay2(now());
+    const p = campaignBody({ ...b, start: started || !b.start ? curStart : b.start }, { needStart: !started && Boolean(b.start) });
+    const body = { id, title: p.title, daily_budget: p.budget, start_date: started ? cur.start_date : p.start, end_date: p.end };
+    for (const k of ["auto_activate", "accept_minbid", "auto_renewal", "is_external"]) if (cur[k] != null) body[k] = cur[k];
+    await put(c, acc, `raising-campaigns/${id}`, body);
+    forgetAll(acc);
+    const was = [];
+    if (String(cur.title) !== p.title) was.push(`\u043D\u0430\u0437\u0432\u0430 \xAB${String(cur.title).slice(0, 60)}\xBB \u2192 \xAB${p.title.slice(0, 60)}\xBB`);
+    if (Number(cur.daily_budget) !== p.budget) was.push(`\u0431\u044E\u0434\u0436\u0435\u0442 ${Number(cur.daily_budget) || 0} \u2192 ${p.budget} \u0433\u0440\u043D`);
+    if (String(cur.end_date || "").slice(0, 10) !== p.end) was.push(`\u043A\u0456\u043D\u0435\u0446\u044C ${String(cur.end_date || "").slice(0, 10)} \u2192 ${p.end}`);
+    if (!started && b.start && curStart !== p.start) was.push(`\u043F\u043E\u0447\u0430\u0442\u043E\u043A ${curStart} \u2192 ${p.start}`);
+    await audit(c, acc, id, `\u0440\u0435\u043A\u043B\u0430\u043C\u0430: \xAB${String(cur.title || id).slice(0, 60)}\xBB \u2014 ${was.join(", ") || "\u0431\u0435\u0437 \u0437\u043C\u0456\u043D"}`);
+    return c.json({ ok: true });
+  });
+  const itemOf = (x) => ({
+    id: String(x.id),
+    name: x.name_ua || x.name || `\u0422\u043E\u0432\u0430\u0440 ${x.id}`,
+    article: x.article || "",
+    price: num7(x.price),
+    price_old: num7(x.price_old),
+    stock: x.stock_quantity ?? null,
+    photo: x.photo_preview || (Array.isArray(x.photo) ? x.photo[0] : "") || "",
+    url: x.url || "",
+    category_id: Number(x.catalog_category?.category_id || x.catalog_id) || 0,
+    category: x.catalog_category?.name || "",
+    sell_status: x.sell_status || ""
+  });
+  app.get("/api/mp/ads/goods", async (c) => {
+    const acc = await accFor(c);
+    const q = String(c.req.query("q") || "").trim().slice(0, 80);
+    if (q.length < 2) return c.json({ items: [] });
+    const low3 = q.toLowerCase();
+    const hit = (x) => [x.id, x.name, x.article].some((v) => String(v || "").toLowerCase().includes(low3));
+    const found = /* @__PURE__ */ new Map();
+    const add = (rows) => {
+      for (const x of rows || []) {
+        const it = itemOf(x);
+        if (it.id && hit(it)) found.set(it.id, it);
+      }
+    };
+    const search = async (params) => (await get(c, acc, `items/search?${params}&page=1&pageSize=50`).catch((e) => {
+      if (e.pending) throw e;
+      return null;
+    }))?.items;
+    if (/^\d{5,12}$/.test(q)) add(await search(`id=${q}`));
+    add(await search(`name=${encodeURIComponent(q)}`));
+    if (found.size < 50) add(await search(`article=${encodeURIComponent(q)}`));
+    if (found.size < 10) {
+      const local = await db.all(`SELECT item_id FROM mp_items WHERE mp = 'rozetka' AND account_id = ? AND (name LIKE ? OR article LIKE ?) LIMIT 8`, [acc.id, `%${q}%`, `%${q}%`]);
+      for (const r of local) if (!found.has(String(r.item_id))) add(await search(`id=${encodeURIComponent(r.item_id)}`) || []);
+    }
+    return c.json({ items: [...found.values()].slice(0, 50) });
+  });
+  app.get("/api/mp/ads/bid", async (c) => {
+    const acc = await accFor(c);
+    const cats = [...new Set(String(c.req.query("categories") || "").split(",").map(Number).filter((x) => x > 0))].slice(0, 10);
+    const items = String(c.req.query("items") || "").split(",").filter((x) => /^\d+$/.test(x)).slice(0, 50);
+    const numIn = (o) => {
+      if (o == null) return null;
+      if (typeof o !== "object") return Number(o) || null;
+      for (const k of ["min_tariff", "min_bid", "tariff", "price", "value", "min"]) if (o[k] != null && Number(o[k])) return Number(o[k]);
+      return null;
+    };
+    let min = null;
+    for (const cat of cats) {
+      const v = numIn(await get(c, acc, `catalog-categories/adv-min-tariff/${cat}`).catch((e) => {
+        if (e.pending) throw e;
+        return null;
+      }));
+      if (v != null) min = Math.max(min ?? 0, v);
+    }
+    let recommended = null;
+    if (items.length) {
+      const r = await get(c, acc, `raising-campaigns/recommended-bid-amount?${items.map((x) => `item_ids[]=${x}`).join("&")}&seller_bid=${money22(c.req.query("rate")) || 1}`).catch((e) => {
+        if (e.pending) throw e;
+        return null;
+      });
+      recommended = Number(r?.recommended_bid_amount) || null;
+    }
+    return c.json({ min, recommended });
+  });
+  app.post("/api/mp/ads/campaigns/:id{[0-9]+}/items", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const id = Number(c.req.param("id"));
+    const list = (Array.isArray(b.items) ? b.items : []).map((x) => ({ item_id: Number(x.item_id) || 0, category_id: Number(x.category_id) || 0, name: String(x.name || "").slice(0, 80) })).filter((x) => x.item_id > 0 && x.category_id > 0).slice(0, 100);
+    if (!list.length) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0442\u043E\u0432\u0430\u0440\u0438 (\u0443 \u043A\u043E\u0436\u043D\u043E\u0433\u043E \u043C\u0430\u0454 \u0431\u0443\u0442\u0438 \u043A\u0430\u0442\u0435\u0433\u043E\u0440\u0456\u044F \u0420\u043E\u0437\u0435\u0442\u043A\u0438).");
+    const rate = money22(b.rate);
+    if (!(rate > 0)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0441\u0442\u0430\u0432\u043A\u0443 \u0437\u0430 \u043A\u043B\u0456\u043A \u0447\u0438\u0441\u043B\u043E\u043C, \u043D\u0430\u043F\u0440. 8.50.");
+    const camp = await get(c, acc, `raising-campaigns/${id}`);
+    const max = Number(camp.daily_budget) || 0;
+    if (max && rate > max) throw fail(400, `\u0421\u0442\u0430\u0432\u043A\u0430 \u043D\u0435 \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u0431\u0456\u043B\u044C\u0448\u043E\u044E \u0437\u0430 \u0431\u044E\u0434\u0436\u0435\u0442 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \u043D\u0430 \u0434\u0435\u043D\u044C (${max} \u0433\u0440\u043D).`);
+    const cStart = String(camp.start_date || "").slice(0, 10);
+    const cEnd = String(camp.end_date || "").slice(0, 10);
+    const today3 = kyivDay2(now());
+    const start = DAY_RE.test(String(b.start || "")) ? b.start : cStart > today3 ? cStart : today3;
+    const end = DAY_RE.test(String(b.end || "")) ? b.end : cEnd;
+    if (!DAY_RE.test(end) || end <= start) throw fail(400, "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0434\u0430\u0442\u0438 \u0440\u0435\u043A\u043B\u0430\u043C\u0438 \u0442\u043E\u0432\u0430\u0440\u0456\u0432.");
+    if (cEnd && end > cEnd) throw fail(400, `\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u043D\u0435 \u043C\u043E\u0436\u0435 \u0442\u0440\u0438\u0432\u0430\u0442\u0438 \u0434\u043E\u0432\u0448\u0435 \u0437\u0430 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u044E (\u0434\u043E ${cEnd}).`);
+    const body = {
+      campaign_id: id,
+      start_date: start,
+      end_date: end,
+      max_day_money: rate,
+      forced: false,
+      items: list.map((x) => ({ item_id: x.item_id, item_photo: "", categories: [{ category_id: x.category_id, price: rate }] }))
+    };
+    const res = await post(c, acc, "raising-campaign-items/mass/create", body);
+    forget(acc, id);
+    const errors = Array.isArray(res?.result) ? res.result.filter((x) => x?.error_reasons || x?.errors).map((x) => ({ item_id: x.item_id, error: String([].concat(x.error_reasons || x.errors).join("; ")).slice(0, 200) })) : [];
+    await audit(c, acc, id, `\u0440\u0435\u043A\u043B\u0430\u043C\u0430: \xAB${String(camp.title || id).slice(0, 60)}\xBB \u2014 \u0434\u043E\u0434\u0430\u043D\u043E \u0442\u043E\u0432\u0430\u0440\u0456\u0432: ${list.length} (\u0441\u0442\u0430\u0432\u043A\u0430 ${rate}, ${start} \u2013 ${end})${list.length <= 5 ? `: ${list.map((x) => x.name || x.item_id).join(", ")}` : ""}`);
+    return c.json({ ok: true, sent: list.length, status: res?.status ?? null, completed: res?.is_completed ?? null, has_errors: Boolean(res?.has_errors), errors, job: res?.job_id || res?.id || null });
+  });
   app.post("/api/mp/ads/items-bulk", async (c) => {
     const b = await c.req.json().catch(() => ({}));
     const acc = await accEdit(c, b);
     const campaign = Number(b.campaign) || 0;
     const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0))].slice(0, 30);
     if (!campaign || !ids.length) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0442\u043E\u0432\u0430\u0440\u0438 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457.");
+    if (b.complete) {
+      const camp2 = await get(c, acc, `raising-campaigns/${campaign}`);
+      await put(c, acc, "raising-campaign-items/mass/to-complete", { items_id: ids });
+      forget(acc, campaign);
+      await audit(c, acc, campaign, `\u0440\u0435\u043A\u043B\u0430\u043C\u0430: \xAB${String(camp2.title || campaign).slice(0, 60)}\xBB \u2014 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E \u0440\u0435\u043A\u043B\u0430\u043C\u0443 \u0442\u043E\u0432\u0430\u0440\u0456\u0432: ${ids.length}`);
+      return c.json({ ok: true, done: ids, failed: [], notes: [] });
+    }
     const mode = b.rate != null && b.rate !== "" ? "rate" : b.pct != null && b.pct !== "" ? "pct" : b.status ? "status" : "";
     if (!mode) throw fail(400, "\u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043C\u0456\u043D\u0435\u043D\u043E.");
     if (mode === "status" && !["active", "paused"].includes(b.status)) throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0441\u0442\u0430\u0442\u0443\u0441.");
@@ -22093,12 +22274,12 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
   };
   const { rzAct } = mountRzPersonal(app, { db, fetchFn, rzCall, accOf });
   mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared2, onCron, onCleanup, now: () => shared2.clock ? shared2.clock() : Date.now() });
-  const ADS_PATH = /^(raising-campaigns|raising-campaign-items|raising\/common|raising\/analytic|promo-analytics|balances\/balance-ads)[\w\-/?=&%.,]*$/;
+  const ADS_PATH = /^(raising-campaigns|raising-campaign-items|raising\/common|raising\/analytic|promo-analytics|balances\/balance-ads|items\/search|catalog-categories\/adv-min-tariff)[\w\-/?=&%.,]*$/;
   app.get("/api/mp/ads/raw/:account", async (c) => {
     need(c, "api");
     const acc = await accOf("rozetka", c.req.param("account"));
     const path = String(c.req.query("path") || "").replace(/^\/+/, "");
-    if (!ADS_PATH.test(path)) throw fail(400, "\u0414\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u043E \u043B\u0438\u0448\u0435 \u0440\u0435\u043A\u043B\u0430\u043C\u043D\u0456 \u0430\u0434\u0440\u0435\u0441\u0438 (raising\u2026, promo-analytics\u2026).");
+    if (!ADS_PATH.test(path)) throw fail(400, "\u0414\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u043E \u043B\u0438\u0448\u0435 \u0440\u0435\u043A\u043B\u0430\u043C\u043D\u0456 \u0430\u0434\u0440\u0435\u0441\u0438 (raising\u2026, promo-analytics\u2026) \u0456 \u043F\u043E\u0448\u0443\u043A \u0442\u043E\u0432\u0430\u0440\u0456\u0432.");
     const r = await rzAct(c, acc, (t) => rzAdsGet(fetchFn, t, path));
     return c.json({ host: r?.host, status: r?.status, json: r?.json });
   });

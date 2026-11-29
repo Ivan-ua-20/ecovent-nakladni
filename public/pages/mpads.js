@@ -171,6 +171,138 @@ export function createMpAdsPage({ can = () => true } = {}) {
     go.onclick = run;
     $('#adNumF', m.el).onsubmit = run;
   }
+  // ---------------------------------------------------------------- створення й редагування кампаній
+  // mode: 'new' | 'edit' | 'copy'. k — кампанія (для edit / copy), campaigns — список для «скопіювати з», money — { balance, limit }.
+  function campDialog(mode, k, { campaigns = [], money = null, after } = {}) {
+    const today = kyivDay();
+    const edit = mode === 'edit';
+    const started = edit && k.start && k.start <= today;
+    const v = edit ? { title: k.title, budget: k.budget, start: k.start, end: k.end }
+      : { title: mode === 'copy' ? `${k.title} (копія)` : '', budget: mode === 'copy' ? k.budget : 300, start: today, end: addDays(today, 365 * 3) };
+    const copyOpts = campaigns.filter((x) => !k || x.id !== k.id).map((x) => `<option value="${x.id}">${esc(x.title)}</option>`).join('');
+    const title = edit ? `Редагувати кампанію «${k.title}»` : mode === 'copy' ? `Копія кампанії «${k.title}»` : 'Нова рекламна кампанія';
+    const m = modal(title, `<form class="form-stack" id="adCF">
+        ${mode === 'new' ? '<div class="small muted">Крок 1 з 2 · параметри · далі — товари</div>' : ''}
+        <label class="f"><span>Назва кампанії</span><input name="title" maxlength="100" value="${esc(v.title)}" required></label>
+        <div class="ad-cf3">
+          <label class="f"><span>Бюджет на день, грн</span><input name="budget" inputmode="decimal" value="${esc(String(v.budget ?? ''))}" required></label>
+          <label class="f"><span>Початок</span><input name="start" type="date" value="${esc(v.start || '')}" min="${today}" ${started ? 'disabled title="Кампанія вже почалась — початок не змінюється"' : ''}></label>
+          <label class="f"><span>Кінець</span><input name="end" type="date" value="${esc(v.end || '')}" required></label>
+        </div>
+        ${mode === 'new' && copyOpts ? `<fieldset class="ad-cfrom"><legend class="small muted">Товари</legend>
+          <label><input type="radio" name="src" value="pick" checked> Обрати на наступному кроці</label>
+          <label><input type="radio" name="src" value="copy"> Скопіювати з кампанії <select name="copy">${copyOpts}</select></label></fieldset>` : ''}
+        ${mode === 'copy' ? '<div class="small muted">Розетка скопіює кампанію разом з її товарами й ставками.</div>' : ''}
+        ${edit ? '<div class="small muted">Бюджет на день не може бути меншим за найвищу ставку товарів кампанії.</div>' : ''}
+        ${money && money.balance != null ? `<div class="alert ${money.balance < 0 ? 'warn' : ''} small">Рекламний баланс ${uah(money.balance)}${money.limit != null ? `, кредитний ліміт ${uah(money.limit)}` : ''}. Бюджет ${uah(Number(v.budget) || 0)}/день — до ${uah((Number(v.budget) || 0) * 30)} на місяць.</div>` : ''}
+        <div id="adWho"></div></form>`,
+    { footer: `<button class="btn" data-close>Скасувати</button><button class="btn primary" id="adCGo">${edit ? 'Зберегти в Розетці' : mode === 'copy' ? 'Створити копію' : 'Далі — товари →'}</button>`, focus: '[name=title]' });
+    rzWho(st.account).then((h) => { const w = $('#adWho', m.el); if (w) { w.innerHTML = h; wireRzWho(m.el); } });
+    const f = $('#adCF', m.el);
+    const go = $('#adCGo', m.el);
+    const run = async (e) => {
+      e?.preventDefault();
+      const body = { account: st.account, title: f.title.value.trim(), budget: f.budget.value.trim().replace(',', '.'), end: f.end.value };
+      if (!started) body.start = f.start.value;
+      const copyFrom = mode === 'copy' ? k.id : f.src?.value === 'copy' ? Number(f.copy.value) : 0;
+      if (copyFrom) body.copy_from = copyFrom;
+      if (!edit && !(await confirmDanger(copyFrom ? 'Створити копію кампанії в Розетці?' : 'Створити кампанію в Розетці?', `«${esc(body.title)}» · ${esc(body.budget)} грн/день · ${dd(body.start)} – ${dd(body.end)}${copyFrom ? '<br>Товари й ставки — як у кампанії, з якої копіюємо.' : '<br>Кампанія без товарів нічого не витрачає — товари додасте на наступному кроці.'}`, copyFrom ? 'Створити копію' : 'Створити'))) return;
+      go.disabled = true;
+      try {
+        if (edit) {
+          await api('POST', `/api/mp/ads/campaigns/${k.id}/edit`, body);
+          toast('Кампанію змінено в Розетці');
+          m.close(); after?.();
+          return;
+        }
+        const r = await api('POST', '/api/mp/ads/campaigns', body);
+        m.close();
+        toast(copyFrom ? 'Копію кампанії створено' : 'Кампанію створено');
+        if (!r.id) { after?.(); return toast('Розетка не повернула номер кампанії — знайдіть її в списку.', true); }
+        if (copyFrom) { location.hash = `#/mpads/${r.id}`; return; }
+        goodsDialog({ id: r.id, title: body.title, budget: Number(body.budget), start: body.start, end: body.end }, () => { location.hash = `#/mpads/${r.id}`; });
+      } catch (er) { toast(er.message, true); go.disabled = false; }
+    };
+    go.onclick = run;
+    f.onsubmit = run;
+  }
+
+  // Товари в кампанію: пошук по товарах магазину на Розетці, вибір галочками, одна ставка для всіх, дати реклами.
+  function goodsDialog(k, after) {
+    const today = kyivDay();
+    const start0 = k.start && k.start > today ? k.start : today;
+    const picked = new Map(); // id → товар
+    let found = [];
+    const m = modal(`Товари в кампанію «${k.title}»`, `<div class="form-stack">
+        <form id="adGS" class="ad-gs"><input name="q" placeholder="Назва, код товару Розетки або артикул" aria-label="Пошук товару"><button class="btn">Знайти</button></form>
+        <div id="adGL" class="ad-gl"><div class="small muted">Знайдіть товари магазину на Розетці й позначте галочками.</div></div>
+        <div class="ad-cf3">
+          <label class="f"><span>Ставка за клік, грн (для всіх обраних)</span><input name="rate" id="adGR" inputmode="decimal"></label>
+          <label class="f"><span>Реклама з</span><input type="date" id="adGF" value="${start0}" min="${today}"></label>
+          <label class="f"><span>по</span><input type="date" id="adGT" value="${esc(k.end || '')}" ${k.end ? `max="${esc(k.end)}"` : ''}></label>
+        </div>
+        <div class="small muted" id="adGB">Мінімальна й рекомендована ставка з'являться, коли оберете товари. Ставка не може бути більшою за бюджет кампанії (${uah(k.budget)}).</div>
+        <div id="adWho"></div></div>`,
+    { wide: true, footer: '<span class="small" id="adGN">Обрано: 0</span><span style="flex:1"></span><button class="btn" data-close>Пізніше</button><button class="btn primary" id="adGGo" disabled>Додати в кампанію</button>', focus: '[name=q]' });
+    rzWho(st.account).then((h) => { const w = $('#adWho', m.el); if (w) { w.innerHTML = h; wireRzWho(m.el); } });
+    const go = $('#adGGo', m.el);
+    const draw = () => {
+      const rows = [...picked.values(), ...found.filter((x) => !picked.has(x.id))];
+      $('#adGL', m.el).innerHTML = rows.length ? `<table class="list ad-table"><thead><tr><th></th><th>Товар</th><th class="r">Ціна</th><th class="r">Склад</th><th>Категорія</th></tr></thead><tbody>
+        ${rows.map((x) => `<tr class="${picked.has(x.id) ? 'ad-picked' : ''}"><td><input type="checkbox" data-g="${esc(x.id)}" aria-label="Обрати товар" ${picked.has(x.id) ? 'checked' : ''} ${x.category_id ? '' : 'disabled title="Розетка не дала категорію товару"'}></td>
+          <td><div class="ad-item">${x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : ''}<div>${esc(x.name)}<div class="small muted">код ${esc(x.id)}${x.article ? ` · ${esc(x.article)}` : ''}</div></div></div></td>
+          <td class="r nowrap">${uah(x.price)}</td><td class="r">${x.stock ?? '—'}</td><td class="small">${esc(x.category || '—')}</td></tr>`).join('')}</tbody></table>`
+        : '<div class="small muted">Нічого не знайдено. Спробуйте іншу назву, код товару Розетки або артикул.</div>';
+      $('#adGN', m.el).textContent = `Обрано: ${picked.size}`;
+      go.disabled = !picked.size;
+      $$('[data-g]', m.el).forEach((cb) => (cb.onchange = () => {
+        const x = [...found, ...picked.values()].find((y) => y.id === cb.dataset.g);
+        if (cb.checked) picked.set(x.id, x); else picked.delete(x.id);
+        draw(); bids();
+      }));
+    };
+    let bt = 0;
+    const bids = () => {
+      clearTimeout(bt);
+      if (!picked.size) return;
+      bt = setTimeout(async () => {
+        const list = [...picked.values()];
+        try {
+          const r = await api('GET', `/api/mp/ads/bid?${qs({ categories: [...new Set(list.map((x) => x.category_id))].join(','), items: list.map((x) => x.id).join(','), rate: $('#adGR', m.el).value || 1 })}`);
+          const inp = $('#adGR', m.el);
+          if (!inp.value && (r.recommended || r.min)) inp.value = String(r.recommended || r.min);
+          $('#adGB', m.el).innerHTML = `${r.min != null ? `Мінімальна ставка ${uah(r.min)}` : 'Мінімальну ставку Розетка не повідомила'}${r.recommended ? ` · рекомендована Розеткою <b>${uah(r.recommended)}</b>` : ''} · не більше за бюджет кампанії ${uah(k.budget)}.`;
+        } catch { /* підказка не обов'язкова */ }
+      }, 400);
+    };
+    $('#adGS', m.el).onsubmit = async (e) => {
+      e.preventDefault();
+      const q = e.target.q.value.trim();
+      if (q.length < 2) return toast('Введіть хоча б 2 символи.', true);
+      $('#adGL', m.el).innerHTML = '<span class="spinner"></span> Шукаю в Розетці…';
+      try { found = (await api('GET', `/api/mp/ads/goods?${qs({ q })}`)).items || []; } catch (er) { found = []; toast(er.message, true); }
+      draw();
+    };
+    go.onclick = async () => {
+      const rate = $('#adGR', m.el).value.trim().replace(',', '.');
+      if (!(Number(rate) > 0)) return toast('Вкажіть ставку за клік.', true);
+      const list = [...picked.values()];
+      if (!(await confirmDanger(`Додати ${list.length} товар(ів) у кампанію «${k.title}»?`, `Ставка ${esc(rate)} грн за клік, ${dd($('#adGF', m.el).value)} – ${dd($('#adGT', m.el).value)}. Реклама почне витрачати бюджет кампанії.`, 'Додати'))) return;
+      go.disabled = true;
+      try {
+        const r = await api('POST', `/api/mp/ads/campaigns/${k.id}/items`, { account: st.account, rate, start: $('#adGF', m.el).value, end: $('#adGT', m.el).value,
+          items: list.map((x) => ({ item_id: x.id, category_id: x.category_id, name: x.name })) });
+        m.close();
+        const bad = r.errors || [];
+        toast(`Надіслано в Розетку: ${r.sent}${bad.length ? `, з помилками: ${bad.length}` : ''}`, Boolean(bad.length));
+        if (bad.length) {
+          const name = (id) => list.find((x) => String(x.id) === String(id))?.name || id;
+          modal('Не всі товари додано', `<div class="small">${bad.map((b) => `<div class="ad-r">${esc(name(b.item_id))}: ${esc(b.error)}</div>`).join('')}</div>`, { footer: '<button class="btn primary" data-close>Зрозуміло</button>' });
+        } else if (r.completed === false) toast('Розетка ще додає товари — оновіть сторінку за хвилину.');
+        after?.();
+      } catch (er) { toast(er.message, true); go.disabled = false; }
+    };
+  }
   // Правка «на місці»: клітинка стає полем з ✓; Enter — зберегти, Esc — скасувати.
   function inlineEdit(cell, value, saveFn) {
     const was = cell.innerHTML;
@@ -228,7 +360,8 @@ export function createMpAdsPage({ can = () => true } = {}) {
       const adSum = sum((x) => x.period.ad_sum);
       const drrAll = spendP != null && adSum > 0 ? Math.round((spendP / adSum) * 10000) / 100 : null;
       $('#adBody').innerHTML = `
-        <nav class="f-chips" style="margin:6px 0 10px">${STATUSES.map(([k, t]) => `<button class="chip ${st.status === k ? 'on' : ''}" data-st="${k}">${t}</button>`).join('')}</nav>
+        <div class="ad-lhead"><nav class="f-chips" style="margin:6px 0 10px">${STATUSES.map(([k, t]) => `<button class="chip ${st.status === k ? 'on' : ''}" data-st="${k}">${t}</button>`).join('')}</nav>
+          ${canEdit() ? '<button class="btn primary" id="adNew">+ Нова кампанія</button>' : ''}</div>
         <div class="ad-kpi">
           <div class="mp-box"><div class="mp-cap">Рекламний баланс</div><b class="${d.balance < 0 ? 'ad-r' : ''}">${d.balance == null ? '—' : uah(d.balance)}</b>${d.limit != null ? `<div class="small muted">ліміт ${uah(d.limit)}</div>` : ''}</div>
           <div class="mp-box"><div class="mp-cap">Бюджет на день · ${d.campaigns.length} кампаній</div><b>${uah(sum((x) => x.budget))}</b></div>
@@ -251,7 +384,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
             <td class="r ad-per"><b>${x.period.ad_orders}</b>${x.period.ad_sum ? `<div class="small muted">${uah(x.period.ad_sum)}</div>` : ''}</td>
             <td class="r ad-per" data-all="${x.id}">${allBy.has(x.id) ? allCell(allBy.get(x.id)) : '<span class="spinner"></span>'}</td>
             <td>${badge(x.status)}</td>
-            ${canEdit() ? `<td class="nowrap">${x.editable && x.status !== 'finished' ? `<button class="btn sm" data-cst="${x.id}" data-to="${x.status === 'active' ? 'paused' : 'active'}">${x.status === 'active' ? '⏸ Пауза' : '▶ Запустити'}</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>`
+            ${canEdit() ? `<td class="nowrap">${x.editable && x.status !== 'finished' ? `<button class="btn sm" data-cedit="${x.id}" title="Редагувати кампанію" aria-label="Редагувати кампанію">✎</button> ` : ''}<button class="btn sm" data-ccopy="${x.id}" title="Копія кампанії з товарами" aria-label="Копія кампанії">⧉</button> ${x.editable && x.status !== 'finished' ? `<button class="btn sm" data-cst="${x.id}" data-to="${x.status === 'active' ? 'paused' : 'active'}">${x.status === 'active' ? '⏸ Пауза' : '▶ Запустити'}</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>`
           : '<div class="card empty">Кампаній у цьому статусі немає.</div>'}`;
       const byId = new Map(d.campaigns.map((x) => [String(x.id), x]));
       $$('[data-st]').forEach((b) => (b.onclick = () => { st.status = b.dataset.st; save(); viewList(); }));
@@ -264,6 +397,10 @@ export function createMpAdsPage({ can = () => true } = {}) {
         inlineEdit(cell, k.budget, (v) => saveBudget(k, v, viewList));
       }));
       $$('[data-cst]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); campStatus(byId.get(b.dataset.cst), b.dataset.to, viewList); }));
+      const money = { balance: d.balance, limit: d.limit };
+      $$('[data-cedit]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); campDialog('edit', byId.get(b.dataset.cedit), { after: viewList }); }));
+      $$('[data-ccopy]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); campDialog('copy', byId.get(b.dataset.ccopy), { money, after: viewList }); }));
+      if ($('#adNew')) $('#adNew').onclick = () => campDialog('new', null, { campaigns: d.campaigns, money, after: viewList });
     };
     draw();
     fillPast(d.campaigns, (x) => x.id, {}, draw, () => my === gen && Boolean($('#adBody')));
@@ -341,7 +478,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
       const tw = (n) => (n === 1 ? 'товар' : n >= 2 && n <= 4 ? 'товари' : 'товарів');
       $('#adBody').innerHTML = `
         <div class="head-row" style="margin-top:4px"><h3 style="margin:0">${esc(k.title)} ${badge(k.status)} <span class="small muted" style="font-weight:400">реклама ${dd(k.start)} – ${dd(k.end)} · бюджет ${uah(k.budget)}/день${k.left_today != null && k.status === 'active' ? ` · ${k.left_today <= 0 ? `<span class="ad-r" title="${exhTitle(k.exhausted)}">${exhText(k.exhausted)}</span>` : `залишок ${uah(k.left_today)}`}` : ''}</span></h3>
-          <div class="btn-row">${canEdit() && k.status !== 'finished' ? `<button class="btn" id="adBud">✎ Бюджет</button><button class="btn" id="adCst">${k.status === 'active' ? '⏸ Призупинити' : '▶ Запустити'}</button>` : ''}<a class="btn" href="#/mpads">← До кампаній</a></div></div>
+          <div class="btn-row">${canEdit() && k.status !== 'finished' ? `<button class="btn" id="adCEd">✎ Редагувати</button><button class="btn" id="adBud">Бюджет</button><button class="btn primary" id="adAddG">+ Додати товари</button><button class="btn" id="adCst">${k.status === 'active' ? '⏸ Призупинити' : '▶ Запустити'}</button>` : ''}<a class="btn" href="#/mpads">← До кампаній</a></div></div>
         <div class="ad-kpi">
           <div class="mp-box ad-perbox"><div class="mp-cap">Витрати за період</div><b>${k.spend.period == null ? '—' : uah(k.spend.period)}</b><div class="small muted">сьогодні ${k.spend.today == null ? '—' : uah(k.spend.today)} · вчора ${yCell(k)}</div></div>
           <div class="mp-box ad-perbox"><div class="mp-cap">З реклами за період</div><b>${n0(adN)} · ${uah(adS)}</b>${notSale(d.ad_not_sale) || '<div class="small muted">лише продажі</div>'}</div>
@@ -354,7 +491,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
         ${canEdit() ? `<div class="ad-bulk" id="adBulk" ${picked.size ? '' : 'hidden'}>
           <b>Обрано: <span id="adN">${picked.size}</span></b><button class="btn sm" id="adClr" aria-label="Зняти вибір">✕</button><span style="flex:1"></span>
           <button class="btn sm" data-bk="rate">✎ Встановити ставку…</button><button class="btn sm" data-bk="m10">Ставка −10%</button><button class="btn sm" data-bk="p10">Ставка +10%</button><button class="btn sm" data-bk="pct">± %…</button>
-          <button class="btn sm" data-bk="active">▶ Запустити</button><button class="btn sm" data-bk="paused">⏸ Призупинити</button></div>` : ''}
+          <button class="btn sm" data-bk="active">▶ Запустити</button><button class="btn sm" data-bk="paused">⏸ Призупинити</button><button class="btn sm danger" data-bk="complete">⏹ Завершити рекламу</button></div>` : ''}
         <div class="ad-tools"><span class="small muted">Сині й зелені колонки — за період ${dd(d.period.from)}–${dd(d.period.to)}; замовлення — лише продажі (виконані, у дорозі, в обробці).</span>
           <span class="ad-sw" role="group" aria-label="Які колонки показувати"><button class="chip ${det ? '' : 'on'}" data-det="0">Лише головне</button><button class="chip ${det ? 'on' : ''}" data-det="1">+ Деталі за весь час</button></span></div>
         <div class="table-wrap"><table class="list ad-table ad-v1"><thead>
@@ -391,6 +528,8 @@ export function createMpAdsPage({ can = () => true } = {}) {
       $$('[data-det]').forEach((b) => (b.onclick = () => { detSet(b.dataset.det === '1'); draw(); }));
 
       $$('.ad-sort').forEach((b) => (b.onclick = () => { const key = b.dataset.s; if (st.isort === key) st.idir = -st.idir; else { st.isort = key; st.idir = -1; } draw(); }));
+      if ($('#adCEd')) $('#adCEd').onclick = () => campDialog('edit', k, { after: again });
+      if ($('#adAddG')) $('#adAddG').onclick = () => goodsDialog(k, again);
       if ($('#adBud')) $('#adBud').onclick = () => askNumber(`Бюджет на день — «${k.title}»`, 'Бюджет на день, грн', k.budget, 'Ставка жодного товару не може бути більшою за бюджет на день.', (v) => saveBudget(k, v, again));
       if ($('#adCst')) $('#adCst').onclick = () => campStatus(k, k.status === 'active' ? 'paused' : 'active', again);
       $$('[data-rate]').forEach((cell) => (cell.onclick = () => {
@@ -435,6 +574,10 @@ export function createMpAdsPage({ can = () => true } = {}) {
           if (kind === 'rate') return askNumber(`Ставка для ${n} товарів`, 'Нова ставка за клік, грн', '', `Однакова для всіх обраних. Нижчу за мінімальну Розетки піднімемо до мінімальної; вищу за бюджет кампанії (${uah(k.budget)}) — обмежимо.`, (v) => bulk({ rate: v }, 'Ставку змінено'));
           if (kind === 'pct') return askNumber(`Змінити ставку ${n} товарів на %`, 'На скільки відсотків (напр. 15 або −20)', '', 'Від поточної ставки кожного товару.', (v) => bulk({ pct: v }, 'Ставки змінено'));
           if (kind === 'm10' || kind === 'p10') return await bulk({ pct: kind === 'p10' ? 10 : -10 }, kind === 'p10' ? 'Ставки +10%' : 'Ставки −10%');
+          if (kind === 'complete') {
+            if (!(await confirmDanger(`Завершити рекламу ${n} товарів?`, 'Товари приберуться з кампанії (статистика лишиться). Повернути — лише додавши товар знову.', 'Завершити'))) return;
+            return await bulk({ complete: true }, 'Рекламу завершено');
+          }
           const pause = kind === 'paused';
           if (!(await confirmDanger(pause ? `Призупинити рекламу ${n} товарів?` : `Запустити рекламу ${n} товарів?`, 'Зміна піде в кабінет Розетки одразу.', pause ? 'Призупинити' : 'Запустити'))) return;
           await bulk({ status: kind }, pause ? 'Призупинено' : 'Запущено');
