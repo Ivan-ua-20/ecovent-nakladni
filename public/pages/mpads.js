@@ -115,6 +115,16 @@ export function createMpAdsPage({ can = () => true } = {}) {
       after();
     }
   }
+  // Історія змін реклами: магазину (k = null) або кампанії — хто, коли, що; зміни ставок у кабінеті Розетки — окремою позначкою.
+  async function histDialog(k) {
+    const m = modal(k ? `Історія змін — «${k.title}»` : 'Історія змін реклами', '<div id="adHL"><span class="spinner"></span> Завантажую…</div>', { wide: true, footer: '<button class="btn" data-close>Закрити</button>' });
+    let rows = [];
+    try { rows = (await api('GET', `/api/mp/ads/history?${qs(k ? { campaign: k.id } : {})}`)).rows || []; } catch (e) { $('#adHL', m.el).innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+    $('#adHL', m.el).innerHTML = rows.length ? `<div class="table-wrap ad-gl"><table class="list ad-table"><thead><tr><th>Коли</th><th>Хто</th><th>Що змінено</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td class="nowrap small">${dtm(r.at)}</td><td class="nowrap">${r.source === 'rozetka' ? '<span class="ad-v warn" title="Змінено в кабінеті Розетки — сервіс помітив зміну під час перевірки">кабінет Розетки</span>' : esc(r.who || '—')}</td><td>${esc(r.what)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="small muted" style="margin-top:6px">Зміни через сервіс — з часом і ім'ям; зміни ставок у кабінеті Розетки — з часом, коли сервіс їх помітив.</div>`
+      : '<div class="card empty">Змін ще не було.</div>';
+  }
   // Підказка до ставки: останні 3 зміни (коли, з → на, хто; «у кабінеті Розетки» — помічено сервісом).
   const dtm = (iso) => new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
   function rateTip(x, ed) {
@@ -368,7 +378,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
       const drrAll = spendP != null && adSum > 0 ? Math.round((spendP / adSum) * 10000) / 100 : null;
       $('#adBody').innerHTML = `
         <div class="ad-lhead"><nav class="f-chips" style="margin:6px 0 10px">${STATUSES.map(([k, t]) => `<button class="chip ${st.status === k ? 'on' : ''}" data-st="${k}">${t}</button>`).join('')}</nav>
-          ${canEdit() ? '<button class="btn primary" id="adNew">+ Нова кампанія</button>' : ''}</div>
+          <span class="btn-row"><button class="btn" id="adHist">🕘 Історія змін</button>${canEdit() ? '<button class="btn primary" id="adNew">+ Нова кампанія</button>' : ''}</span></div>
         <div class="ad-kpi">
           <div class="mp-box"><div class="mp-cap">Рекламний баланс</div><b class="${d.balance < 0 ? 'ad-r' : ''}">${d.balance == null ? '—' : uah(d.balance)}</b>${d.limit != null ? `<div class="small muted">ліміт ${uah(d.limit)}</div>` : ''}</div>
           <div class="mp-box"><div class="mp-cap">Бюджет на день · ${d.campaigns.length} кампаній</div><b>${uah(sum((x) => x.budget))}</b></div>
@@ -408,6 +418,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
       $$('[data-cedit]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); campDialog('edit', byId.get(b.dataset.cedit), { after: viewList }); }));
       $$('[data-ccopy]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); campDialog('copy', byId.get(b.dataset.ccopy), { money, after: viewList }); }));
       if ($('#adNew')) $('#adNew').onclick = () => campDialog('new', null, { campaigns: d.campaigns, money, after: viewList });
+      $('#adHist').onclick = () => histDialog(null);
     };
     draw();
     fillPast(d.campaigns, (x) => x.id, {}, draw, () => my === gen && Boolean($('#adBody')));
@@ -498,7 +509,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
       const tw = (n) => (n === 1 ? 'товар' : n >= 2 && n <= 4 ? 'товари' : 'товарів');
       $('#adBody').innerHTML = `
         <div class="head-row" style="margin-top:4px"><h3 style="margin:0">${esc(k.title)} ${badge(k.status)} <span class="small muted" style="font-weight:400">реклама ${dd(k.start)} – ${dd(k.end)} · бюджет ${uah(k.budget)}/день${k.left_today != null && k.status === 'active' ? ` · ${k.left_today <= 0 ? `<span class="ad-r" title="${exhTitle(k.exhausted)}">${exhText(k.exhausted)}</span>` : `залишок ${uah(k.left_today)}`}` : ''}</span></h3>
-          <div class="btn-row">${canEdit() && k.status !== 'finished' ? `<button class="btn" id="adCEd">✎ Редагувати</button><button class="btn" id="adBud">Бюджет</button><button class="btn primary" id="adAddG">+ Додати товари</button><button class="btn" id="adCst">${k.status === 'active' ? '⏸ Призупинити' : '▶ Запустити'}</button>` : ''}<a class="btn" href="#/mpads">← До кампаній</a></div></div>
+          <div class="btn-row">${canEdit() && k.status !== 'finished' ? `<button class="btn" id="adCEd">✎ Редагувати</button><button class="btn" id="adBud">Бюджет</button><button class="btn primary" id="adAddG">+ Додати товари</button><button class="btn" id="adCst">${k.status === 'active' ? '⏸ Призупинити' : '▶ Запустити'}</button>` : ''}<button class="btn" id="adHistC">🕘 Історія змін</button><a class="btn" href="#/mpads">← До кампаній</a></div></div>
         <div class="ad-kpi">
           <div class="mp-box ad-perbox"><div class="mp-cap">Витрати за період</div><b>${k.spend.period == null ? '—' : uah(k.spend.period)}</b><div class="small muted">сьогодні ${k.spend.today == null ? '—' : uah(k.spend.today)} · вчора ${yCell(k)}</div></div>
           <div class="mp-box ad-perbox"><div class="mp-cap">З реклами за період</div><b>${n0(adN)} · ${uah(adS)}</b>${notSale(d.ad_not_sale) || '<div class="small muted">лише продажі</div>'}</div>
@@ -554,6 +565,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
 
       $$('.ad-sort').forEach((b) => (b.onclick = () => { const key = b.dataset.s; if (st.isort === key) st.idir = -st.idir; else { st.isort = key; st.idir = -1; } draw(); }));
       if ($('#adCEd')) $('#adCEd').onclick = () => campDialog('edit', k, { after: again });
+      $('#adHistC').onclick = () => histDialog(k);
       if ($('#adAddG')) $('#adAddG').onclick = () => goodsDialog(k, again);
       if ($('#adBud')) $('#adBud').onclick = () => askNumber(`Бюджет на день — «${k.title}»`, 'Бюджет на день, грн', k.budget, 'Ставка жодного товару не може бути більшою за бюджет на день.', (v) => saveBudget(k, v, again));
       if ($('#adCst')) $('#adCst').onclick = () => campStatus(k, k.status === 'active' ? 'paused' : 'active', again);

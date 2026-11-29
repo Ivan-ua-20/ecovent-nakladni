@@ -289,6 +289,17 @@ assert.equal((await post('/api/mp/ads/campaigns/10/items', { account: 1, items: 
 r = await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, ids: [1, 2], complete: true });
 assert.deepEqual([r.j.done, puts.at(-1).slice(0, 2)], [[1, 2], ['/raising-campaign-items/mass/to-complete', { items_id: [1, 2] }]]);
 
+// ---------- історія змін реклами ----------
+let hs = await req('/api/mp/ads/history?account=1&campaign=10');
+assert.equal(hs.status, 200, JSON.stringify(hs.j));
+assert.ok(hs.j.rows.some((r) => r.source === 'service' && r.who === 'owner' && /Пилосос білий: ставка 6\.5 → 7\.25/.test(r.what)), 'зміна ставки через сервіс — хто й що');
+assert.ok(hs.j.rows.some((r) => r.source === 'rozetka' && r.what === 'Пилосос білий: ставка 7.25 → 6.5'), 'зміна в кабінеті Розетки — з назвою товару');
+assert.ok(!hs.j.rows.some((r) => /^реклама/.test(r.what)), 'без службового префікса');
+assert.ok(hs.j.rows.every((r, i, a) => !i || a[i - 1].at >= r.at), 'новіші першими');
+const all = (await req('/api/mp/ads/history?account=1')).j.rows;
+assert.ok(all.some((r) => /створено кампанію «Осушувачі зима»/.test(r.what)) && all.length >= hs.j.rows.filter((r) => r.source === 'service').length, 'магазин — усі кампанії');
+assert.equal((await req('/api/mp/ads/history?account=2', M)).status, 403, 'чужий магазин');
+
 // ---------- фон: знімки службовим входом ----------
 await db.run(`DELETE FROM mp_ads_snap WHERE day = '2026-11-28'`);
 await db.run(`INSERT INTO settings (key, value) VALUES ('cron_key', 'ck') ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
