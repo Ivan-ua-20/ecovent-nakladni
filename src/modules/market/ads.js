@@ -509,6 +509,28 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     return c.json({ period: per, campaigns: out });
   });
 
+  // Наші замовлення товарів за весь час, що є в сервісі (лише продажі): goods=111,222 (ID товару Розетки), до 40 за запит; кеш 30 хв.
+  // Відповідь: { from: перше замовлення магазину в сервісі, values: { id: { orders, qty, sum } } }.
+  app.get('/api/mp/ads/all-orders', async (c) => {
+    const acc = await accFor(c);
+    const list = [...new Set(String(c.req.query('goods') || '').split(',').map((x) => x.trim()).filter((x) => /^\d+$/.test(x)))].slice(0, 40);
+    const cache = (shared.adsAllOrders ||= new Map());
+    if (cache.size > 300) cache.clear();
+    const key = `${acc.id}|${[...list].sort().join(',')}`;
+    const hit = cache.get(key);
+    if (hit && hit.at > now() - 30 * 60e3) return c.json(hit.v);
+    const first = await db.get(`SELECT MIN(created_at) AS d FROM mp_orders WHERE mp = 'rozetka' AND account_id = ? AND created_at != ''`, [acc.id]);
+    const from = String(first?.d || '').slice(0, 10);
+    const values = {};
+    if (list.length && DAY_RE.test(from)) {
+      const by = ordersBySince(await ourOrderLines(acc, { from, to: kyivDay(now()) }, list), new Map(list.map((g) => [g, from])));
+      for (const g of list) values[g] = by.get(g) || { orders: 0, qty: 0, sum: 0 };
+    }
+    const v = { from: DAY_RE.test(from) ? from : null, values };
+    cache.set(key, { at: now(), v });
+    return c.json(v);
+  });
+
   // Відгуки на картці товару Розетки за весь час (як у кабінеті: «Відгуки про товари», пошук за кодом товару).
   // goods=111,222 (ID товару Розетки), до 8 за запит; кеш на 6 год. Відповідь: { values: { id: { all, avg } | null } }.
   app.get('/api/mp/ads/reviews', async (c) => {

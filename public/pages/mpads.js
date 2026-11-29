@@ -100,6 +100,20 @@ export function createMpAdsPage({ can = () => true } = {}) {
       after();
     }
   }
+  // Наші замовлення товарів за весь час (лише продажі) — одним запитом на кампанію.
+  let totalFrom = null;
+  async function fillTotal(items, after, alive) {
+    const ids = [...new Set(items.map((x) => x.item_id))];
+    for (let i = 0; i < ids.length; i += 40) {
+      const part = ids.slice(i, i + 40);
+      let r = null;
+      try { r = await api('GET', `/api/mp/ads/all-orders?${qs({ goods: part.join(',') })}`); } catch { /* лишиться «—» */ }
+      if (!alive()) return;
+      totalFrom = r?.from || totalFrom;
+      for (const x of items) if (part.includes(x.item_id)) x.total = r?.values?.[x.item_id] ?? null;
+      after();
+    }
+  }
   // Відгуки на картці товару (усього, з Розетки) — частинами по 8 товарів.
   async function fillReviews(items, after, alive) {
     const ids = [...new Set(items.map((x) => x.item_id))];
@@ -279,7 +293,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
     picked.clear();
     const k = d.campaign;
     const again = () => viewCampaign(id);
-    const getters = { reviews: (x) => x.reviews?.all ?? 0, start: (x) => Date.parse(x.start || 0) || 0, rate: (x) => x.rate, clicks: (x) => x.stat.clicks, money: (x) => x.stat.money, today: (x) => x.spend.today, yest: (x) => x.spend.yesterday, period: (x) => x.spend.period, ad: (x) => x.period.ad_orders, orders: (x) => x.period.orders, cpo: (x) => (x.stat.orders ? x.stat.cpo : null) };
+    const getters = { reviews: (x) => x.reviews?.all ?? 0, start: (x) => Date.parse(x.start || 0) || 0, rate: (x) => x.rate, clicks: (x) => x.stat.clicks, money: (x) => x.stat.money, today: (x) => x.spend.today, yest: (x) => x.spend.yesterday, period: (x) => x.spend.period, ad: (x) => x.period.ad_orders, orders: (x) => x.period.orders, total: (x) => x.total?.orders ?? -1, cpo: (x) => (x.stat.orders ? x.stat.cpo : null) };
     const byAd = new Map(d.items.map((x) => [String(x.id), x]));
     const draw = () => {
       const cur = { sort: st.isort, dir: st.idir };
@@ -307,7 +321,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           ${canEdit() ? `<th><input type="checkbox" id="adAll" aria-label="Обрати всі" ${editable.length && editable.every((x) => picked.has(x.id)) ? 'checked' : ''}></th>` : ''}
           <th>Товар</th><th class="r">Ціна</th>${th('rate', 'Ставка', cur)}<th>Статус</th>${th('start', 'Період дії', cur, '')}<th class="r">Покази</th>${th('clicks', 'Кліки', cur)}<th class="r">CTR</th><th class="r">CPC</th>
           ${th('money', 'Витрати<br><span class="small">весь час</span>', cur)}${th('today', 'Витрати<br><span class="small">сьогодні</span>', cur)}${th('yest', 'Витрати<br><span class="small">вчора</span>', cur)}${th('period', 'Витрати<br><span class="small">за період</span>', cur, 'r ad-per')}
-          <th class="r" title="Дані Розетки за весь час — з усіма статусами, разом зі скасованими й не забраними">Замовл.<br><span class="small">Розетка</span></th>${th('cpo', 'CPO', cur)}${th('reviews', 'Відгуки<br><span class="small">усього</span>', cur)}${th('ad', 'З реклами<br><span class="small">за період</span>', cur, 'r ad-per')}${th('orders', 'Усі замовл.<br><span class="small">від старту реклами</span>', cur, 'r ad-per')}</tr></thead>
+          <th class="r" title="Дані Розетки за весь час — з усіма статусами, разом зі скасованими й не забраними">Замовл.<br><span class="small">Розетка</span></th>${th('cpo', 'CPO', cur)}${th('reviews', 'Відгуки<br><span class="small">усього</span>', cur)}${th('ad', 'З реклами<br><span class="small">за період</span>', cur, 'r ad-per')}${th('orders', 'Усі замовл.<br><span class="small">від старту реклами</span>', cur, 'r ad-per')}${th('total', 'Усі замовл.<br><span class="small">за весь час</span>', cur)}</tr></thead>
         <tbody>${items.map((x) => { const ed = canEdit() && x.editable && x.status !== 'finished'; return `<tr class="${picked.has(x.id) ? 'ad-picked' : ''}">
           ${canEdit() ? `<td>${ed ? `<input type="checkbox" data-pick="${x.id}" aria-label="Обрати товар" ${picked.has(x.id) ? 'checked' : ''}>` : ''}</td>` : ''}
           <td><div class="ad-item">${x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : ''}<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>
@@ -322,6 +336,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           <td class="r nowrap" title="Відгуки на картці товару Розетки за весь час">${x.reviews === undefined ? '<span class="spinner" title="Завантажую відгуки з Розетки…"></span>' : x.reviews === null ? '<span class="muted">—</span>' : `<b>${x.reviews.all}</b>${x.reviews.avg ? ` <span class="small">★ ${nf.format(x.reviews.avg)}</span>` : ''}`}</td>
           <td class="r ad-per"><b>${x.period.ad_orders}</b>${x.period.ad_sum ? `<div class="small muted">${uah(x.period.ad_sum)}</div>` : ''}</td>
           <td class="r ad-per" title="Усі наші замовлення товару (виконані, у дорозі, в обробці) з ${dd(x.since || d.period.from)} — з дати старту реклами товару, якщо вона пізніша за початок періоду"><b>${x.period.orders}</b>${x.since && x.since > d.period.from ? `<div class="small muted">з ${dd(x.since)}</div>` : ''}${x.period.qty > x.period.orders ? `<div class="small muted">${n0(x.period.qty)} шт</div>` : ''}${x.period.sum ? `<div class="small muted">${uah(x.period.sum)}</div>` : ''}</td>
+          <td class="r" title="Усі наші замовлення товару за весь час, що є в сервісі${totalFrom ? ` (з ${dd(totalFrom)})` : ''}: виконані, у дорозі, в обробці">${x.total === undefined ? '<span class="spinner" title="Рахую замовлення за весь час…"></span>' : x.total === null ? '<span class="muted">—</span>' : `<b>${x.total.orders}</b>${x.total.qty > x.total.orders ? `<div class="small muted">${n0(x.total.qty)} шт</div>` : ''}${x.total.sum ? `<div class="small muted">${uah(x.total.sum)}</div>` : ''}`}</td>
         </tr>`; }).join('')}</tbody></table></div>`;
 
       $$('.ad-sort').forEach((b) => (b.onclick = () => { const key = b.dataset.s; if (st.isort === key) st.idir = -st.idir; else { st.isort = key; st.idir = -1; } draw(); }));
@@ -378,6 +393,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
     draw();
     fillPast(d.items, (x) => x.item_id, { campaign: k.id }, draw, () => my === gen && Boolean($('#adBody')));
     fillReviews(d.items, draw, () => my === gen && Boolean($('#adBody')));
+    fillTotal(d.items, draw, () => my === gen && Boolean($('#adBody')));
     fillYest([k], (x) => x.id, {}, draw, () => my === gen && Boolean($('#adBody')));
     fillYest(d.items, (x) => x.item_id, { campaign: k.id }, draw, () => my === gen && Boolean($('#adBody')));
   }
