@@ -233,6 +233,20 @@ export async function rzAdsPut(fetchFn, token, path, body) {
   return { status: res.status, json: await res.json().catch(() => null) };
 }
 
+// Створення в рекламі (POST) — як у кабінеті: raising-campaigns/create, raising-campaigns/{id}/copy, raising-campaign-items/mass/create.
+export async function rzAdsPost(fetchFn, token, path, body) {
+  let res;
+  try {
+    res = await fetchFn(`${RZ_API}/${String(path).replace(/^\/+/, '')}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Language': 'uk', Accept: 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body),
+    });
+  } catch (e) {
+    if (e.pending) throw e;
+    throw Object.assign(new Error('Розетка не відповідає. Спробуйте ще раз за хвилину.'), { status: 502 });
+  }
+  return { status: res.status, json: await res.json().catch(() => null) };
+}
+
 export async function rzMessageCounts(fetchFn, token) {
   return (await getContent(fetchFn, token, '/messages/counts')) || {};
 }

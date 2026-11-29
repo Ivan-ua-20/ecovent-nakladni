@@ -13,7 +13,7 @@
 // Розетка відповідає «access_denied» — вхід без прав на рекламу (Налаштування → Менеджери в кабінеті Розетки).
 import { fail, need } from '../../core/common.js';
 import { shopAllowed, can } from '../../core/auth.js';
-import { rzAdsGet, rzAdsPut } from '../../integrations/rozetka.js';
+import { rzAdsGet, rzAdsPut, rzAdsPost } from '../../integrations/rozetka.js';
 import { logAudit } from '../../core/requisites.js';
 import { rzNotSale, rzSaleSql } from './rzstatus.js';
 
@@ -631,12 +631,156 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
 
   // ---------------------------------------------------------------- групові зміни обраних оголошень (як «Редагувати обрані» в Розетці)
   // Одна ставка для всіх, або ±% від поточної кожного; або пауза / запуск. По одному запиту на оголошення (до 30 за раз).
+  // ---------------------------------------------------------------- створення й редагування кампаній, товари в кампанію
+  // Ті самі адреси, що в кабінеті продавця: raising-campaigns/create, raising-campaigns/{id}/copy, PUT raising-campaigns/{id},
+  // raising-campaign-items/mass/create (товари пакетом), PUT raising-campaign-items/mass/to-complete (завершити рекламу товарів).
+  async function post(c, acc, path, body) {
+    const r = await rzAct(c, acc, (t) => rzAdsPost(fetchFn, t, path, body));
+    const j = r?.json;
+    if (j?.success) return j.content;
+    const e = j?.errors || {};
+    if (e.message === 'access_denied') throw fail(403, `Немає прав змінювати рекламу магазину «${acc.name}» — потрібен вхід з правами на рекламу (кабінет Розетки → Налаштування → Менеджери).`);
+    const det = e.details && typeof e.details === 'object' ? Object.values(e.details).flat().filter((x) => typeof x === 'string').join('; ') : '';
+    throw fail(400, `Розетка не прийняла: ${[e.description || e.message || `помилка ${r?.status || ''}`, det].filter(Boolean).join(' — ')}`);
+  }
+  // Параметри кампанії з форми: назва, бюджет на день, дати (YYYY-MM-DD). Початок можна не змінювати (редагування).
+  function campaignBody(b, { needStart = true } = {}) {
+    const title = String(b.title || '').trim().replace(/\s+/g, ' ');
+    if (title.length < 2 || title.length > 100) throw fail(400, 'Назва кампанії — від 2 до 100 символів.');
+    const budget = money2(b.budget);
+    if (!(budget >= 1 && budget <= 99999)) throw fail(400, 'Бюджет на день — від 1 до 99 999 грн.');
+    const start = String(b.start || '');
+    const end = String(b.end || '');
+    if (needStart && !DAY_RE.test(start)) throw fail(400, 'Вкажіть дату початку.');
+    if (!DAY_RE.test(end)) throw fail(400, 'Вкажіть дату закінчення.');
+    if (needStart && start < kyivDay(now())) throw fail(400, 'Початок не може бути в минулому.');
+    if (DAY_RE.test(start) && end <= start) throw fail(400, 'Кінець має бути пізніше за початок.');
+    return { title, budget, start, end };
+  }
+  const forgetAll = (acc) => { for (const k of [...cache.keys()]) if (k.includes(`|${acc.id}|`)) cache.delete(k); };
+
+  // Нова кампанія (порожня або копія іншої разом з її товарами).
+  app.post('/api/mp/ads/campaigns', async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const p = campaignBody(b);
+    const copy = Number(b.copy_from) || 0;
+    const body = { title: p.title, start_date: p.start, end_date: p.end, daily_budget: p.budget, is_external: false };
+    const res = await post(c, acc, copy ? `raising-campaigns/${copy}/copy` : 'raising-campaigns/create', body);
+    let id = Number(res?.id || res?.advertisingCampaign?.id || res?.campaign?.id) || 0;
+    if (!id) { // Розетка інколи не повертає id — шукаємо свіжу кампанію з такою назвою
+      const list = await get(c, acc, 'raising-campaigns/search?page=1&pageSize=20&sort=-id').catch(() => null);
+      id = Number((list?.advertisingCampaigns || []).find((x) => String(x.title).trim() === p.title)?.id) || 0;
+    }
+    forgetAll(acc);
+    await audit(c, acc, id || 'new', `реклама: створено кампанію «${p.title.slice(0, 80)}»${copy ? ` (копія ${copy})` : ''} — ${p.budget} грн/день, ${p.start} – ${p.end}`);
+    return c.json({ ok: true, id });
+  });
+  // Редагувати кампанію: назва, бюджет, дати (початок — лише якщо кампанія ще не почалась).
+  app.post('/api/mp/ads/campaigns/:id{[0-9]+}/edit', async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const id = Number(c.req.param('id'));
+    const cur = await get(c, acc, `raising-campaigns/${id}`);
+    const curStart = String(cur.start_date || '').slice(0, 10);
+    const started = curStart && curStart <= kyivDay(now());
+    const p = campaignBody({ ...b, start: started || !b.start ? curStart : b.start }, { needStart: !started && Boolean(b.start) });
+    const body = { id, title: p.title, daily_budget: p.budget, start_date: started ? cur.start_date : p.start, end_date: p.end };
+    for (const k of ['auto_activate', 'accept_minbid', 'auto_renewal', 'is_external']) if (cur[k] != null) body[k] = cur[k];
+    await put(c, acc, `raising-campaigns/${id}`, body);
+    forgetAll(acc);
+    const was = [];
+    if (String(cur.title) !== p.title) was.push(`назва «${String(cur.title).slice(0, 60)}» → «${p.title.slice(0, 60)}»`);
+    if (Number(cur.daily_budget) !== p.budget) was.push(`бюджет ${Number(cur.daily_budget) || 0} → ${p.budget} грн`);
+    if (String(cur.end_date || '').slice(0, 10) !== p.end) was.push(`кінець ${String(cur.end_date || '').slice(0, 10)} → ${p.end}`);
+    if (!started && b.start && curStart !== p.start) was.push(`початок ${curStart} → ${p.start}`);
+    await audit(c, acc, id, `реклама: «${String(cur.title || id).slice(0, 60)}» — ${was.join(', ') || 'без змін'}`);
+    return c.json({ ok: true });
+  });
+
+  // Пошук товарів магазину на Розетці (для додавання в кампанію): назва, код товару Розетки, артикул.
+  // Розетка фільтрує сама; додатково звіряємо збіг (щоб невідомий фільтр не повернув увесь каталог) і шукаємо в нашому довіднику.
+  const itemOf = (x) => ({ id: String(x.id), name: x.name_ua || x.name || `Товар ${x.id}`, article: x.article || '', price: num(x.price), price_old: num(x.price_old),
+    stock: x.stock_quantity ?? null, photo: x.photo_preview || (Array.isArray(x.photo) ? x.photo[0] : '') || '', url: x.url || '',
+    category_id: Number(x.catalog_category?.category_id || x.catalog_id) || 0, category: x.catalog_category?.name || '', sell_status: x.sell_status || '' });
+  app.get('/api/mp/ads/goods', async (c) => {
+    const acc = await accFor(c);
+    const q = String(c.req.query('q') || '').trim().slice(0, 80);
+    if (q.length < 2) return c.json({ items: [] });
+    const low = q.toLowerCase();
+    const hit = (x) => [x.id, x.name, x.article].some((v) => String(v || '').toLowerCase().includes(low));
+    const found = new Map();
+    const add = (rows) => { for (const x of rows || []) { const it = itemOf(x); if (it.id && hit(it)) found.set(it.id, it); } };
+    const search = async (params) => (await get(c, acc, `items/search?${params}&page=1&pageSize=50`).catch((e) => { if (e.pending) throw e; return null; }))?.items;
+    if (/^\d{5,12}$/.test(q)) add(await search(`id=${q}`));
+    add(await search(`name=${encodeURIComponent(q)}`));
+    if (found.size < 50) add(await search(`article=${encodeURIComponent(q)}`));
+    if (found.size < 10) { // наш довідник товарів Розетки (з замовлень) → уточнюємо в Розетці по коду
+      const local = await db.all(`SELECT item_id FROM mp_items WHERE mp = 'rozetka' AND account_id = ? AND (name LIKE ? OR article LIKE ?) LIMIT 8`, [acc.id, `%${q}%`, `%${q}%`]);
+      for (const r of local) if (!found.has(String(r.item_id))) add((await search(`id=${encodeURIComponent(r.item_id)}`)) || []);
+    }
+    return c.json({ items: [...found.values()].slice(0, 50) });
+  });
+  // Мінімальна ставка для категорії і рекомендована Розеткою для обраних товарів.
+  app.get('/api/mp/ads/bid', async (c) => {
+    const acc = await accFor(c);
+    const cats = [...new Set(String(c.req.query('categories') || '').split(',').map(Number).filter((x) => x > 0))].slice(0, 10);
+    const items = String(c.req.query('items') || '').split(',').filter((x) => /^\d+$/.test(x)).slice(0, 50);
+    const numIn = (o) => { if (o == null) return null; if (typeof o !== 'object') return Number(o) || null; for (const k of ['min_tariff', 'min_bid', 'tariff', 'price', 'value', 'min']) if (o[k] != null && Number(o[k])) return Number(o[k]); return null; };
+    let min = null;
+    for (const cat of cats) {
+      const v = numIn(await get(c, acc, `catalog-categories/adv-min-tariff/${cat}`).catch((e) => { if (e.pending) throw e; return null; }));
+      if (v != null) min = Math.max(min ?? 0, v);
+    }
+    let recommended = null;
+    if (items.length) {
+      const r = await get(c, acc, `raising-campaigns/recommended-bid-amount?${items.map((x) => `item_ids[]=${x}`).join('&')}&seller_bid=${money2(c.req.query('rate')) || 1}`).catch((e) => { if (e.pending) throw e; return null; });
+      recommended = Number(r?.recommended_bid_amount) || null;
+    }
+    return c.json({ min, recommended });
+  });
+  // Товари в кампанію пакетом: одна ставка для всіх, дати реклами. Розетка обробляє пакет сама (завдання) — повертаємо його стан.
+  app.post('/api/mp/ads/campaigns/:id{[0-9]+}/items', async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const id = Number(c.req.param('id'));
+    const list = (Array.isArray(b.items) ? b.items : []).map((x) => ({ item_id: Number(x.item_id) || 0, category_id: Number(x.category_id) || 0, name: String(x.name || '').slice(0, 80) }))
+      .filter((x) => x.item_id > 0 && x.category_id > 0).slice(0, 100);
+    if (!list.length) throw fail(400, 'Оберіть товари (у кожного має бути категорія Розетки).');
+    const rate = money2(b.rate);
+    if (!(rate > 0)) throw fail(400, 'Вкажіть ставку за клік числом, напр. 8.50.');
+    const camp = await get(c, acc, `raising-campaigns/${id}`);
+    const max = Number(camp.daily_budget) || 0;
+    if (max && rate > max) throw fail(400, `Ставка не може бути більшою за бюджет кампанії на день (${max} грн).`);
+    const cStart = String(camp.start_date || '').slice(0, 10);
+    const cEnd = String(camp.end_date || '').slice(0, 10);
+    const today = kyivDay(now());
+    const start = DAY_RE.test(String(b.start || '')) ? b.start : (cStart > today ? cStart : today);
+    const end = DAY_RE.test(String(b.end || '')) ? b.end : cEnd;
+    if (!DAY_RE.test(end) || end <= start) throw fail(400, 'Перевірте дати реклами товарів.');
+    if (cEnd && end > cEnd) throw fail(400, `Реклама товарів не може тривати довше за кампанію (до ${cEnd}).`);
+    const body = { campaign_id: id, start_date: start, end_date: end, max_day_money: rate, forced: false,
+      items: list.map((x) => ({ item_id: x.item_id, item_photo: '', categories: [{ category_id: x.category_id, price: rate }] })) };
+    const res = await post(c, acc, 'raising-campaign-items/mass/create', body);
+    forget(acc, id);
+    const errors = Array.isArray(res?.result) ? res.result.filter((x) => x?.error_reasons || x?.errors).map((x) => ({ item_id: x.item_id, error: String([].concat(x.error_reasons || x.errors).join('; ')).slice(0, 200) })) : [];
+    await audit(c, acc, id, `реклама: «${String(camp.title || id).slice(0, 60)}» — додано товарів: ${list.length} (ставка ${rate}, ${start} – ${end})${list.length <= 5 ? `: ${list.map((x) => x.name || x.item_id).join(', ')}` : ''}`);
+    return c.json({ ok: true, sent: list.length, status: res?.status ?? null, completed: res?.is_completed ?? null, has_errors: Boolean(res?.has_errors), errors, job: res?.job_id || res?.id || null });
+  });
+
   app.post('/api/mp/ads/items-bulk', async (c) => {
     const b = await c.req.json().catch(() => ({}));
     const acc = await accEdit(c, b);
     const campaign = Number(b.campaign) || 0;
     const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0))].slice(0, 30);
     if (!campaign || !ids.length) throw fail(400, 'Оберіть товари кампанії.');
+    if (b.complete) { // завершити рекламу товарів (прибрати з кампанії; статистика лишається)
+      const camp = await get(c, acc, `raising-campaigns/${campaign}`);
+      await put(c, acc, 'raising-campaign-items/mass/to-complete', { items_id: ids });
+      forget(acc, campaign);
+      await audit(c, acc, campaign, `реклама: «${String(camp.title || campaign).slice(0, 60)}» — завершено рекламу товарів: ${ids.length}`);
+      return c.json({ ok: true, done: ids, failed: [], notes: [] });
+    }
     const mode = b.rate != null && b.rate !== '' ? 'rate' : b.pct != null && b.pct !== '' ? 'pct' : b.status ? 'status' : '';
     if (!mode) throw fail(400, 'Нічого не змінено.');
     if (mode === 'status' && !['active', 'paused'].includes(b.status)) throw fail(400, 'Невідомий статус.');

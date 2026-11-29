@@ -971,12 +971,12 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
   const { rzAct } = mountRzPersonal(app, { db, fetchFn, rzCall, accOf });
   mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared, onCron, onCleanup, now: () => (shared.clock ? shared.clock() : Date.now()) });
   // Реклама Розетки — розвідка (адміністратор): «сира» відповідь рекламних адрес кабінету, лише читання.
-  const ADS_PATH = /^(raising-campaigns|raising-campaign-items|raising\/common|raising\/analytic|promo-analytics|balances\/balance-ads)[\w\-/?=&%.,]*$/;
+  const ADS_PATH = /^(raising-campaigns|raising-campaign-items|raising\/common|raising\/analytic|promo-analytics|balances\/balance-ads|items\/search|catalog-categories\/adv-min-tariff)[\w\-/?=&%.,]*$/;
   app.get('/api/mp/ads/raw/:account', async (c) => {
     need(c, 'api');
     const acc = await accOf('rozetka', c.req.param('account'));
     const path = String(c.req.query('path') || '').replace(/^\/+/, '');
-    if (!ADS_PATH.test(path)) throw fail(400, 'Дозволено лише рекламні адреси (raising…, promo-analytics…).');
+    if (!ADS_PATH.test(path)) throw fail(400, 'Дозволено лише рекламні адреси (raising…, promo-analytics…) і пошук товарів.');
     const r = await rzAct(c, acc, (t) => rzAdsGet(fetchFn, t, path));
     return c.json({ host: r?.host, status: r?.status, json: r?.json });
   });

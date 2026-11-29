@@ -25,9 +25,25 @@ const ok = (content) => new Response(JSON.stringify({ success: true, content }))
 const seen = [];
 const graphQ = [];
 const puts = [];
+const posts = [];
 const fetchFn = async (url, opts = {}) => {
   const u = new URL(url);
   seen.push(u.pathname + u.search);
+  if (opts.method === 'POST') {
+    posts.push([u.pathname, JSON.parse(opts.body)]);
+    if (u.pathname === '/raising-campaigns/create') return ok({ id: 777, title: JSON.parse(opts.body).title });
+    if (u.pathname === '/raising-campaigns/10/copy') return ok({}); // без id — сервіс знайде кампанію за назвою
+    if (u.pathname === '/raising-campaign-items/mass/create') return ok({ status: 0, is_completed: true, has_errors: true, result: [{ item_id: 6, error_reasons: ['Товар уже рекламується'] }] });
+    return ok({});
+  }
+  if (u.pathname === '/items/search') {
+    const name = u.searchParams.get('name');
+    if (name) return ok({ items: [{ id: 5, name_ua: 'Осушувач Evoair Aquaquid', article: '03412', price: '9990.00', stock_quantity: 14, catalog_category: { category_id: 4630, name: 'Осушувачі' } },
+      { id: 9, name_ua: 'Чайник', price: '500.00', catalog_category: { category_id: 1, name: 'Чайники' } }] }); // чайник — Розетка не відфільтрувала, сервіс відкине
+    return ok({ items: [] });
+  }
+  if (u.pathname === '/catalog-categories/adv-min-tariff/4630') return ok({ min_tariff: '1.77' });
+  if (u.pathname === '/raising-campaigns/recommended-bid-amount') return ok({ recommended_bid_amount: '8.50' });
   if (opts.method === 'PUT') { puts.push([u.pathname, JSON.parse(opts.body), opts.headers.Authorization]); return ok({ id: 1 }); }
   if (u.searchParams.get('x') === 'deny' || (u.hostname === 'api-seller.rozetka.com.ua' && globalThis.DENY)) return new Response(JSON.stringify({ success: false, errors: { message: 'access_denied', code: 1010, description: 'В доступі відмовлено' } }));
   if (u.pathname === '/raising-campaigns/search') return ok({ advertisingCampaigns: [
@@ -228,6 +244,37 @@ puts.length = 0;
 r = await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, ids: [2, 999], status: 'paused' });
 assert.deepEqual([r.j.done, r.j.failed.map((f) => f.id), puts[0][1].status], [[2], [999], 0]);
 assert.equal((await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, ids: [1], pct: 10 }, M)).status, 403);
+
+// ---------- створення й редагування кампаній, товари в кампанію ----------
+assert.equal((await post('/api/mp/ads/campaigns', { account: 1, title: 'Нова', budget: 500, start: '2026-12-01', end: '2029-12-01' }, M)).status, 403, 'перегляд — не створює');
+assert.match((await post('/api/mp/ads/campaigns', { account: 1, title: 'Нова', budget: 500, start: '2026-11-01', end: '2029-12-01' })).j.error, /минулому/);
+assert.match((await post('/api/mp/ads/campaigns', { account: 1, title: 'Нова', budget: 500, start: '2026-12-01', end: '2026-11-30' })).j.error, /пізніше/);
+r = await post('/api/mp/ads/campaigns', { account: 1, title: '  Осушувачі   зима ', budget: '500', start: '2026-12-01', end: '2029-12-01' });
+assert.deepEqual([r.status, r.j.id], [200, 777], JSON.stringify(r.j));
+assert.deepEqual(posts.at(-1), ['/raising-campaigns/create', { title: 'Осушувачі зима', start_date: '2026-12-01', end_date: '2029-12-01', daily_budget: 500, is_external: false }]);
+r = await post('/api/mp/ads/campaigns', { account: 1, title: 'Порожня', budget: 100, start: '2026-12-01', end: '2029-12-01', copy_from: 10 });
+assert.deepEqual([r.j.id, posts.at(-1)[0]], [11, '/raising-campaigns/10/copy'], 'копія — id знайдено за назвою');
+r = await post('/api/mp/ads/campaigns/10/edit', { account: 1, title: 'Пилососи PRO', budget: 650, end: '2029-10-01', start: '2027-01-01' });
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.deepEqual(puts.at(-1).slice(0, 2), ['/raising-campaigns/10', { id: 10, title: 'Пилососи PRO', daily_budget: 650, start_date: '2026-09-22', end_date: '2029-10-01' }], 'кампанія вже йде — початок не змінюємо');
+assert.match((await db.get(`SELECT action FROM audit_log WHERE kind = 'rz-ads' ORDER BY id DESC LIMIT 1`)).action, /назва «Пилососи» → «Пилососи PRO», бюджет 600 → 650 грн, кінець 2029-09-22 → 2029-10-01/);
+// пошук товарів: Розетка повернула зайве — лишаємо лише збіги
+r = await req('/api/mp/ads/goods?account=1&q=evoair');
+assert.deepEqual(r.j.items.map((x) => [x.id, x.category_id, x.price]), [['5', 4630, 9990]]);
+assert.deepEqual((await req('/api/mp/ads/goods?account=1&q=e')).j.items, [], 'короткий запит — нічого');
+r = await req('/api/mp/ads/bid?account=1&categories=4630&items=5&rate=9');
+assert.deepEqual(r.j, { min: 1.77, recommended: 8.5 });
+// товари в кампанію пакетом
+assert.match((await post('/api/mp/ads/campaigns/10/items', { account: 1, items: [{ item_id: 5, category_id: 4630 }], rate: 900 })).j.error, /бюджет кампанії/);
+r = await post('/api/mp/ads/campaigns/10/items', { account: 1, items: [{ item_id: 5, category_id: 4630, name: 'Осушувач' }, { item_id: 6, category_id: 4630 }, { item_id: 7 }], rate: '9', end: '2029-01-01' });
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.deepEqual([r.j.sent, r.j.has_errors, r.j.errors], [2, true, [{ item_id: 6, error: 'Товар уже рекламується' }]], 'без категорії — не надсилаємо; помилки Розетки — по товарах');
+assert.deepEqual(posts.at(-1), ['/raising-campaign-items/mass/create', { campaign_id: 10, start_date: '2026-11-28', end_date: '2029-01-01', max_day_money: 9, forced: false,
+  items: [{ item_id: 5, item_photo: '', categories: [{ category_id: 4630, price: 9 }] }, { item_id: 6, item_photo: '', categories: [{ category_id: 4630, price: 9 }] }] }]);
+assert.equal((await post('/api/mp/ads/campaigns/10/items', { account: 1, items: [{ item_id: 5, category_id: 4630 }], rate: 9 }, M)).status, 403);
+// завершити рекламу товарів
+r = await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, ids: [1, 2], complete: true });
+assert.deepEqual([r.j.done, puts.at(-1).slice(0, 2)], [[1, 2], ['/raising-campaign-items/mass/to-complete', { items_id: [1, 2] }]]);
 
 // ---------- фон: знімки службовим входом ----------
 await db.run(`DELETE FROM mp_ads_snap WHERE day = '2026-11-28'`);
