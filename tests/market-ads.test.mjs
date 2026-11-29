@@ -300,6 +300,22 @@ const all = (await req('/api/mp/ads/history?account=1')).j.rows;
 assert.ok(all.some((r) => /створено кампанію «Осушувачі зима»/.test(r.what)) && all.length >= hs.j.rows.filter((r) => r.source === 'service').length, 'магазин — усі кампанії');
 assert.equal((await req('/api/mp/ads/history?account=2', M)).status, 403, 'чужий магазин');
 
+// ---------- прибрати товари зі списку сервісу ----------
+assert.equal((await post('/api/mp/ads/hide', { account: 1, campaign: 10, ids: [2], rozetka: 'pause' }, M)).status, 403, 'перегляд — не прибирає');
+r = await post('/api/mp/ads/hide', { account: 1, campaign: 10, ids: [2], rozetka: 'pause' });
+assert.deepEqual([r.status, r.j.done], [200, [2]], JSON.stringify(r.j));
+assert.deepEqual([puts.at(-1)[0], puts.at(-1)[1].status], ['/raising-campaign-items/2', 0], 'у Розетці — на паузу');
+let cv = (await req(`/api/mp/ads/campaigns/10?account=1&${P}`)).j.items;
+assert.deepEqual(cv.map((x) => [x.id, x.hidden]), [[1, false], [2, true]]);
+r = await post('/api/mp/ads/hide', { account: 1, campaign: 10, ids: [1], rozetka: 'complete' });
+assert.deepEqual(puts.at(-1).slice(0, 2), ['/raising-campaign-items/mass/to-complete', { items_id: [1] }], 'завершити рекламу');
+const nPut = puts.length;
+await post('/api/mp/ads/hide', { account: 1, campaign: 10, ids: [1, 2], back: true });
+assert.equal(puts.length, nPut, 'повернути — без змін у Розетці');
+cv = (await req(`/api/mp/ads/campaigns/10?account=1&${P}`)).j.items;
+assert.deepEqual(cv.map((x) => x.hidden), [false, false]);
+assert.ok((await req('/api/mp/ads/history?account=1&campaign=10')).j.rows.some((x) => /прибрано зі списку сервісу товарів: 1 \(у Розетці — на паузу\)/.test(x.what)), 'в історії змін');
+
 // ---------- фон: знімки службовим входом ----------
 await db.run(`DELETE FROM mp_ads_snap WHERE day = '2026-11-28'`);
 await db.run(`INSERT INTO settings (key, value) VALUES ('cron_key', 'ck') ON CONFLICT(key) DO UPDATE SET value = excluded.value`);

@@ -3,8 +3,16 @@
 
 export const schema = {
   name: 'market',
-  version: 17,
+  version: 18,
   tables: [
+  // Реклама Розетки: товари (оголошення), прибрані зі списку кампанії в сервісі (у Розетці — на паузі / завершені / як є).
+  `CREATE TABLE IF NOT EXISTS mp_ads_hidden (
+    account_id INTEGER NOT NULL,
+    ad_id INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    by TEXT DEFAULT '',
+    PRIMARY KEY (account_id, ad_id)
+  )`,
   // Реклама Розетки: історія ставок оголошень (товар у кампанії). Пишемо, коли ставка змінилась: через сервіс (by — хто)
   // або помічено в Розетці (by = '' — змінили в кабінеті). prev = NULL — перше спостереження (відтоді відстежуємо).
   `CREATE TABLE IF NOT EXISTS mp_ads_rates (

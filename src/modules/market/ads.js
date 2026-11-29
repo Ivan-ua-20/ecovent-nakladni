@@ -592,6 +592,45 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
   // Витрати за минулі дні періоду з графіка Розетки — для рядків, де зі знімків невідомо (сторінка дозавантажує частинами).
   // Кампанії: ids=10,11. Товари кампанії: campaign=10&goods=111,222 (goods — ID товару Розетки). До 8 за запит.
   // Відповідь: { upto: останній день з Розетки, values: { id: { money, clicks } | null } }; сьогоднішні витрати додає сторінка.
+  // Прибрати товари зі списку кампанії в сервісі (або повернути). У Розетці: rozetka = 'pause' — призупинити активні,
+  // 'complete' — завершити рекламу, '' — нічого не змінювати. Прибрані не показуються й не рахуються в підсумках.
+  app.post('/api/mp/ads/hide', async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accEdit(c, b);
+    const campaign = Number(b.campaign) || 0;
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0))].slice(0, 100);
+    if (!campaign || !ids.length) throw fail(400, 'Оберіть товари кампанії.');
+    const camp = await get(c, acc, `raising-campaigns/${campaign}`);
+    const title = String(camp.title || campaign).slice(0, 60);
+    if (b.back) {
+      await db.run(`DELETE FROM mp_ads_hidden WHERE account_id = ? AND ad_id IN (SELECT value FROM json_each(?))`, [acc.id, JSON.stringify(ids)]);
+      await audit(c, acc, campaign, `реклама: «${title}» — повернуто в список сервісу товарів: ${ids.length}`);
+      return c.json({ ok: true, done: ids });
+    }
+    const mode = ['pause', 'complete'].includes(b.rozetka) ? b.rozetka : '';
+    const items = await campaignItems(c, acc, campaign, '');
+    const failed = [];
+    if (mode === 'complete') {
+      const live = ids.filter((id) => items.find((x) => Number(x.id) === id && x.status !== 'finished'));
+      if (live.length) await put(c, acc, 'raising-campaign-items/mass/to-complete', { items_id: live });
+    } else if (mode === 'pause') {
+      for (const id of ids) {
+        const ad = items.find((x) => Number(x.id) === id);
+        if (!ad || ad.status !== 'active') continue;
+        const next = JSON.parse(JSON.stringify(ad));
+        next.status = AD_STATUS.paused;
+        try { await put(c, acc, `raising-campaign-items/${id}`, next); } catch (e) { if (e.pending) throw e; failed.push({ id, error: String(e.message || e).slice(0, 200) }); }
+      }
+    }
+    const ok = ids.filter((id) => !failed.some((f) => f.id === id));
+    const at = new Date(now()).toISOString();
+    if (ok.length) await db.batch(ok.map((id) => [`INSERT INTO mp_ads_hidden (account_id, ad_id, at, by) VALUES (?, ?, ?, ?) ON CONFLICT(account_id, ad_id) DO UPDATE SET at = excluded.at, by = excluded.by`, [acc.id, id, at, userName(c)]]));
+    forget(acc, campaign);
+    const names = ok.map((id) => String(items.find((x) => Number(x.id) === id)?.item?.name_ua || id).slice(0, 50));
+    await audit(c, acc, campaign, `реклама: «${title}» — прибрано зі списку сервісу товарів: ${ok.length}${mode === 'pause' ? ' (у Розетці — на паузу)' : mode === 'complete' ? ' (у Розетці — рекламу завершено)' : ''}${ok.length <= 3 ? `: ${names.join(', ')}` : ''}`);
+    return c.json({ ok: true, done: ok, failed });
+  });
+
   // Історія змін реклами магазину (або однієї кампанії): дії через сервіс (журнал змін: хто, коли, що)
   // + зміни ставок, помічені в кабінеті Розетки (для кампанії — з назвами товарів). Новіші першими, до 200.
   app.get('/api/mp/ads/history', async (c) => {
@@ -660,6 +699,8 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     };
     await noteRates(acc, items.map((x) => ({ id: x.id, rate: x.rate?.current ?? x.max_day_money }))).catch(() => 0);
     const rh = await rateHist(acc, items.map((x) => x.id)).catch(() => new Map());
+    const hidden = new Set((await db.all(`SELECT ad_id FROM mp_ads_hidden WHERE account_id = ? AND ad_id IN (SELECT value FROM json_each(?))`,
+      [acc.id, JSON.stringify(items.map((x) => Number(x.id)))]).catch(() => [])).map((r) => Number(r.ad_id)));
     const rowsS = items.map((x) => ({ id: x.id, campaign: id, start: x.start_date, stat: statOf(x.stat) }));
     await snap(acc, 'i', rowsS).catch(() => 0);
     await snap(acc, 'c', [{ id, start: camp.start_date, stat: statOf(camp.statistics), left: camp.current_limit_budget, budget: camp.daily_budget, active: camp.status === 'active' }]).catch(() => 0);
@@ -696,7 +737,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
           id: x.id, item_id: item, name: it.name_ua || it.name || `Товар ${item}`, article: it.article || '', price: num(it.price), price_old: num(it.price_old), photo: it.photo_preview || '',
           url: it.url || '', category: it.catalog_category?.name || '', stock: it.stock_quantity ?? null, sold: it.sold ?? null,
           rate: num(x.rate?.current ?? x.max_day_money), rate_min: num(x.rate?.min), status: x.status, start: x.start_date, end: x.end_date, editable: Boolean(x.is_editable),
-          stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat), x.start_date), since: sinceOf(per, x.start_date), rate_hist: rh.get(Number(x.id)) || [], days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
+          stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat), x.start_date), since: sinceOf(per, x.start_date), rate_hist: rh.get(Number(x.id)) || [], hidden: hidden.has(Number(x.id)), days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0, p_orders: inPer.get(item)?.orders || 0, p_sum: inPer.get(item)?.sum || 0 },
         };
       }), campSpend.today), ybI, campSpend.yesterday),

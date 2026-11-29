@@ -454,10 +454,39 @@ export function createMpAdsPage({ can = () => true } = {}) {
     const again = () => viewCampaign(id);
     const getters = { porders: (x) => x.period.p_sum ?? 0, dtoday: (x) => x.days?.today?.sum ?? 0, dyest: (x) => x.days?.yesterday?.sum ?? 0, d3: (x) => x.days?.d3?.sum ?? 0, pclicks: (x) => x.spend.period_clicks ?? null, drr: (x) => (x.period.ad_sum > 0 && x.spend.period != null ? (x.spend.period / x.period.ad_sum) * 100 : null), pcpo: (x) => (x.period.ad_orders > 0 && x.spend.period != null ? x.spend.period / x.period.ad_orders : null), reviews: (x) => x.reviews?.all ?? 0, start: (x) => Date.parse(x.start || 0) || 0, rate: (x) => x.rate, clicks: (x) => x.stat.clicks, money: (x) => x.stat.money, today: (x) => x.spend.today, yest: (x) => x.spend.yesterday, period: (x) => x.spend.period, ad: (x) => x.period.ad_sum, orders: (x) => x.period.sum, total: (x) => x.total?.sum ?? -1, cpo: (x) => (x.stat.orders ? x.stat.cpo : null) };
     const byAd = new Map(d.items.map((x) => [String(x.id), x]));
+    let showFin = false;
+    let showHid = false;
+    // Прибрати товари зі списку сервісу; у Розетці — пауза / завершення / як є.
+    const hideDialog = (ids) => {
+      const list = ids.map((id) => byAd.get(String(id))).filter(Boolean);
+      const anyActive = list.some((x) => x.status === 'active');
+      const anyLive = list.some((x) => x.status !== 'finished');
+      const m = modal(`Прибрати ${list.length} ${list.length === 1 ? 'товар' : 'товари'} з сервісу`, `<form class="form-stack" id="adHF">
+          <div class="small">${list.slice(0, 5).map((x) => `• ${esc(x.name)}`).join('<br>')}${list.length > 5 ? `<br>… і ще ${list.length - 5}` : ''}</div>
+          <div class="small muted">Товари зникнуть зі списку кампанії в сервісі й не рахуватимуться в підсумках. Повернути можна будь-коли («Прибрані» над таблицею).</div>
+          ${anyLive ? `<fieldset class="ad-cfrom"><legend class="small muted">Що зробити в Розетці</legend>
+            ${anyActive ? '<label><input type="radio" name="rz" value="pause" checked> Поставити на паузу</label>' : ''}
+            <label><input type="radio" name="rz" value="complete"> Завершити рекламу (товар прибереться з кампанії в Розетці)</label>
+            <label><input type="radio" name="rz" value="" ${anyActive ? '' : 'checked'}> Нічого не змінювати</label></fieldset>` : ''}</form>`,
+      { footer: '<button class="btn" data-close>Скасувати</button><button class="btn danger solid" id="adHGo">Прибрати</button>' });
+      $('#adHGo', m.el).onclick = async (e) => {
+        e.currentTarget.disabled = true;
+        const rz = $('#adHF', m.el).rz?.value ?? '';
+        try {
+          const r = await api('POST', '/api/mp/ads/hide', { account: st.account, campaign: k.id, ids: list.map((x) => x.id), rozetka: rz });
+          m.close();
+          toast(`Прибрано: ${r.done.length}${r.failed.length ? `, не вдалося: ${r.failed.length}` : ''}`, Boolean(r.failed.length));
+          picked.clear(); again();
+        } catch (er) { toast(er.message, true); e.currentTarget.disabled = false; }
+      };
+    };
     const draw = () => {
       const cur = { sort: st.isort, dir: st.idir };
-      const items = sorted(d.items, st.isort, st.idir, getters);
-      const editable = d.items.filter((x) => x.editable && x.status !== 'finished');
+      // Прибрані в сервісі й завершені в Розетці — сховані (перемикачі над таблицею); підсумки — лише по видимих.
+      const finN = d.items.filter((x) => x.status === 'finished' && !x.hidden).length;
+      const hidN = d.items.filter((x) => x.hidden).length;
+      const items = sorted(d.items.filter((x) => (x.hidden ? showHid : x.status !== 'finished' || showFin)), st.isort, st.idir, getters);
+      const editable = items.filter((x) => x.editable && x.status !== 'finished');
       // ---- варіант «Групи колонок»: головне за період + висновок; деталі за весь час — за перемикачем
       const det = detOn();
       const pclk = (x) => x.spend.period_clicks ?? null;
@@ -483,10 +512,13 @@ export function createMpAdsPage({ can = () => true } = {}) {
         return ['warn', 'Кліки є, продажів немає', `${n0(c)} кліків без продажу — перевірте ціну, фото й відгуки`];
       };
       const sumBy = (f) => items.reduce((t, x) => t + (f(x) || 0), 0);
+      // той самий товар може бути в кампанії кількома оголошеннями (напр. старе завершене + нове) — замовлення товару рахуємо один раз
+      const uniq = [...new Map(items.map((x) => [x.item_id, x])).values()];
+      const sumU = (f) => uniq.reduce((t, x) => t + (f(x) || 0), 0);
       const known = items.filter((x) => x.spend.period != null);
       const spendP = known.length ? sumBy((x) => x.spend.period) : null;
-      const adN = sumBy((x) => x.period.ad_orders);
-      const adS = sumBy((x) => x.period.ad_sum);
+      const adN = sumU((x) => x.period.ad_orders);
+      const adS = sumU((x) => x.period.ad_sum);
       const drrK = spendP != null && adS > 0 ? (spendP / adS) * 100 : null;
       const drrC = k.spend.period != null && adS > 0 ? (k.spend.period / adS) * 100 : null;
       const noSale = known.filter((x) => !x.period.ad_orders);
@@ -497,13 +529,13 @@ export function createMpAdsPage({ can = () => true } = {}) {
       // Замовлення: сума — великим, кількість — малим під нею
       const ordCell = (n, sum) => (n ? `<b class="nowrap">${uah(sum)}</b><div class="small muted nowrap">${n0(n)} замовл.</div>` : '<span class="muted">0</span>');
       const dayCell = (v) => ordCell(v?.orders, v?.sum);
-      const revAll = items.filter((x) => x.reviews);
+      const revAll = uniq.filter((x) => x.reviews);
       const revN = revAll.reduce((t, x) => t + x.reviews.all, 0);
       const revAvg = revN ? revAll.reduce((t, x) => t + (x.reviews.avg || 0) * x.reviews.all, 0) / revAll.reduce((t, x) => t + (x.reviews.avg ? x.reviews.all : 0), 0) : null;
-      const ordN = sumBy((x) => x.period.orders);
-      const ordS = sumBy((x) => x.period.sum);
+      const ordN = sumU((x) => x.period.orders);
+      const ordS = sumU((x) => x.period.sum);
       const drrAll = k.spend.period != null && ordS > 0 ? (k.spend.period / ordS) * 100 : null;
-      const dSum = (key) => ({ orders: sumBy((x) => x.days?.[key]?.orders), sum: sumBy((x) => x.days?.[key]?.sum) });
+      const dSum = (key) => ({ orders: sumU((x) => x.days?.[key]?.orders), sum: sumU((x) => x.days?.[key]?.sum) });
       const totCell = (x) => (x.total === undefined ? '<span class="spinner" title="Рахую замовлення за весь час…"></span>' : x.total === null ? '<span class="muted">—</span>' : ordCell(x.total.orders, x.total.sum));
       const cb = canEdit() ? 1 : 0;
       const tw = (n) => (n === 1 ? 'товар' : n >= 2 && n <= 4 ? 'товари' : 'товарів');
@@ -524,8 +556,9 @@ export function createMpAdsPage({ can = () => true } = {}) {
         ${canEdit() ? `<div class="ad-bulk" id="adBulk" ${picked.size ? '' : 'hidden'}>
           <b>Обрано: <span id="adN">${picked.size}</span></b><button class="btn sm" id="adClr" aria-label="Зняти вибір">✕</button><span style="flex:1"></span>
           <button class="btn sm" data-bk="rate">✎ Встановити ставку…</button><button class="btn sm" data-bk="m10">Ставка −10%</button><button class="btn sm" data-bk="p10">Ставка +10%</button><button class="btn sm" data-bk="pct">± %…</button>
-          <button class="btn sm" data-bk="active">▶ Запустити</button><button class="btn sm" data-bk="paused">⏸ Призупинити</button><button class="btn sm danger" data-bk="complete">⏹ Завершити рекламу</button></div>` : ''}
+          <button class="btn sm" data-bk="active">▶ Запустити</button><button class="btn sm" data-bk="paused">⏸ Призупинити</button><button class="btn sm danger" data-bk="complete">⏹ Завершити рекламу</button><button class="btn sm danger" data-bk="hide">🗑 Прибрати з сервісу</button></div>` : ''}
         <div class="ad-tools"><span class="small muted">Сині й зелені колонки — за період ${dd(d.period.from)}–${dd(d.period.to)}; замовлення — лише продажі (виконані, у дорозі, в обробці).</span>
+          <span class="ad-sw" role="group" aria-label="Які товари показувати">${finN ? `<button class="chip ${showFin ? 'on' : ''}" data-fin>Завершені в Розетці (${finN})</button>` : ''}${hidN ? `<button class="chip ${showHid ? 'on' : ''}" data-hid>Прибрані (${hidN})</button>` : ''}</span>
           <span class="ad-sw" role="group" aria-label="Які колонки показувати"><button class="chip ${det ? '' : 'on'}" data-det="0">Лише головне</button><button class="chip ${det ? 'on' : ''}" data-det="1">+ Деталі за весь час</button></span></div>
         <div class="table-wrap"><table class="list ad-table ad-v1"><thead>
           <tr class="ad-gh"><th colspan="${4 + cb}">Товар</th>${det ? '<th colspan="8" class="ad-sep">За весь час кампанії (Розетка)</th>' : ''}<th colspan="5" class="ad-per ad-sep">Реклама за період</th><th colspan="4" class="ad-res ad-sep">Замовлення</th><th colspan="3" class="ad-day ad-sep">Замовлення по днях</th><th class="ad-sep">Висновок</th></tr>
@@ -542,7 +575,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
             <div class="small muted">${uah(x.price)}${x.price_old > x.price ? ` <s>${uah(x.price_old)}</s>` : ''}${x.stock != null ? ` · склад ${x.stock}` : ''} · з ${dd(x.start)}${x.article ? ` · ${esc(x.article)}` : ''}</div></div></div></td>
           <td class="r nowrap" ${ed ? `data-rate="${x.id}"` : ''} title="${esc(rateTip(x, ed))}"><b class="${ed ? 'ad-ed' : ''}">${n2(x.rate)}</b>${(x.rate_hist || []).some((h) => h.prev != null) ? ' <span class="ad-rh" aria-hidden="true">🕘</span>' : ''}<div class="small muted">мін. ${n2(x.rate_min)}</div></td>
           <td class="r nowrap" title="Відгуки на картці товару Розетки за весь час">${revCell(x)}</td>
-          <td>${badge(x.status)}${ed && ['active', 'paused'].includes(x.status) ? `<div><button class="btn sm" data-ist="${x.id}" data-to="${x.status === 'active' ? 'paused' : 'active'}" aria-label="${x.status === 'active' ? 'Призупинити' : 'Запустити'}">${x.status === 'active' ? '⏸' : '▶'}</button></div>` : ''}</td>
+          <td>${badge(x.status)}${x.hidden ? `<div class="small muted">прибрано</div>${canEdit() ? `<button class="btn sm" data-unhide="${x.id}" title="Повернути в список сервісу">↩ Повернути</button>` : ''}` : x.status === 'finished' && canEdit() ? `<div><button class="btn sm" data-hide1="${x.id}" title="Прибрати зі списку сервісу">🗑</button></div>` : ''}${ed && ['active', 'paused'].includes(x.status) ? `<div><button class="btn sm" data-ist="${x.id}" data-to="${x.status === 'active' ? 'paused' : 'active'}" aria-label="${x.status === 'active' ? 'Призупинити' : 'Запустити'}">${x.status === 'active' ? '⏸' : '▶'}</button></div>` : ''}</td>
           ${det ? `<td class="nowrap small ad-sep">з ${dd(x.start)}<div class="muted">до ${dd(x.end)}</div></td><td class="r">${n0(x.stat.views)}</td><td class="r">${n0(x.stat.clicks)}</td><td class="r">${ctr(x.stat)}</td><td class="r">${n2(x.stat.cpc)}</td><td class="r nowrap">${uah(x.stat.money)}</td><td class="r">${x.stat.orders}</td><td class="r">${x.stat.orders ? n2(x.stat.cpo) : '—'}</td>` : ''}
           <td class="r nowrap ad-per ad-sep"><b>${perCell(x)}</b></td><td class="r ad-per" title="Усі наші замовлення товару за обраний період (лише продажі), не лише з реклами">${ordCell(x.period.p_orders, x.period.p_sum)}</td><td class="r ad-per">${pclk(x) == null ? '<span class="muted">—</span>' : n0(pclk(x))}</td>
           <td class="r nowrap ad-per small">${todayCell(x)}<div class="muted">${yCell(x)}</div></td><td class="r nowrap ad-per"><b class="${drrCls(drr)}">${pct(drr)}</b></td>
@@ -555,13 +588,19 @@ export function createMpAdsPage({ can = () => true } = {}) {
         </tr>`; }).join('')}</tbody>
         <tfoot><tr class="ad-sum">${cb ? '<td></td>' : ''}<td>Разом · ${items.length} ${tw(items.length)}</td><td></td><td class="r">${n0(revN)}</td><td></td>
           ${det ? `<td class="ad-sep"></td><td class="r">${n0(sumBy((x) => x.stat.views))}</td><td class="r">${n0(sumBy((x) => x.stat.clicks))}</td><td></td><td></td><td class="r nowrap">${uah(sumBy((x) => x.stat.money))}</td><td class="r">${n0(sumBy((x) => x.stat.orders))}</td><td></td>` : ''}
-          <td class="r nowrap ad-per ad-sep">${spendP == null ? '—' : uah(spendP)}</td><td class="r ad-per">${ordCell(sumBy((x) => x.period.p_orders), sumBy((x) => x.period.p_sum))}</td><td class="r ad-per">${clkKnown ? n0(sumBy(pclk)) : '—'}</td>
+          <td class="r nowrap ad-per ad-sep">${spendP == null ? '—' : uah(spendP)}</td><td class="r ad-per">${ordCell(sumU((x) => x.period.p_orders), sumU((x) => x.period.p_sum))}</td><td class="r ad-per">${clkKnown ? n0(sumBy(pclk)) : '—'}</td>
           <td class="r nowrap ad-per small">${uah(sumBy((x) => x.spend.today))}<div class="muted">${uah(sumBy((x) => x.spend.yesterday))}</div></td><td class="r nowrap ad-per"><span class="${drrCls(drrK)}">${pct(drrK)}</span></td>
           <td class="r ad-res ad-sep">${ordCell(adN, adS)}</td><td class="r nowrap ad-res">${spendP != null && adN ? uah(spendP / adN) : '—'}</td>
-          <td class="r ad-res">${ordCell(sumBy((x) => x.period.orders), sumBy((x) => x.period.sum))}</td><td class="r ad-res">${items.every((x) => x.total) ? ordCell(sumBy((x) => x.total.orders), sumBy((x) => x.total.sum)) : ''}</td>
+          <td class="r ad-res">${ordCell(sumU((x) => x.period.orders), sumU((x) => x.period.sum))}</td><td class="r ad-res">${uniq.every((x) => x.total) ? ordCell(sumU((x) => x.total.orders), sumU((x) => x.total.sum)) : ''}</td>
           <td class="r ad-day ad-sep">${dayCell(dSum('today'))}</td><td class="r ad-day">${dayCell(dSum('yesterday'))}</td><td class="r ad-day">${dayCell(dSum('d3'))}</td><td class="ad-sep"></td></tr></tfoot></table></div>
         <div class="small muted" style="margin-top:6px">Висновок: ДРР до 10 % — окупається (до 5 % — можна підняти ставку), 10–20 % — стежити, понад 20 % — дорого (але якщо ДРР від усіх замовлень товару до 10 % — «стежити»); без продажів і витрати понад 10 % ціни товару — дорого; менше 30 кліків за період — мало даних.</div>`;
       $$('[data-det]').forEach((b) => (b.onclick = () => { detSet(b.dataset.det === '1'); draw(); }));
+      if ($('[data-fin]')) $('[data-fin]').onclick = () => { showFin = !showFin; draw(); };
+      if ($('[data-hid]')) $('[data-hid]').onclick = () => { showHid = !showHid; draw(); };
+      $$('[data-unhide]').forEach((b) => (b.onclick = async () => {
+        try { await api('POST', '/api/mp/ads/hide', { account: st.account, campaign: k.id, ids: [Number(b.dataset.unhide)], back: true }); toast('Товар повернуто в список'); again(); } catch (er) { toast(er.message, true); }
+      }));
+      $$('[data-hide1]').forEach((b) => (b.onclick = () => hideDialog([Number(b.dataset.hide1)])));
 
       $$('.ad-sort').forEach((b) => (b.onclick = () => { const key = b.dataset.s; if (st.isort === key) st.idir = -st.idir; else { st.isort = key; st.idir = -1; } draw(); }));
       if ($('#adCEd')) $('#adCEd').onclick = () => campDialog('edit', k, { after: again });
@@ -611,6 +650,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           if (kind === 'rate') return askNumber(`Ставка для ${n} товарів`, 'Нова ставка за клік, грн', '', `Однакова для всіх обраних. Нижчу за мінімальну Розетки піднімемо до мінімальної; вищу за бюджет кампанії (${uah(k.budget)}) — обмежимо.`, (v) => bulk({ rate: v }, 'Ставку змінено'));
           if (kind === 'pct') return askNumber(`Змінити ставку ${n} товарів на %`, 'На скільки відсотків (напр. 15 або −20)', '', 'Від поточної ставки кожного товару.', (v) => bulk({ pct: v }, 'Ставки змінено'));
           if (kind === 'm10' || kind === 'p10') return await bulk({ pct: kind === 'p10' ? 10 : -10 }, kind === 'p10' ? 'Ставки +10%' : 'Ставки −10%');
+          if (kind === 'hide') return hideDialog([...picked]);
           if (kind === 'complete') {
             if (!(await confirmDanger(`Завершити рекламу ${n} товарів?`, 'Товари приберуться з кампанії (статистика лишиться). Повернути — лише додавши товар знову.', 'Завершити'))) return;
             return await bulk({ complete: true }, 'Рекламу завершено');
