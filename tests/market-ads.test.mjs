@@ -210,4 +210,25 @@ await db.run(`INSERT INTO settings (key, value) VALUES ('cron_key', 'ck') ON CON
 const cr = await (await mk().request('/api/cron/run/market-ads', { method: 'POST', headers: { 'X-Cron-Key': 'ck' } })).json();
 assert.ok(!cr.error, JSON.stringify(cr));
 assert.equal((await db.get(`SELECT COUNT(*) AS n FROM mp_ads_snap WHERE day = '2026-11-28' AND kind = 'i' AND account_id = 1`)).n, 2, 'знімки оголошень фоном');
+
+// ---------- ліміт записів D1: останній знімок дня переписується лише коли треба ----------
+const c10 = async () => ({ ...(await db.get(`SELECT last_at, last_left, last_budget FROM mp_ads_snap WHERE account_id = 1 AND kind = 'c' AND ref_id = 10 AND day = '2026-11-28'`)) });
+const runCron = async () => { const x = await (await mk().request('/api/cron/run/market-ads', { method: 'POST', headers: { 'X-Cron-Key': 'ck' } })).json(); assert.ok(!x.error, JSON.stringify(x)); };
+assert.deepEqual(await c10(), { last_at: '2026-11-28T10:00:00.000Z', last_left: 120.5, last_budget: 600 }, 'перший знімок дня — одразу з залишком і бюджетом');
+NOW = Date.parse('2026-11-28T10:03:00Z'); await runCron();
+assert.equal((await c10()).last_at, '2026-11-28T10:00:00.000Z', 'нічого не змінилось — рядок не переписуємо');
+globalThis.LEFT10 = '100'; NOW = Date.parse('2026-11-28T10:06:00Z'); await runCron();
+assert.equal((await c10()).last_left, 120.5, 'змінилось, але минуло < 9 хв — чекаємо');
+NOW = Date.parse('2026-11-28T10:10:00Z'); await runCron();
+assert.deepEqual([(await c10()).last_at, (await c10()).last_left], ['2026-11-28T10:10:00.000Z', 100], 'змінилось і минуло 9 хв — записали');
+globalThis.LEFT10 = '0'; NOW = Date.parse('2026-11-28T10:12:00Z'); await runCron();
+assert.deepEqual([(await c10()).last_at, (await c10()).last_left], ['2026-11-28T10:12:00.000Z', 0], 'бюджет вичерпано — записуємо одразу');
+NOW = Date.parse('2026-11-28T10:36:00Z'); await runCron();
+assert.equal((await c10()).last_at, '2026-11-28T10:12:00.000Z', 'без змін < 25 хв — не чіпаємо');
+NOW = Date.parse('2026-11-28T10:40:00Z'); await runCron();
+assert.equal((await c10()).last_at, '2026-11-28T10:40:00.000Z', 'без змін 25+ хв — оновлюємо час');
+NOW = Date.parse('2026-11-28T21:40:00Z'); await runCron(); // 23:40 за Києвом
+NOW = Date.parse('2026-11-28T21:43:00Z'); await runCron();
+assert.equal((await c10()).last_at, '2026-11-28T21:43:00.000Z', 'після 23:30 — щоразу (залишок на кінець дня для «вчора»)');
+globalThis.LEFT10 = undefined;
 console.log('OK — маркетплейси: реклама Розетки (перегляд, витрати за день/період, керування, групові зміни)');
