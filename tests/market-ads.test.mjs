@@ -16,6 +16,7 @@ await ord('o2', '2026-11-26', [{ id: '111', name: 'A', qty: 1, price: 100 }, { i
 await ord('o3', '2026-11-26', [{ id: '111', name: 'A', qty: 1, price: 100 }], 3); // скасоване — не рахуємо
 await ord('o4', '2026-11-10', [{ id: '111', name: 'A', qty: 1, price: 100 }]); // поза періодом
 await ord('o6', '2026-11-24', [{ id: '222', name: 'B', qty: 1, price: 50 }]); // до старту реклами товару 222 (26.11) — не рахуємо
+await ord('o8', '2026-11-26', [{ id: '444', name: 'Zenith', qty: 2, price: 4950, paid: 4250 }]); // промо Розетки — рахуємо фактичну ціну
 // старий рядок без групи, але з кодом «Клієнт не оплатив» — теж не рахуємо; 9005 — замовлення з реклами, яке в нас уже скасоване
 await db.run(`INSERT INTO mp_orders (mp, account_id, id, number, created_at, changed_at, status, status_name, customer, phone, total, items, status_group) VALUES
   ('rozetka', 1, 'o5', 'o5', '2026-11-26 11:00:00', '', '50', 'Клієнт не оплатив', 'К', '380', 100, '[{"id":"111","qty":1,"price":100}]', 0),
@@ -159,6 +160,7 @@ assert.deepEqual([a.days, b.days.d3], [{ today: { orders: 0, sum: 0 }, yesterday
 let ao = await req(`/api/mp/ads/all-orders?account=1&goods=111,222,333`);
 assert.deepEqual(ao.j, { from: '2026-11-10', values: { 111: { orders: 3, qty: 4, sum: 400 }, 222: { orders: 2, qty: 2, sum: 100 }, 333: { orders: 0, qty: 0, sum: 0 } } },
   'за весь час — без скасованих; не залежить від періоду й старту реклами');
+assert.deepEqual((await req(`/api/mp/ads/all-orders?account=1&goods=444`)).j.values[444], { orders: 1, qty: 2, sum: 8500 }, 'сума — за промо-ціною (paid), а не звичайною');
 // відгуки — на картці товару Розетки за весь час (окремий запит, кеш)
 let rv = await req(`/api/mp/ads/reviews?account=1&goods=111,222,abc`);
 assert.deepEqual(rv.j.values, { 111: { all: 3, avg: 4.5 }, 222: { all: 0, avg: null } }, 'усього з Розетки; середня — з оцінкою, без відповідей');
