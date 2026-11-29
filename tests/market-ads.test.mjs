@@ -147,7 +147,8 @@ r = await req(`/api/mp/ads/campaigns/10?account=1&${P}`);
 assert.equal(r.status, 200, JSON.stringify(r.j));
 const [a, b] = r.j.items;
 assert.deepEqual([a.name, a.rate, a.rate_min, a.price, a.price_old, a.stat.clicks], ['Пилосос білий', 6.5, 1.7, 9499, 11100, 30]);
-assert.deepEqual(a.period, { ad_orders: 1, ad_sum: 200, orders: 2, qty: 3, sum: 300 });
+assert.deepEqual(a.period, { ad_orders: 1, ad_sum: 200, orders: 2, qty: 3, sum: 300, p_orders: 2, p_sum: 300 });
+assert.deepEqual([r.j.items[1].period.orders, r.j.items[1].period.p_orders, r.j.items[1].period.p_sum], [1, 2, 100], 'за період — від початку періоду (24.11), від старту реклами — з 26.11');
 assert.deepEqual(r.j.ad_not_sale, { orders: 2, sum: 1887 }, 'у кампанії — не продажі з реклами окремо');
 // перший знімок товарів сьогодні зроблено вдень (неповний) — точні витрати кампанії за сьогодні (600 − 120,5 = 479,5)
 // розподілено між товарами: від першого знімка ще 0, тож пропорційно до витрат за весь час (150 : 100)

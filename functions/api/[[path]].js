@@ -20286,7 +20286,10 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const perO = clampFrom(per, [camp.start_date, ...items.map((x) => x.start_date)]);
     const { ok: ao, badList: adBadList } = await saleOnly(acc, await adOrders(c, acc, perO).catch((e) => ({ error: e.message })));
     const since = sinceMap(per, items);
-    const ours = since.size ? ordersBySince(await ourOrderLines(acc, { ...per, from: [...since.values()].sort()[0] }, [...since.keys()]), since) : /* @__PURE__ */ new Map();
+    const pFrom = [perO.from, ...since.values()].sort()[0];
+    const pLines = since.size ? await ourOrderLines(acc, { from: pFrom, to: per.to }, [...since.keys()]) : [];
+    const ours = ordersBySince(pLines, since);
+    const inPer = ordersBySince(pLines, new Map([...since.keys()].map((k) => [k, perO.from])));
     const tday = kyivDay2(now());
     const dayKeys = { today: tday, yesterday: addDays6(tday, -1), d3: addDays6(tday, -2) };
     const dLines = since.size ? await ourOrderLines(acc, { from: dayKeys.d3, to: tday }, [...since.keys()]) : [];
@@ -20371,7 +20374,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           spend: spendOf(s3, x.id, statOf(x.stat), x.start_date),
           since: sinceOf(per, x.start_date),
           days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
-          period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0 }
+          period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0, p_orders: inPer.get(item)?.orders || 0, p_sum: inPer.get(item)?.sum || 0 }
         };
       }), campSpend.today), ybI, campSpend.yesterday)
     });
