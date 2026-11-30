@@ -7,7 +7,7 @@
 // Ліміт неоплачених закупівель (unpaid_limit, типово 100 000): понад нього нові закупівлі й поповнення відкритої — ні.
 import { fail, need, nowIso, round2, kyivDay } from '../../core/common.js';
 import { listFilter, kyivDayOf } from './filters.js';
-import { pdfText, parseNpLabel } from '../../integrations/pdftext.js';
+import { pdfText, parseNpLabel, parseBasDoc } from '../../integrations/pdftext.js';
 import { can } from '../../core/auth.js';
 
 export const ORDER_STATUS = {
@@ -133,7 +133,8 @@ const ENTITY_KIND = { fop: 'ФОП', tov: 'ТОВ', other: 'Інша юросо�
 const FILE_KIND = { invoice: 'Рахунок', waybill: 'Накладна', label: 'Маркування', doc: 'Документ', claim: 'Фото/відео браку', other: 'Файл' };
 const MAX_FILE = 5 * 1024 * 1024;
 const PART = 600 * 1024; // байтів у частині (у base64 ≈ 800 КБ — менше за обмеження рядка D1)
-const KEEP_FILES_DAYS = 30;
+const KEEP_FILES_DAYS = 30; // маркування й інші файли; рахунки й накладні — назавжди (акти звірки, архів)
+const KEEP_KINDS = `('invoice', 'waybill')`;
 
 const h = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const nf = new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -172,8 +173,8 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
   onCleanup(async () => {
     const border = new Date(Date.now() - KEEP_FILES_DAYS * 86400000).toISOString();
     await db.batch([
-      [`DELETE FROM b2b_file_parts WHERE file_id IN (SELECT id FROM b2b_files WHERE created_at < ?)`, [border]],
-      [`DELETE FROM b2b_files WHERE created_at < ?`, [border]],
+      [`DELETE FROM b2b_file_parts WHERE file_id IN (SELECT id FROM b2b_files WHERE created_at < ? AND kind NOT IN ${KEEP_KINDS})`, [border]],
+      [`DELETE FROM b2b_files WHERE created_at < ? AND kind NOT IN ${KEEP_KINDS}`, [border]],
     ]);
   });
 
@@ -1043,6 +1044,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
       waybill_no: b.waybill_no !== undefined ? String(b.waybill_no).trim().slice(0, 40) : o.waybill_no,
     };
     if (next.invoice_date && !/^\d{4}-\d{2}-\d{2}$/.test(next.invoice_date)) throw fail(400, 'Дата рахунку — у форматі РРРР-ММ-ДД.');
+    await sellerFields(o, b, user);
     let status = o.status;
     // Новий рахунок: статус за вже отриманою оплатою (після зміни закупівлі оплата лишається).
     const paid = Number(o.paid_amount) || 0;
@@ -1332,6 +1334,39 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
   const dupText = (d) => `Таке маркування вже є в замовленні ${d.number} (${d.client_name}) — те саме маркування двічі додати не можна.`;
 
   // Зберегти файл у замовленні (частинами в D1). user — користувач сайту або { name } для Telegram.
+  // Акт звірки: наша юрособа-постачальник і дата накладної — вручну (форма «Рахунок і накладна»). Лише передані поля.
+  async function sellerFields(o, b, user) {
+    const set = {};
+    if (b.seller !== undefined) set.seller = String(b.seller ?? '').trim().replace(/\s+/g, ' ').slice(0, 200);
+    if (b.seller_code !== undefined) {
+      set.seller_code = String(b.seller_code ?? '').replace(/\D/g, '');
+      if (set.seller_code && !/^(\d{8}|\d{10})$/.test(set.seller_code)) throw fail(400, 'Код постачальника — 8 цифр (ЄДРПОУ) або 10 (ІПН).');
+    }
+    if (b.waybill_date !== undefined) {
+      set.waybill_date = String(b.waybill_date ?? '').trim().slice(0, 10);
+      if (set.waybill_date && !/^\d{4}-\d{2}-\d{2}$/.test(set.waybill_date)) throw fail(400, 'Дата накладної — у форматі РРРР-ММ-ДД.');
+    }
+    const keys = Object.keys(set).filter((k) => set[k] !== (o[k] || ''));
+    if (!keys.length) return;
+    await db.run(`UPDATE b2b_orders SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, [...keys.map((k) => set[k]), nowIso(), o.id]);
+    const lbl = { seller: 'постачальник', seller_code: 'код постачальника', waybill_date: 'дата накладної' };
+    await log(o.id, user, keys.map((k) => `${lbl[k]}: ${set[k] || '—'}`).join('; '));
+  }
+  // Рахунок / накладна PDF з BAS: постачальник (наша юрособа) і дата накладної — для акта звірки. Не вийшло прочитати — не заважає.
+  async function docMeta(o, kind, bytes, u) {
+    if (!o.id || !['invoice', 'waybill'].includes(kind) || !(bytes[0] === 0x25 && bytes[1] === 0x50)) return;
+    const d = parseBasDoc(await pdfText(bytes).catch(() => '')) || null;
+    if (!d) return;
+    const cur = await db.get(`SELECT seller, seller_code, waybill_date FROM b2b_orders WHERE id = ?`, [o.id]);
+    const set = {};
+    if (d.seller && d.seller !== cur?.seller) set.seller = d.seller;
+    if (d.seller_code && d.seller_code !== cur?.seller_code) set.seller_code = d.seller_code;
+    if (kind === 'waybill' && d.date && d.date !== cur?.waybill_date) set.waybill_date = d.date;
+    const keys = Object.keys(set);
+    if (!keys.length) return;
+    await db.run(`UPDATE b2b_orders SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => set[k]), o.id]);
+    if (set.seller || set.seller_code) await log(o.id, u, `постачальник з ${FILE_KIND[kind].toLowerCase()}: ${d.seller || cur?.seller || ''}${d.seller_code ? ` (${d.seller_code})` : ''}`);
+  }
   async function storeFile(o, kind, { bytes, name, mime, hash = '', ttn = '' }, u, how = '') {
     if (!bytes?.length) throw fail(400, 'Порожній файл.');
     if (bytes.length > MAX_FILE) throw fail(400, 'Файл завеликий (до 5 МБ).');
@@ -1344,6 +1379,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     for (let n = 0; n < parts; n++) st.push([`INSERT INTO b2b_file_parts (file_id, n, data) VALUES (?, ?, ?)`, [r.lastId, n, toB64(bytes.subarray(n * PART, (n + 1) * PART))]]);
     await db.batch(st);
     if (o.id) await log(o.id, u, `додано файл: ${FILE_KIND[kind]} «${name}»${how}`); // id 0 — файл заявки на обмін (не в замовленні)
+    await docMeta(o, kind, bytes, u).catch(() => 0);
     // Після зміни закупівлі новий рахунок (накладна) замінює старі файли того ж виду.
     if (['invoice', 'waybill'].includes(kind) && o.reinvoiced_at) {
       const old = await db.all(`SELECT id FROM b2b_files WHERE order_id = ? AND kind = ? AND created_at < ? AND id != ?`, [o.id, kind, o.reinvoiced_at, r.lastId]);
@@ -1366,7 +1402,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
 
   async function sendFile(f) {
     const parts = await db.all(`SELECT data FROM b2b_file_parts WHERE file_id = ? ORDER BY n`, [f.id]);
-    if (parts.length !== f.parts) throw fail(410, 'Файл видалено (зберігаються 30 днів).');
+    if (parts.length !== f.parts) throw fail(410, 'Файл видалено (маркування й інші файли зберігаються 30 днів).');
     const chunks = parts.map((p) => fromB64(p.data));
     const out = new Uint8Array(chunks.reduce((t, x) => t + x.length, 0));
     let off = 0;
@@ -1383,7 +1419,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
   app.get('/api/b2b/files/:id', async (c) => {
     need(c, 'b2b.admin');
     const f = await db.get(`SELECT * FROM b2b_files WHERE id = ?`, [c.req.param('id')]);
-    if (!f) throw fail(404, 'Файл не знайдено (зберігаються 30 днів).');
+    if (!f) throw fail(404, 'Файл не знайдено (маркування й інші файли зберігаються 30 днів).');
     return sendFile(f);
   });
 
@@ -1407,7 +1443,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
   app.get('/api/b2b/client-doc/:id', async (c) => {
     need(c, 'docs.view');
     const f = await db.get(`SELECT f.* FROM b2b_files f JOIN b2b_orders o ON o.id = f.order_id WHERE f.id = ? AND o.kind = 'client'`, [c.req.param('id')]);
-    if (!f) throw fail(404, 'Файл не знайдено (зберігаються 30 днів).');
+    if (!f) throw fail(404, 'Файл не знайдено (маркування й інші файли зберігаються 30 днів).');
     return sendFile(f);
   });
   // Рахунок / накладна закупівлі B2B для сторінки накладної (склад видає їх кур'єру партнера при самовивозі).
@@ -1415,7 +1451,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     need(c, 'docs.view');
     const f = await db.get(`SELECT f.* FROM b2b_files f JOIN b2b_orders o ON o.id = f.order_id
       WHERE f.id = ? AND f.kind IN ('invoice', 'waybill') AND o.kind = 'supply' AND (o.crm_id != '' OR COALESCE(o.crm_ext, '') != '')`, [c.req.param('id')]);
-    if (!f) throw fail(404, 'Файл не знайдено (зберігаються 30 днів).');
+    if (!f) throw fail(404, 'Файл не знайдено (маркування й інші файли зберігаються 30 днів).');
     return sendFile(f);
   });
   // Закупівля B2B, передана в LP-CRM (самовивіз або на склад партнера): за «B2B-… · САМОВИВІЗ / закупівля B2B» у коментарі або за № / кодом.
@@ -1475,7 +1511,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
   app.get('/api/b2b/p/files/:id', async (c) => {
     const p = await myPartner(c);
     const f = await db.get(`SELECT f.* FROM b2b_files f JOIN b2b_orders o ON o.id = f.order_id WHERE f.id = ? AND o.partner_id = ?`, [c.req.param('id'), p.id]);
-    if (!f) throw fail(404, 'Файл не знайдено (зберігаються 30 днів).');
+    if (!f) throw fail(404, 'Файл не знайдено (маркування й інші файли зберігаються 30 днів).');
     return sendFile(f);
   });
 

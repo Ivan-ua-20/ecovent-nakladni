@@ -112,7 +112,12 @@ export function createHomePages(ctx = {}) {
     drawFeed();
   }
 
-  // ---------- виписка взаєморозрахунків (партнер — свою; адмін — будь-якого партнера) ----------
+  // ---------- акт звірки взаєморозрахунків (партнер — свій; адмін — будь-якого партнера) ----------
+  // Фільтри: партнер, юрособа партнера, наша юрособа (постачальник із PDF), період. Вивантаження: Word (як в 1С), Excel,
+  // .zip з PDF рахунків і накладних періоду; адмін — ще й надіслати акт партнеру в Telegram.
+  const KIND = { waybill: ['Накладна', ''], invoice: ['Рахунок', 'warn'], pay: ['Оплата', 'ok'], manual: ['Оплата', 'ok'] };
+  const safe = (s) => String(s).replace(/[\\/:*?"<>|]+/g, '_');
+  const saveBlob = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
   async function viewStatement(partnerId = '') {
     const admin = !ctx.can?.('b2b.partner');
     const partners = admin ? await api('GET', '/api/b2b/partners') : [];
@@ -120,53 +125,127 @@ export function createHomePages(ctx = {}) {
     const q = new URLSearchParams(location.hash.split('?')[1] || '');
     const from = q.get('from') || monthStart();
     const to = q.get('to') || kyivToday();
+    const entity = q.get('entity') || '';
+    const seller = q.get('seller') || '';
     const url = admin ? `/api/b2b/partners/${partnerId}/statement` : '/api/b2b/p/statement';
-    const quickOn = Object.keys(QUICK).find((k) => { const [a, b] = QUICK[k][1](); return a === from && b === to; }) || '';
+    const quickOn = Object.keys(QUICK).find((k) => { const [x, y] = QUICK[k][1](); return x === from && y === to; }) || '';
+    main.innerHTML = '<div class="head-row"><h2>Акт звірки взаєморозрахунків</h2></div><div class="card muted">Завантаження…</div>';
+    if (admin && !partnerId) { main.innerHTML = '<div class="head-row"><h2>Акт звірки взаєморозрахунків</h2></div><div class="card muted">Партнерів ще немає.</div>'; return; }
+    let d = null; let err = '';
+    try { d = await api('GET', `${url}?${new URLSearchParams({ from, to, entity, seller })}`); } catch (e) { err = e.message; }
+    const ents = d?.entities || [];
+    const sellers = d?.sellers || [];
     const aside = `${admin ? fpGroup('Партнер', `<select id="stP" aria-label="Партнер">${partners.map((p) => `<option value="${p.id}" ${String(p.id) === String(partnerId) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`) : ''}
+        ${fpGroup(admin ? 'Юрособа партнера' : 'Ваша юрособа', `<select id="stE" aria-label="Юрособа партнера"><option value="">Усі юрособи</option>${ents.map((e) => `<option value="${e.id}" ${String(e.id) === entity ? 'selected' : ''}>${esc(e.name)}${e.code ? ` (${esc(e.code)})` : ''}${e.active ? '' : ' — прихована'}</option>`).join('')}</select>`)}
+        ${fpGroup('Юрособа Ековент', `<select id="stS" aria-label="Юрособа Ековент"><option value="">Усі</option>${sellers.map((x) => `<option value="${esc(x.key)}" ${x.key === seller ? 'selected' : ''}>${esc(x.name)}${x.code ? ` (${esc(x.code)})` : ''}</option>`).join('')}</select>`)}
         ${fpGroup('Період', Object.entries(QUICK).map(([k, [label]]) => fpBtn(`<span>${label}</span>`, quickOn === k, `data-sq="${k}"`)).join(''))}
         ${fpGroup('Свій період', `<div class="an7-dates ${quickOn ? '' : 'on'}"><label class="small muted" for="stFrom">З</label><input type="date" id="stFrom" value="${from}"><label class="small muted" for="stTo">По</label><input type="date" id="stTo" value="${to}"></div>`)}
         <button type="button" class="btn primary" id="stGo">Показати</button>`;
     main.innerHTML = `
-      <div class="head-row"><h2>Взаєморозрахунки</h2></div>
-      ${fpLayout(aside, '<div id="stBody"><div class="card muted">Завантаження…</div></div>', { summary: `${fmtDay(from)} – ${fmtDay(to)}` })}`;
+      <div class="head-row"><h2>Акт звірки взаєморозрахунків</h2></div>
+      ${fpLayout(aside, '<div id="stBody"></div>', { summary: `${fmtDay(from)} – ${fmtDay(to)}` })}`;
     wireFp();
-    const go = () => {
-      const base = admin ? `#/b2bstatement/${$('#stP').value}` : '#/pstatement';
-      location.hash = `${base}?from=${$('#stFrom').value}&to=${$('#stTo').value}`;
+    const go = (over = {}) => {
+      const base = admin ? `#/b2bstatement/${over.p ?? $('#stP').value}` : '#/pstatement';
+      const ps = new URLSearchParams({ from: $('#stFrom').value, to: $('#stTo').value });
+      const e = over.p ? '' : $('#stE').value; const sv = over.p ? '' : $('#stS').value;
+      if (e) ps.set('entity', e); if (sv) ps.set('seller', sv);
+      location.hash = `${base}?${ps}`;
     };
-    $('#stGo').onclick = go;
-    if (admin) $('#stP').onchange = go;
-    $$('[data-sq]').forEach((b) => (b.onclick = () => { const [a, z] = QUICK[b.dataset.sq][1](); $('#stFrom').value = a; $('#stTo').value = z; go(); }));
-    if (admin && !partnerId) { $('#stBody').innerHTML = '<div class="card muted">Партнерів ще немає.</div>'; return; }
-    let d;
-    try { d = await api('GET', `${url}?from=${from}&to=${to}`); } catch (e) { $('#stBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
-    const kindName = { invoice: 'Рахунок', pay: 'Оплата', manual: 'Оплата (вручну)' };
+    $('#stGo').onclick = () => go();
+    if (admin) $('#stP').onchange = () => go({ p: $('#stP').value });
+    $('#stE').onchange = () => go();
+    $('#stS').onchange = () => go();
+    $$('[data-sq]').forEach((b) => (b.onclick = () => { const [x, z] = QUICK[b.dataset.sq][1](); $('#stFrom').value = x; $('#stTo').value = z; go(); }));
+    if (err) { $('#stBody').innerHTML = `<div class="alert bad">${esc(err)}</div>`; return; }
+    const ent = d.entity;
+    const their = ent ? { name: ent.name, code: ent.code } : { name: d.partner, code: '' };
+    const our = d.seller ? { name: d.seller.name, code: d.seller.code } : { name: 'Ековент', code: '' };
+    const noSeller = d.rows.some((r) => (r.kind === 'waybill' || r.kind === 'invoice') && !r.seller);
+    const files = d.files || [];
     $('#stBody').innerHTML = `
       <div class="kpis">
         <div class="kpi"><span class="kpi-l">Сальдо на ${fmtDay(d.from)}</span><span class="kpi-v">${uah(d.opening)}</span></div>
-        <div class="kpi"><span class="kpi-l">Нараховано</span><span class="kpi-v">${uah(d.debit)}</span></div>
-        <div class="kpi"><span class="kpi-l">Оплачено</span><span class="kpi-v">${uah(d.credit)}</span></div>
+        <div class="kpi"><span class="kpi-l">Дебет (відвантажено)</span><span class="kpi-v">${uah(d.debit)}</span></div>
+        <div class="kpi"><span class="kpi-l">Кредит (оплачено)</span><span class="kpi-v">${uah(d.credit)}</span></div>
         <div class="kpi ${d.closing > 0.004 ? 'kpi-bad' : ''}"><span class="kpi-l">Сальдо на ${fmtDay(d.to)}</span><span class="kpi-v">${uah(d.closing)}</span>
           <span class="muted small">${d.closing > 0.004 ? 'борг партнера' : d.closing < -0.004 ? 'переплата партнера' : 'розрахунки закрито'}</span></div>
       </div>
-      <div class="head-row"><span class="muted small">${d.rows.length} операцій за період</span>${d.rows.length ? '<button class="btn" id="stXlsx">Завантажити Excel</button>' : ''}</div>
-      ${d.rows.length ? `<table class="list"><thead><tr><th>Дата</th><th>Документ</th><th>Платник / хто</th><th class="r">Нараховано</th><th class="r">Оплачено</th><th class="r">Сальдо</th></tr></thead><tbody>
-        ${d.rows.map((r) => `<tr><td>${fmtDay(r.date)}</td><td><span class="badge ${r.kind === 'invoice' ? '' : 'ok'}">${kindName[r.kind]}</span> ${esc(r.doc)}</td><td class="small">${esc(r.payer)}</td>
-          <td class="r">${r.debit ? uah(r.debit) : ''}</td><td class="r">${r.credit ? uah(r.credit) : ''}</td><td class="r"><b>${uah(r.balance)}</b></td></tr>`).join('')}
-      </tbody></table>` : '<div class="card muted">За цей період рахунків і оплат немає.</div>'}
-      <p class="muted small" style="margin-top:12px">Нараховано — рахунки на закупівлі (за датою рахунку); оплачено — платежі, зараховані в ці закупівлі, і оплати, позначені вручну.
-        Довідкова виписка з даних сервісу; офіційний акт звірки формує бухгалтерія.</p>`;
-    const x = $('#stXlsx');
-    if (x) x.onclick = () => {
-      downloadXlsx(`Взаєморозрахунки ${d.partner} ${d.from}—${d.to}.xlsx`.replace(/[\\/:*?"<>|]+/g, '_'), [{
-        name: 'Взаєморозрахунки',
-        cols: [{ title: 'Дата', width: 12 }, { title: 'Операція', width: 16 }, { title: 'Документ', width: 40 }, { title: 'Платник / хто', width: 36 },
-          { title: 'Нараховано, грн', width: 16, fmt: 'money' }, { title: 'Оплачено, грн', width: 16, fmt: 'money' }, { title: 'Сальдо, грн', width: 16, fmt: 'money' }],
-        rows: [['', 'Сальдо на початок', '', '', '', '', d.opening],
-          ...d.rows.map((r) => [fmtDay(r.date), kindName[r.kind], r.doc, r.payer, r.debit || '', r.credit || '', r.balance]),
-          ['', 'Разом за період', '', '', d.debit, d.credit, d.closing]],
+      <div class="card act-card">
+        <div class="act-title"><b>Акт звірки взаємних розрахунків</b><div class="small muted">за період ${fmtDay(d.from)} – ${fmtDay(d.to)} між ${esc(our.name)}${our.code ? ` (${esc(our.code)})` : ''} та ${esc(their.name)}${their.code ? ` (${esc(their.code)})` : ''}</div></div>
+        ${!d.seller && sellers.length > 1 ? '<div class="alert warn small">В акті документи кількох юросіб Ековент. Для підпису оберіть одну в «Юрособа Ековент».</div>' : ''}
+        ${!ent && ents.length > 1 ? `<div class="alert warn small">В акті всі юрособи ${admin ? 'партнера' : 'вашої компанії'}. Для підпису оберіть одну.</div>` : ''}
+        ${noSeller ? '<div class="alert info small">У частини документів не вказано юрособу Ековент: вона заповнюється з PDF рахунку чи накладної, або вручну в закупівлі («Рахунок і накладна»).</div>' : ''}
+        <div class="btn-row" style="margin:8px 0">
+          <button class="btn primary" id="stDocx">Акт .docx (як в 1С)</button>
+          <button class="btn" id="stXlsx">Excel</button>
+          <button class="btn" id="stZip" ${files.length ? '' : 'disabled'}>Рахунки й накладні (.zip) · ${files.length} PDF</button>
+          ${admin ? '<button class="btn" id="stTg">Надіслати партнеру в Telegram</button>' : ''}
+        </div>
+        <div class="table-wrap"><table class="list act-table"><thead><tr><th>Дата</th><th>Документ</th><th class="r">Дебет</th><th class="r">Кредит</th><th class="r">Сальдо</th></tr></thead><tbody>
+          <tr class="act-sum"><td colspan="2">Сальдо на ${fmtDay(d.from)}</td><td class="r">${d.opening > 0 ? uah(d.opening) : ''}</td><td class="r">${d.opening < 0 ? uah(-d.opening) : ''}</td><td class="r">${uah(d.opening)}</td></tr>
+          ${d.rows.map((r) => `<tr><td class="nowrap">${fmtDay(r.date)}</td><td><span class="badge ${KIND[r.kind]?.[1] || ''}">${KIND[r.kind]?.[0] || r.kind}</span> ${esc(r.doc)}
+              ${r.kind === 'waybill' || r.kind === 'invoice' ? ` · <a href="#/${admin ? 'b2borders' : 'porders'}/${r.order_id}">${esc(r.number)}</a>${r.seller ? ` <span class="small muted">· ${esc(r.seller)}</span>` : ''}` : ''}
+              ${r.payer && r.kind !== 'waybill' && r.kind !== 'invoice' ? `<div class="small muted">${esc(r.payer)}</div>` : ''}</td>
+            <td class="r nowrap">${r.debit ? uah(r.debit) : ''}</td><td class="r nowrap">${r.credit ? uah(r.credit) : ''}</td><td class="r nowrap"><b>${uah(r.balance)}</b></td></tr>`).join('')}
+          <tr class="act-sum"><td colspan="2">Обороти за період</td><td class="r">${uah(d.debit)}</td><td class="r">${uah(d.credit)}</td><td></td></tr>
+          <tr class="act-sum"><td colspan="2">Сальдо на ${fmtDay(d.to)}</td><td class="r">${d.closing > 0 ? uah(d.closing) : ''}</td><td class="r">${d.closing < 0 ? uah(-d.closing) : ''}</td><td class="r">${uah(d.closing)}</td></tr>
+        </tbody></table></div>
+      </div>
+      <p class="muted small" style="margin-top:12px">Дебет — видаткові накладні за їхньою датою (поки накладної немає — рахунок); кредит — платежі, зараховані в ці документи, і оплати, позначені вручну.
+        PDF рахунків і накладних, видалені до 30.11.2026 (тоді їх зберігали 30 днів), у .zip не потраплять — в акті вони є з номерами й сумами.</p>`;
+    const base = `Акт звірки ${their.name} ${d.from}—${d.to}`;
+    $('#stXlsx').onclick = () => {
+      const kindTxt = (r) => KIND[r.kind]?.[0] || r.kind;
+      downloadXlsx(safe(`${base}.xlsx`), [{
+        name: 'Акт звірки',
+        cols: [{ title: 'Дата', width: 12 }, { title: 'Операція', width: 12 }, { title: 'Документ', width: 46 }, { title: 'Закупівля', width: 11 }, { title: 'Постачальник', width: 30 },
+          { title: 'Дебет, грн', width: 15, fmt: 'money' }, { title: 'Кредит, грн', width: 15, fmt: 'money' }, { title: 'Сальдо, грн', width: 15, fmt: 'money' }],
+        rows: [['', 'Сальдо на початок', fmtDay(d.from), '', '', '', '', d.opening],
+          ...d.rows.map((r) => [fmtDay(r.date), kindTxt(r), r.doc, r.number, r.seller || '', r.debit || '', r.credit || '', r.balance]),
+          ['', 'Обороти', '', '', '', d.debit, d.credit, ''], ['', 'Сальдо на кінець', fmtDay(d.to), '', '', '', '', d.closing]],
       }]);
       toast('Excel завантажено');
+    };
+    const docx = async () => {
+      if (!window.docx) throw new Error('Бібліотека Word ще завантажується — спробуйте за секунду.');
+      const { exportActDocx } = await import('../act-docx.js');
+      return exportActDocx(d, our, their);
+    };
+    $('#stDocx').onclick = async (e) => {
+      e.currentTarget.disabled = true;
+      try { saveBlob(await docx(), safe(`${base}.docx`)); toast('Акт завантажено'); } catch (er) { toast(er.message, true); }
+      e.currentTarget.disabled = false;
+    };
+    $('#stZip').onclick = async (e) => {
+      const btn = e.currentTarget; btn.disabled = true;
+      const { makeZip } = await import('../core/zip.js');
+      const out = []; const miss = [];
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        btn.textContent = `Завантажую ${i + 1} з ${files.length}…`;
+        try {
+          const r = await fetch(`/api/b2b/${admin ? '' : 'p/'}files/${f.id}`, { credentials: 'same-origin' });
+          if (!r.ok) throw new Error(String(r.status));
+          out.push({ name: `${f.number} ${f.kind === 'invoice' ? 'рахунок' : 'накладна'} — ${f.name}`, bytes: new Uint8Array(await r.arrayBuffer()) });
+        } catch { miss.push(f.name); }
+      }
+      if (out.length) saveBlob(makeZip(out), safe(`${base} — документи.zip`));
+      toast(miss.length ? `Архів: ${out.length} файлів; не вдалося завантажити ${miss.length}` : `Архів: ${out.length} файлів`, Boolean(miss.length) && !out.length);
+      btn.textContent = `Рахунки й накладні (.zip) · ${files.length} PDF`; btn.disabled = false;
+    };
+    if ($('#stTg')) $('#stTg').onclick = async (e) => {
+      const btn = e.currentTarget; btn.disabled = true;
+      try {
+        const blob = await docx();
+        const name = safe(`${base}.docx`);
+        const r = await fetch(`/api/b2b/partners/${partnerId}/act-send`, { method: 'POST', credentials: 'same-origin', body: blob,
+          headers: { 'Content-Type': 'application/octet-stream', 'x-file-name': encodeURIComponent(name), 'x-caption': encodeURIComponent(`Акт звірки ${fmtDay(d.from)} – ${fmtDay(d.to)}: ${our.name} — ${their.name}`) } });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || `Помилка ${r.status}`);
+        toast(`Акт надіслано в Telegram${j.group ? ' (і в групу партнера)' : ''}`);
+      } catch (er) { toast(er.message, true); }
+      btn.disabled = false;
     };
   }
 

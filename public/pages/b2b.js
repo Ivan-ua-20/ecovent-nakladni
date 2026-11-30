@@ -985,7 +985,10 @@ export function createB2bPages(ctx = {}) {
             <h3>Рахунок і накладна</h3>
             <div class="grid2"><label class="f"><span>№ рахунку</span><input name="invoice_no" value="${esc(o.invoice_no)}" ${closed ? 'disabled' : ''}></label>
               <label class="f"><span>Дата рахунку</span><input name="invoice_date" type="date" value="${esc(o.invoice_date)}" ${closed ? 'disabled' : ''}></label></div>
-            <label class="f"><span>№ накладної</span><input name="waybill_no" value="${esc(o.waybill_no)}" ${closed ? 'disabled' : ''}></label>
+            <div class="grid2"><label class="f"><span>№ накладної</span><input name="waybill_no" value="${esc(o.waybill_no)}" ${closed ? 'disabled' : ''}></label>
+              <label class="f"><span>Дата накладної</span><input name="waybill_date" type="date" value="${esc(o.waybill_date || '')}" ${closed ? 'disabled' : ''}></label></div>
+            <div class="grid2"><label class="f"><span>Постачальник (наша юрособа)</span><input name="seller" value="${esc(o.seller || '')}" placeholder="заповнюється з PDF рахунку / накладної" ${closed ? 'disabled' : ''}></label>
+              <label class="f"><span>ЄДРПОУ / ІПН постачальника</span><input name="seller_code" inputmode="numeric" value="${esc(o.seller_code || '')}" ${closed ? 'disabled' : ''}></label></div>
             ${closed ? '' : '<div class="btn-row"><button class="btn primary">Зберегти</button></div><div class="small muted">Після збереження номера рахунку статус стає «Очікує оплату», а партнер отримує сповіщення.</div>'}
           </form>
           <div class="card form-stack">
@@ -997,7 +1000,7 @@ export function createB2bPages(ctx = {}) {
             ${closed ? '' : `<div class="btn-row">
               <label class="btn sm">+ Рахунок (файл)<input type="file" data-up="invoice" hidden></label>
               <label class="btn sm">+ Накладна (файл)<input type="file" data-up="waybill" hidden></label></div>
-              <div class="small muted">PDF, Word, Excel або фото до 5 МБ. Файли зберігаються 30 днів; партнер бачить і може завантажити їх.</div>`}
+              <div class="small muted">PDF, Word, Excel або фото до 5 МБ. Рахунки й накладні зберігаються постійно, інші файли — 30 днів; партнер бачить і може завантажити їх.</div>`}
           </div>
           <div class="card form-stack">
             <h3>Статус</h3>
@@ -1444,7 +1447,10 @@ export function createB2bPages(ctx = {}) {
             <h3>Рахунок і накладна</h3>
             <div class="grid2"><label class="f"><span>№ рахунку</span><input name="invoice_no" value="${esc(o.invoice_no)}" ${closed ? 'disabled' : ''}></label>
               <label class="f"><span>Дата рахунку</span><input name="invoice_date" type="date" value="${esc(o.invoice_date)}" ${closed ? 'disabled' : ''}></label></div>
-            <label class="f"><span>№ накладної</span><input name="waybill_no" value="${esc(o.waybill_no)}" ${closed ? 'disabled' : ''}></label>
+            <div class="grid2"><label class="f"><span>№ накладної</span><input name="waybill_no" value="${esc(o.waybill_no)}" ${closed ? 'disabled' : ''}></label>
+              <label class="f"><span>Дата накладної</span><input name="waybill_date" type="date" value="${esc(o.waybill_date || '')}" ${closed ? 'disabled' : ''}></label></div>
+            <div class="grid2"><label class="f"><span>Постачальник (наша юрособа)</span><input name="seller" value="${esc(o.seller || '')}" placeholder="заповнюється з PDF рахунку / накладної" ${closed ? 'disabled' : ''}></label>
+              <label class="f"><span>ЄДРПОУ / ІПН постачальника</span><input name="seller_code" inputmode="numeric" value="${esc(o.seller_code || '')}" ${closed ? 'disabled' : ''}></label></div>
             ${closed ? '' : `<div class="btn-row"><button class="btn primary">Зберегти</button>
               <button type="button" class="btn" id="clPaid">${o.paid_at ? 'Зняти «Оплачено»' : 'Оплачено (вручну)'}</button></div>`}
             ${o.paid_at ? `<div class="small">Оплачено: ${esc(fmtDateTime(o.paid_at))}${o.paid_by ? ` · ${esc(o.paid_by)}` : ''}</div>` : ''}

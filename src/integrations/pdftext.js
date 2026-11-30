@@ -179,13 +179,17 @@ const MONTHS = { січня: 1, лютого: 2, березня: 3, квітня
 const money = (s) => Number(String(s).replace(/[\s  ]/g, '').replace(',', '.'));
 const MONEY_RE = /^\d{1,3}(?:[\s  ]\d{3})*,\d{2}$/;
 
-// Рахунок на оплату / видаткова накладна (BAS): тип, №, дата, покупець, сума, товари.
+// Рахунок на оплату / видаткова накладна (BAS): тип, №, дата, постачальник (назва і ЄДРПОУ / ІПН), покупець, сума, товари.
 export function parseBasDoc(text) {
   const t = String(text || '').replace(/[  ]/g, ' ');
   const head = /(Рахунок на оплату|Рахунок-фактура|Рахунок|Видаткова накладна|Накладна)\s*№\s*([\w\-/.]+)\s*від\s*(\d{1,2})\s+([а-яіїєґ']+)\s+(\d{4})/i.exec(t);
   if (!head) return null;
   const total = /Всього:\s*([\d ]+,\d{2})/.exec(t) || /на суму\s*([\d ]+,\d{2})\s*UAH/.exec(t);
   const buyer = /Покупець:\s*([^\n]+)/.exec(t);
+  // Постачальник: назва — перший непорожній рядок після «Постачальник:»; код — 8 цифр (ЄДРПОУ) або 10 (ІПН) до «Покупець:».
+  const sup = /Постачальник:\s*([\s\S]*?)(?:\n\s*(?:Покупець|Одержувач|Договір):|$)/.exec(t);
+  const supLines = sup ? sup[1].split('\n').map((x) => x.trim()).filter(Boolean) : [];
+  const supCode = sup ? /(?:ЄДРПОУ|ІПН|ДРФО|код)[^\d\n]{0,20}(\d{8}(?:\d{2})?)(?!\d)/i.exec(sup[1]) : null;
   const mon = MONTHS[head[4].toLowerCase()];
   // Товари: «№», рядки назви, кількість, одиниця, ціна з ПДВ, сума з ПДВ.
   const items = [];
@@ -213,6 +217,8 @@ export function parseBasDoc(text) {
     date: mon ? `${head[5]}-${String(mon).padStart(2, '0')}-${head[3].padStart(2, '0')}` : '',
     total: total ? money(total[1]) : null,
     buyer: buyer ? buyer[1].trim() : '',
+    seller: supLines.length ? supLines[0].replace(/,.*$/, '').slice(0, 200) : '',
+    seller_code: supCode ? supCode[1] : '',
     items,
   };
 }
