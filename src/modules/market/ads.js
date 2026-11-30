@@ -887,7 +887,9 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     const b = await c.req.json().catch(() => ({}));
     const acc = await accEdit(c, b);
     const campaign = Number(b.campaign) || 0;
-    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0))].slice(0, 30);
+    // rates: { id: ставка } — різні ставки для кількох товарів одним збереженням (кнопка «Зберегти всі зміни»)
+    const rates = b.rates && typeof b.rates === 'object' && !Array.isArray(b.rates) ? b.rates : null;
+    const ids = [...new Set((rates ? Object.keys(rates) : Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0))].slice(0, 30);
     if (!campaign || !ids.length) throw fail(400, 'Оберіть товари кампанії.');
     if (b.complete) { // завершити рекламу товарів (прибрати з кампанії; статистика лишається)
       const camp = await get(c, acc, `raising-campaigns/${campaign}`);
@@ -896,13 +898,14 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
       await audit(c, acc, campaign, `реклама: «${String(camp.title || campaign).slice(0, 60)}» — завершено рекламу товарів: ${ids.length}`);
       return c.json({ ok: true, done: ids, failed: [], notes: [] });
     }
-    const mode = b.rate != null && b.rate !== '' ? 'rate' : b.pct != null && b.pct !== '' ? 'pct' : b.status ? 'status' : '';
+    const mode = rates ? 'rates' : b.rate != null && b.rate !== '' ? 'rate' : b.pct != null && b.pct !== '' ? 'pct' : b.status ? 'status' : '';
     if (!mode) throw fail(400, 'Нічого не змінено.');
     if (mode === 'status' && !['active', 'paused'].includes(b.status)) throw fail(400, 'Невідомий статус.');
     const pct = mode === 'pct' ? Number(String(b.pct).replace(',', '.')) : 0;
     if (mode === 'pct' && !(pct >= -90 && pct <= 500 && pct !== 0)) throw fail(400, 'Відсоток — від −90 до +500.');
     const rateAll = mode === 'rate' ? money2(b.rate) : 0;
     if (mode === 'rate' && !(rateAll > 0)) throw fail(400, 'Вкажіть ставку числом, напр. 6.50.');
+    if (mode === 'rates' && ids.some((id) => !(money2(rates[id]) > 0))) throw fail(400, 'Кожна ставка — число більше за 0, напр. 6.50.');
     forget(acc, campaign);
     const [camp, items] = await Promise.all([get(c, acc, `raising-campaigns/${campaign}`), campaignItems(c, acc, campaign, '')]);
     const max = Number(camp.daily_budget) || 0;
@@ -922,7 +925,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
         next.status = AD_STATUS[b.status];
         what = b.status === 'paused' ? 'призупинено' : 'запущено';
       } else {
-        let rate = mode === 'rate' ? rateAll : r2(cur * (1 + pct / 100));
+        let rate = mode === 'rate' ? rateAll : mode === 'rates' ? money2(rates[id]) : r2(cur * (1 + pct / 100));
         if (min && rate < min) { rate = min; notes.push(`${name}: піднято до мінімальної ${min}`); }
         if (max && rate > max) { rate = max; notes.push(`${name}: обмежено бюджетом ${max}`); }
         if (rate === cur) { done.push(id); continue; }

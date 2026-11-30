@@ -257,6 +257,15 @@ puts.length = 0;
 r = await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, ids: [2, 999], status: 'paused' });
 assert.deepEqual([r.j.done, r.j.failed.map((f) => f.id), puts[0][1].status], [[2], [999], 0]);
 assert.equal((await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, ids: [1], pct: 10 }, M)).status, 403);
+// «Зберегти всі зміни»: різні ставки кількох товарів одним запитом
+puts.length = 0;
+assert.equal((await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, rates: { 1: '8', 2: 'abc' } })).status, 400, 'не число — нічого не зберігаємо');
+assert.equal(puts.length, 0);
+r = await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, rates: { 1: '8,5', 2: 6.25 } });
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.deepEqual(puts.map((p) => [p[0], p[1].max_day_money]), [['/raising-campaign-items/1', 8.5], ['/raising-campaign-items/2', 6.25]], 'кожному — своя ставка');
+assert.deepEqual(r.j.done, [1, 2]);
+assert.equal((await post('/api/mp/ads/items-bulk', { account: 1, campaign: 10, rates: { 1: 9 } }, M)).status, 403, 'перегляд — не змінює');
 
 // ---------- створення й редагування кампаній, товари в кампанію ----------
 assert.equal((await post('/api/mp/ads/campaigns', { account: 1, title: 'Нова', budget: 500, start: '2026-12-01', end: '2029-12-01' }, M)).status, 403, 'перегляд — не створює');
