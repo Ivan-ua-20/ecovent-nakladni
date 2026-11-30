@@ -16,31 +16,69 @@ const J = (a) => JSON.stringify(a);
 const CHECK_MS = 10 * 60e3;
 export const CRM_FROM_STATUS = '26'; // «Обробляється менеджером»
 export const MP_OFFICE = '5'; // відділ LP-CRM «Маркетплейси» — для всіх замовлень з вкладки «Маркетплейси»
-// Вид оплати LP-CRM: 14 — RozetkaPay (оплата на Розетці будь-яким способом), 15 — післяплата RozetkaPay (оплата при отриманні),
-// 16 — післяплата NovaPay (Нова пошта, оплата при отриманні), 18 — післяплата Meest (Meest, оплата при отриманні).
+// Вид оплати LP-CRM (довідник «Способи оплати» в LP-CRM):
+//   14 RozetkaPay — оплата на Розетці (картка, Apple / Google Pay, оплата частинами, кредит);
+//   15 Післяплата Rozetka — оплата при отриманні, ROZETKA Delivery (і «Rozetka Delivery + Meest»);
+//   16 Післяплата NovaPay — оплата при отриманні, Нова пошта; 17 — Укрпошта; 18 — Meest;
+//   1 Оплачено — безготівковий розрахунок на рахунок продавця, коли менеджер підтвердив оплату у вікні передачі;
+//   2 Передоплата — безготівковий, оплату ще не підтверджено.
+export const PAY_NAMES = { 1: 'Оплачено', 2: 'Передоплата', 14: 'RozetkaPay', 15: 'Післяплата Rozetka', 16: 'Післяплата NovaPay', 17: 'Післяплата Укрпошта', 18: 'Післяплата Meest' };
 const COD_RE = /отриман|післяплат|наложен|готівк|cash/i;
+const NOCASH_RE = /безготівк|на рахунок|no_cash|рахунок продавця/i;
 const fmtAt = (s) => { const v = String(s || ''); return v.length >= 16 ? `${v.slice(8, 10)}.${v.slice(5, 7)}.${v.slice(0, 4)} ${v.slice(11, 19)}` : v; };
-const money = (n) => `${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('uk-UA').replace(/ /g, ' ')} грн`;
-const PAY_NAMES = { 14: 'RozetkaPay', 15: 'Післяплата RozetkaPay', 16: 'Післяплата NovaPay', 18: 'Післяплата Meest' };
-export function crmPayment(o) {
+const money = (n) => `${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('uk-UA').replace(/ /g, ' ')} грн`;
+// Служба доставки замовлення маркетплейсу → ключ: rd ROZETKA Delivery, np Нова пошта, ukr Укрпошта, me Meest.
+// «Rozetka Delivery + Meest» і «Партнерські відділення» — це ROZETKA Delivery (гроші збирає Розетка).
+export const DELIVERY_NAMES = { np: 'Нова пошта', rd: 'ROZETKA Delivery', ukr: 'Укрпошта', me: 'Meest' };
+export function deliveryKey(delivery) {
+  const s = String(delivery || '');
+  if (/rozetka|розетк/i.test(s)) return 'rd';
+  if (/нов[аі]\s*(пошт|почт)|nova\s*po/i.test(s)) return 'np';
+  if (/укр\s*(пошт|почт)|ukr\s*po/i.test(s)) return 'ukr';
+  if (/meest|міст|мист/i.test(s)) return 'me';
+  return '';
+}
+const COD_BY = { rd: ['15', 'ROZETKA Delivery'], np: ['16', 'NovaPay (Нова пошта)'], ukr: ['17', 'Укрпошта'], me: ['18', 'Meest'] };
+// Вид оплати й текст для коментаря. info — дані оплати з Розетки (спосіб, коли оплачено), якщо вдалося отримати;
+// accountPaid — менеджер підтвердив, що клієнт оплатив на рахунок (лише для безготівкового).
+export function crmPayment(o, { info = null, accountPaid = false, by = '' } = {}) {
   const type = String(o.pay_type || '').trim();
-  const cod = !o.paid && COD_RE.test(type);
-  const deliv = String(o.delivery || '');
-  if (cod) {
-    const [payment, via] = /нова\s*пошт|nova\s*po/i.test(deliv) ? ['16', 'NovaPay (Нова пошта)'] : /meest|міст/i.test(deliv) ? ['18', 'Meest'] : ['15', 'RozetkaPay'];
-    return { payment, cod: true, text: `Післяплата (наложка) ${money(o.total)} — оплата при отриманні, ${via}. Спосіб на Розетці: ${type || '—'}${o.pay_status ? `, ${o.pay_status}` : ''}` };
+  const code = String(info?.code || '');
+  const method = String(info?.method || '').trim();
+  const status = String(info?.status || o.pay_status || '').trim();
+  const paid = Boolean(o.paid) || /^оплачен/i.test(status);
+  const how = [type, method && method !== type ? method : ''].filter(Boolean).join(', ') || 'спосіб не вказано';
+  if (code === 'no_cash' || (!code && NOCASH_RE.test(type))) {
+    return accountPaid
+      ? { payment: '1', cod: false, account: true, text: `Безготівковий розрахунок на рахунок продавця (${how}), ${money(o.total)} — оплату підтвердив(ла) ${by || 'менеджер'}` }
+      : { payment: '2', cod: false, account: true, text: `Безготівковий розрахунок на рахунок продавця (${how}), ${money(o.total)} — оплату ще не підтверджено` };
   }
-  return { payment: '14', cod: false, text: `${o.paid ? 'Оплачено одразу на Розетці' : 'Оплата на Розетці, ще не оплачено'} (RozetkaPay): ${type || 'спосіб не вказано'}, ${money(o.total)}${o.pay_status && !o.paid ? ` — ${o.pay_status}` : ''}` };
+  if (!paid && (code === 'cash' || (!code && COD_RE.test(type)))) {
+    const [payment, via] = COD_BY[deliveryKey(o.delivery)] || COD_BY.rd;
+    return { payment, cod: true, account: false, text: `Післяплата (наложка) ${money(o.total)} — оплата при отриманні, ${via}. Спосіб на Розетці: ${how}${status ? `, ${status}` : ''}` };
+  }
+  const when = paid && info?.paid_at ? ` ${fmtAt(info.paid_at)}` : '';
+  return { payment: '14', cod: false, account: false,
+    text: `${paid ? `Оплачено на Розетці${when}` : 'Оплата на Розетці, ще не оплачено'} (RozetkaPay): ${how}, ${money(o.total)}, статус оплати: ${status || (paid ? 'Оплачено' : 'немає')}` };
+}
+// Оплата з «сирого» замовлення Розетки (expand=payment): тип, назва способу, статус і коли змінився статус оплати.
+export function payInfoOf(raw) {
+  const p = raw?.payment;
+  if (!p || typeof p !== 'object') return null;
+  const st = p.payment_status || null;
+  return { code: String(p.payment_type || ''), method: String(p.payment_method_name || '').trim().slice(0, 120), status: String(st?.title || '').trim().slice(0, 80),
+    paid_at: st?.name === 'paid' || /^оплачен/i.test(String(st?.title || '')) ? String(st?.created_at || '').slice(0, 19) : '' };
 }
 
 // Коментар до замовлення LP-CRM: номер і магазин, дата й точний час, повна інформація про оплату, доставка, отримувач, коментар покупця.
-export function crmComment(o, shop = '') {
-  return [`Rozetka ${o.number}${shop ? ` · ${shop}` : ''}`, `Замовлення від ${fmtAt(o.created_at)}`, `Оплата: ${crmPayment(o).text}`,
+export function crmComment(o, shop = '', pay = crmPayment(o)) {
+  return [`Rozetka ${o.number}${shop ? ` · ${shop}` : ''}`, `Замовлення від ${fmtAt(o.created_at)}`, `Оплата: ${pay.text}`,
     o.delivery ? `Доставка: ${o.delivery}` : '', o.recipient && o.recipient !== o.customer ? `Отримувач: ${o.recipient}${o.recipient_phone ? ` ${o.recipient_phone}` : ''}` : '',
     o.comment ? `Коментар покупця: ${o.comment}` : ''].filter(Boolean).join('\n');
 }
 // Вікна перед передачею в LP-CRM («Маркетплейси → Налаштування»): check — перевірка всіх даних, newItem — підтвердження нового товару.
 export const FLOW_DEFAULT = { check: true, newItem: true };
+export const DELIVERY_DEFAULT = { np: '1', rd: '', ukr: '', me: '' };
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 // Рядки товарів LP-CRM для одного товару маркетплейсу: склад на 1 шт × кількість; основний отримує решту ціни.
 export function partsToLines(parts, qty, price) {
@@ -53,7 +91,7 @@ export function partsToLines(parts, qty, price) {
     ...extra.map((p) => ({ product_id: p.product_id, count: r2((Number(p.qty) || 1) * q), price: r2(p.price) }))];
 }
 
-export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {}, rzOrderOf, items, shopsOf = async () => ({}) }) {
+export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {}, rzOrderOf, items, shopsOf = async () => ({}), payInfo = async () => null }) {
   const flowOf = async () => {
     try { return { ...FLOW_DEFAULT, ...JSON.parse((await db.get(`SELECT value FROM settings WHERE key = 'mp_crm_flow'`))?.value || '{}') }; } catch { return { ...FLOW_DEFAULT }; }
   };
@@ -68,6 +106,18 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
     try { return JSON.parse((await db.get(`SELECT value FROM settings WHERE key = 'mp_crm_shops'`))?.value || '{}') || {}; } catch { return {}; }
   };
   const key = (o) => `${o.account_id}:${o.id}`;
+  // ID служб доставки в LP-CRM (довідник «Служби доставки» в LP-CRM): Нова пошта — 1; решту задає власник.
+  const delivMap = async () => {
+    try { return { ...DELIVERY_DEFAULT, ...JSON.parse((await db.get(`SELECT value FROM settings WHERE key = 'mp_crm_delivery'`))?.value || '{}') }; } catch { return { ...DELIVERY_DEFAULT }; }
+  };
+  // Служба доставки LP-CRM для замовлення: за службою в замовленні, інакше — з налаштувань магазину.
+  const crmDelivery = (o, map, cfg = {}) => {
+    const k = deliveryKey(o.delivery);
+    const id = (k && map[k]) || cfg.delivery || '';
+    return { key: k, name: DELIVERY_NAMES[k] || String(o.delivery || ''), id: String(id), missing: Boolean(k && !map[k] && !cfg.delivery) };
+  };
+  // Оплата з Розетки (спосіб, коли оплачено) — свіжим запитом; не вдалося — працюємо з тим, що є в базі.
+  const freshPay = async (o) => { try { return await payInfo(o); } catch (e) { if (e.pending) throw e; return null; } };
 
   app.get('/api/mp/crm/settings', async (c) => {
     need(c, 'market.view');
@@ -96,6 +146,23 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
     all[acc] = { office, site: String(b.site ?? '').trim().slice(0, 120), delivery: String(b.delivery ?? '').trim().slice(0, 20), field1: String(b.field1 ?? '').trim().slice(0, 120) };
     await db.run(`INSERT INTO settings (key, value) VALUES ('mp_crm_shops', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [J(all)]);
     return c.json({ ok: true, shops: all });
+  });
+  app.get('/api/mp/crm/delivery', async (c) => {
+    need(c, 'market.view');
+    return c.json(await delivMap());
+  });
+  app.put('/api/mp/crm/delivery', async (c) => {
+    need(c, 'api');
+    const b = await c.req.json().catch(() => ({}));
+    const next = await delivMap();
+    for (const k of Object.keys(DELIVERY_NAMES)) {
+      if (b[k] === undefined) continue;
+      const v = String(b[k] ?? '').trim();
+      if (v && !/^\d{1,10}$/.test(v)) throw fail(400, `ID служби доставки «${DELIVERY_NAMES[k]}» — лише цифри (як у LP-CRM → Налаштування → Служби доставки).`);
+      next[k] = v;
+    }
+    await db.run(`INSERT INTO settings (key, value) VALUES ('mp_crm_delivery', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [J(next)]);
+    return c.json(next);
   });
 
   // ---------- товари: Розетка → LP-CRM ----------
@@ -150,14 +217,17 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
   app.get('/api/mp/crm/prefill/:account/:id', async (c) => {
     need(c, 'market.edit');
     const o = await rzOrderOf({ account: c.req.param('account'), id: c.req.param('id') }, c);
-    const [goods, all, flow, configured, shop] = await Promise.all([orderGoods(o), shopCfgAll(), flowOf(), creds(), shopName(o.account_id)]);
+    const [goods, all, flow, configured, shop, dmap, info] = await Promise.all([orderGoods(o), shopCfgAll(), flowOf(), creds(), shopName(o.account_id), delivMap(), freshPay(o)]);
     const cfg = all[String(o.account_id)] || {};
-    const pay = crmPayment(o);
+    const pay = crmPayment(o, { info });
+    const paid = pay.account ? crmPayment(o, { info, accountPaid: true, by: userName(c.get('user')) }) : null;
     return c.json({
-      items: goods, shop: cfg, shop_name: shop, configured: Boolean(configured), flow, pay: { id: pay.payment, name: PAY_NAMES[pay.payment], cod: pay.cod },
+      items: goods, shop: cfg, shop_name: shop, configured: Boolean(configured), flow,
+      pay: { id: pay.payment, name: PAY_NAMES[pay.payment], cod: pay.cod, account: pay.account, text: pay.text, ...(paid ? { paid: { id: paid.payment, name: PAY_NAMES[paid.payment], text: paid.text } } : {}) },
+      delivery: crmDelivery(o, dmap, cfg),
       office: { id: MP_OFFICE, name: 'Маркетплейси' }, created_at: o.created_at, total: Number(o.total) || 0,
       send: { bayer_name: o.customer || o.recipient || '', phone: String(o.phone || o.recipient_phone || '').replace(/\D/g, ''), delivery: o.delivery || '',
-        address: [o.address, o.ttn ? `ТТН ${o.ttn}` : ''].filter(Boolean).join(', '), site: cfg.site || new URL(c.req.url).host, field1: cfg.field1 || '', comment: crmComment(o, shop) },
+        address: [o.address, o.ttn ? `ТТН ${o.ttn}` : ''].filter(Boolean).join(', '), site: cfg.site || new URL(c.req.url).host, field1: cfg.field1 || '', comment: crmComment(o, shop, pay) },
     });
   });
 
@@ -196,6 +266,8 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
     const cr = await creds();
     if (!cr) throw fail(400, 'Не налаштовано LP-CRM у «Налаштуваннях».');
     const cfg = (await shopCfgAll())[String(o.account_id)] || {};
+    // оплата з Розетки — до того, як «зайняти» замовлення (запит може перерватися лімітом і повторитися)
+    const [info, dmap] = await Promise.all([freshPay(o), delivMap()]);
     // Рядки LP-CRM: з форми (кілька рядків на один товар Розетки — комплект) або, якщо не передано, — зі складу в довіднику.
     let lines = (Array.isArray(b.items) ? b.items : []).slice(0, 50).map((x) => ({
       item_id: String(x.item_id || ''), product_id: Number(x.product_id) || 0, price: r2(x.price), count: Math.max(0.001, r2(x.qty) || 1),
@@ -213,16 +285,20 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
     const claim = await db.run(`UPDATE mp_orders SET crm_code = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ? AND crm_code = '' AND crm_id = ''`, [code, o.account_id, o.id]);
     if (!claim.changes) throw fail(409, 'Замовлення вже передається в LP-CRM.');
     const shop = (await shopName(o.account_id)) || String(b.shop_name || '').slice(0, 80);
-    const pay = crmPayment(o);
+    const by = userName(c.get('user'));
+    // Безготівковий: «Оплачено» (1) — лише коли менеджер підтвердив у вікні, що клієнт оплатив на рахунок.
+    const pay = crmPayment(o, { info, accountPaid: b.account_paid === true, by });
     // Покупця, телефон, адресу й коментар можна виправити у вікні перевірки перед передачею.
-    const comment = over('comment', 3000) || crmComment(o, shop);
+    let comment = over('comment', 3000) || crmComment(o, shop, pay);
+    // коментар виправили у вікні, а менеджер щойно підтвердив оплату на рахунок — дописати підтвердження
+    if (pay.payment === '1' && !comment.includes(pay.text)) comment = `${comment}\nОплата: ${pay.text}`.slice(0, 3000);
     const phone = (over('phone', 30) ?? '').replace(/\D/g, '') || String(o.phone || o.recipient_phone || '').replace(/\D/g, '');
     const host = cfg.site || new URL(c.req.url).host;
     let res;
     try {
       res = await addNewOrder(fetchFn, { subdomain: cr.subdomain, key: cr.inKey }, {
         code, office: MP_OFFICE, payment: pay.payment, bayer_name: over('bayer_name', 120) || o.customer || o.recipient || '', phone, comment,
-        delivery: cfg.delivery || '', delivery_adress: over('address', 300) || [o.address, o.ttn ? `ТТН ${o.ttn}` : ''].filter(Boolean).join(', '), site: host, additional_1: cfg.field1 || '',
+        delivery: crmDelivery(o, dmap, cfg).id, delivery_adress: over('address', 300) || [o.address, o.ttn ? `ТТН ${o.ttn}` : ''].filter(Boolean).join(', '), site: host, additional_1: cfg.field1 || '',
         products: lines.map((l) => ({ product_id: l.product_id, price: l.price, count: l.count })),
       });
     } catch (e) {
@@ -239,7 +315,6 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
       const found = await getOrdersBatch(fetchFn, cr, [code]).catch(() => []);
       crmId = String(found.find((x) => String(x.order_id) === code)?.id || '');
     }
-    const by = userName(c.get('user'));
     const st = [[`UPDATE mp_orders SET crm_id = ?, crm_at = ?, crm_by = ?, crm_status = 'Нові', crm_checked_at = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`,
       [crmId, nowIso(), `створив(ла) ${by}`, nowIso(), o.account_id, o.id]]];
     await db.batch(st);
