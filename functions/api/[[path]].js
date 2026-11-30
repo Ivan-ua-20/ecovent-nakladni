@@ -20925,6 +20925,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           url: it.url || "",
           category: it.catalog_category?.name || "",
           stock: it.stock_quantity ?? null,
+          sell_status: String(it.sell_status || ""),
           sold: it.sold ?? null,
           rate: num7(x.rate?.current ?? x.max_day_money),
           rate_min: num7(x.rate?.min),
