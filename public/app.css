@@ -1458,3 +1458,9 @@ body.pub-mode #auth { display: block; padding: 0; min-height: 100vh; background:
 .ad-redit { width: 76px; padding: 5px 6px; text-align: right; border: 2px solid var(--accent); border-radius: 8px; background: #fffbea; font: inherit; }
 .ad-savebar { background: #0f5f57; }
 .ad-savebar .btn.primary { background: #fff; color: #0f5f57; border-color: #fff; font-weight: 600; }
+
+/* Реклама: наявність товару на Розетці під статусом реклами */
+.ad-stock { font-size: 11px; font-weight: 600; margin-top: 3px; white-space: nowrap; }
+.ad-stock.ok { color: #2e7d32; }
+.ad-stock.warn { color: #a15c00; }
+.ad-stock.bad { color: #b42318; }

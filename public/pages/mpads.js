@@ -33,6 +33,15 @@ const todayCell = (x) => {
   if (sp.today_from) return `<span title="Неповні: витрачене до ${hhmm(sp.today_from)} не враховано (перший знімок дня)">≥ ${uah(sp.today)}<div class="small muted">з ${hhmm(sp.today_from)}</div></span>`;
   return uah(sp.today);
 };
+// Наявність товару на Розетці: статус продажу (якщо Розетка дала) або залишок на складі.
+const STOCK = { available: ['ok', 'В наявності'], limited: ['warn', 'Закінчується'], out_of_stock: ['bad', 'Немає в наявності'], unavailable: ['bad', 'Недоступний'], waiting_for_supply: ['warn', 'Очікується'], archive: ['bad', 'В архіві'], hidden: ['bad', 'Прихований'] };
+export const stockOf = (x) => STOCK[x.sell_status] || (x.stock == null ? null : Number(x.stock) > 0 ? ['ok', 'В наявності'] : STOCK.out_of_stock);
+const stockTag = (x) => {
+  const v = stockOf(x);
+  if (!v) return '';
+  const warn = v[0] === 'bad' && x.status === 'active';
+  return `<div class="ad-stock ${v[0]}" title="${esc(`${v[1]}${x.stock != null ? ` · на складі ${x.stock}` : ''}${warn ? ' — реклама йде, а купити не можна: поставте на паузу' : ''}`)}">${v[1]}${warn ? ' · реклама йде!' : ''}</div>`;
+};
 const badge = (s) => (([cls, t]) => `<span class="badge ${cls}">${t}</span>`)(ST_NAME[s] || ['', s]);
 const WAIT = '<span class="spinner" title="Рахую витрати за період у Розетці…"></span>';
 let gen = 0; // номер відкритої сторінки — щоб запізнілі відповіді не малювали чужу
@@ -413,7 +422,8 @@ export function createMpAdsPage({ can = () => true } = {}) {
         const k = byId.get(cell.dataset.bud);
         inlineEdit(cell, k.budget, (v) => saveBudget(k, v, viewList));
       }));
-      $$('[data-cst]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); campStatus(byId.get(b.dataset.cst), b.dataset.to, viewList); }));
+      // пауза / запуск — міняємо лише статус у рядку, без перезавантаження сторінки
+      $$('[data-cst]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const k = byId.get(b.dataset.cst); const to = b.dataset.to; campStatus(k, to, () => { k.status = to; draw(); }); }));
       const money = { balance: d.balance, limit: d.limit };
       $$('[data-cedit]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); campDialog('edit', byId.get(b.dataset.cedit), { after: viewList }); }));
       $$('[data-ccopy]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); campDialog('copy', byId.get(b.dataset.ccopy), { money, after: viewList }); }));
@@ -423,7 +433,11 @@ export function createMpAdsPage({ can = () => true } = {}) {
     draw();
     fillPast(d.campaigns, (x) => x.id, {}, draw, () => my === gen && Boolean($('#adBody')));
     fillYest(d.campaigns, (x) => x.id, {}, draw, () => my === gen && Boolean($('#adBody')));
-    // «Усі замовлення за період» — частинами
+    // «Усі замовлення за період» — частинами, у фоні: сторінка вже показана, маршрут не чекає
+    // (інакше після дорахунку app.js прокручує нагору — посеред того, як людина гортає)
+    fillAll(d, allBy, allCell, my);
+  }
+  async function fillAll(d, allBy, allCell, my) {
     const ids = d.campaigns.map((x) => x.id);
     for (let i = 0; i < ids.length; i += 6) {
       const part = ids.slice(i, i + 6);
@@ -589,7 +603,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           <td class="r nowrap" ${ed ? `data-rate="${x.id}"` : ''} title="${esc(rateTip(x, ed))}">${ed && edits.has(String(x.id)) ? `<input class="ad-redit" data-redit="${x.id}" inputmode="decimal" value="${esc(edits.get(String(x.id)))}" aria-label="Нова ставка">`
     : `<b class="${ed ? 'ad-ed' : ''}">${n2(x.rate)}</b>`}${(x.rate_hist || []).some((h) => h.prev != null) ? ' <span class="ad-rh" aria-hidden="true">🕘</span>' : ''}<div class="small muted">${edits.has(String(x.id)) ? `було ${n2(x.rate)} · ` : ''}мін. ${n2(x.rate_min)}</div></td>
           <td class="r nowrap" title="Відгуки на картці товару Розетки за весь час">${revCell(x)}</td>
-          <td>${badge(x.status)}${x.hidden ? `<div class="small muted">прибрано</div>${canEdit() ? `<button class="btn sm" data-unhide="${x.id}" title="Повернути в список сервісу">↩ Повернути</button>` : ''}` : x.status === 'finished' && canEdit() ? `<div><button class="btn sm" data-hide1="${x.id}" title="Прибрати зі списку сервісу">🗑</button></div>` : ''}${ed && ['active', 'paused'].includes(x.status) ? `<div><button class="btn sm" data-ist="${x.id}" data-to="${x.status === 'active' ? 'paused' : 'active'}" aria-label="${x.status === 'active' ? 'Призупинити' : 'Запустити'}">${x.status === 'active' ? '⏸' : '▶'}</button></div>` : ''}</td>
+          <td>${badge(x.status)}${stockTag(x)}${x.hidden ? `<div class="small muted">прибрано</div>${canEdit() ? `<button class="btn sm" data-unhide="${x.id}" title="Повернути в список сервісу">↩ Повернути</button>` : ''}` : x.status === 'finished' && canEdit() ? `<div><button class="btn sm" data-hide1="${x.id}" title="Прибрати зі списку сервісу">🗑</button></div>` : ''}${ed && ['active', 'paused'].includes(x.status) ? `<div><button class="btn sm" data-ist="${x.id}" data-to="${x.status === 'active' ? 'paused' : 'active'}" aria-label="${x.status === 'active' ? 'Призупинити' : 'Запустити'}">${x.status === 'active' ? '⏸' : '▶'}</button></div>` : ''}</td>
           ${det ? `<td class="nowrap small ad-sep">з ${dd(x.start)}<div class="muted">до ${dd(x.end)}</div></td><td class="r">${n0(x.stat.views)}</td><td class="r">${n0(x.stat.clicks)}</td><td class="r">${ctr(x.stat)}</td><td class="r">${n2(x.stat.cpc)}</td><td class="r nowrap">${uah(x.stat.money)}</td><td class="r">${x.stat.orders}</td><td class="r">${x.stat.orders ? n2(x.stat.cpo) : '—'}</td>` : ''}
           <td class="r nowrap ad-per ad-sep"><b>${perCell(x)}</b></td><td class="r ad-per" title="Усі наші замовлення товару за обраний період (лише продажі), не лише з реклами">${ordCell(x.period.p_orders, x.period.p_sum)}</td><td class="r ad-per">${pclk(x) == null ? '<span class="muted">—</span>' : n0(pclk(x))}</td>
           <td class="r nowrap ad-per small">${todayCell(x)}<div class="muted">${yCell(x)}</div></td><td class="r nowrap ad-per">${drrCell(drrAllOf(x), drr)}</td>
@@ -621,7 +635,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
       $('#adHistC').onclick = () => histDialog(k);
       if ($('#adAddG')) $('#adAddG').onclick = () => goodsDialog(k, again);
       if ($('#adBud')) $('#adBud').onclick = () => askNumber(`Бюджет на день — «${k.title}»`, 'Бюджет на день, грн', k.budget, 'Ставка жодного товару не може бути більшою за бюджет на день.', (v) => saveBudget(k, v, again));
-      if ($('#adCst')) $('#adCst').onclick = () => campStatus(k, k.status === 'active' ? 'paused' : 'active', again);
+      if ($('#adCst')) $('#adCst').onclick = () => { const to = k.status === 'active' ? 'paused' : 'active'; campStatus(k, to, () => { k.status = to; draw(); }); };
       // ставка: клік — поле; зміни копляться й зберігаються всі разом (без перезавантаження після кожної)
       const saveBar = () => { const bar = $('#adSave'); if (bar) { const n = changedN(); bar.hidden = !n; $('#adSaveN').textContent = n; } };
       const wireEdit = (inp) => {
@@ -685,7 +699,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
         const x = byAd.get(b.dataset.ist);
         const pause = b.dataset.to === 'paused';
         if (!(await confirmDanger(pause ? 'Призупинити рекламу товару?' : 'Запустити рекламу товару?', esc(x.name), pause ? 'Призупинити' : 'Запустити'))) return;
-        try { await api('POST', `/api/mp/ads/items/${x.id}`, { account: st.account, campaign: k.id, status: b.dataset.to }); toast(pause ? 'Рекламу товару призупинено' : 'Рекламу товару запущено'); again(); }
+        try { await api('POST', `/api/mp/ads/items/${x.id}`, { account: st.account, campaign: k.id, status: b.dataset.to }); toast(pause ? 'Рекламу товару призупинено' : 'Рекламу товару запущено'); x.status = b.dataset.to; draw(); }
         catch (er) { toast(er.message, true); }
       }));
       // вибір галочками і групові дії (як «Редагувати обрані оголошення» в Розетці)
@@ -693,12 +707,12 @@ export function createMpAdsPage({ can = () => true } = {}) {
       $$('[data-pick]').forEach((cb) => (cb.onchange = () => { const v = Number(cb.dataset.pick); if (cb.checked) picked.add(v); else picked.delete(v); cb.closest('tr').classList.toggle('ad-picked', cb.checked); sync(); }));
       if ($('#adAll')) $('#adAll').onchange = (e) => { for (const x of editable) { if (e.target.checked) picked.add(x.id); else picked.delete(x.id); } draw(); };
       if ($('#adClr')) $('#adClr').onclick = () => { picked.clear(); draw(); };
-      const bulk = async (body, label) => {
+      const bulk = async (body, label, local = null) => {
         const ids = [...picked];
-        let done = 0; const failed = []; const notes = [];
+        let done = 0; const failed = []; const notes = []; const doneIds = [];
         for (let i = 0; i < ids.length; i += 30) {
           const r = await api('POST', '/api/mp/ads/items-bulk', { account: st.account, campaign: k.id, ids: ids.slice(i, i + 30), ...body });
-          done += r.done.length; failed.push(...r.failed); notes.push(...(r.notes || []));
+          done += r.done.length; doneIds.push(...r.done); failed.push(...r.failed); notes.push(...(r.notes || []));
         }
         toast(`${label}: ${done} з ${ids.length}`);
         if (failed.length || notes.length) {
@@ -706,7 +720,8 @@ export function createMpAdsPage({ can = () => true } = {}) {
           modal('Результат групової зміни', `<div class="small">${failed.map((f) => `<div class="ad-r">${esc(name(f.id))}: ${esc(f.error)}</div>`).join('')}${notes.map((n) => `<div class="muted">${esc(n)}</div>`).join('')}</div>`,
             { footer: '<button class="btn primary" data-close>Зрозуміло</button>' });
         }
-        picked.clear(); again();
+        picked.clear();
+        if (local) { local(doneIds); draw(); } else again();
       };
       $$('[data-bk]').forEach((b) => (b.onclick = async () => {
         const kind = b.dataset.bk;
@@ -722,7 +737,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           }
           const pause = kind === 'paused';
           if (!(await confirmDanger(pause ? `Призупинити рекламу ${n} товарів?` : `Запустити рекламу ${n} товарів?`, 'Зміна піде в кабінет Розетки одразу.', pause ? 'Призупинити' : 'Запустити'))) return;
-          await bulk({ status: kind }, pause ? 'Призупинено' : 'Запущено');
+          await bulk({ status: kind }, pause ? 'Призупинено' : 'Запущено', (ids) => ids.forEach((aid) => { const x = byAd.get(String(aid)); if (x) x.status = kind; }));
         } catch (er) { toast(er.message, true); }
       }));
     };
