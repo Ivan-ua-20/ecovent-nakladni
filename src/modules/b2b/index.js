@@ -21,6 +21,7 @@ import { mountB2bCrm } from './crm.js';
 import { mountB2bNewProducts } from './newproducts.js';
 import { mountB2bClaims } from './claims.js';
 import { mountB2bRepair } from './repair.js';
+import { mountB2bRestock } from './restock.js';
 import { mountB2bFeeds } from './feeds.js';
 import { mountB2bApi } from './api.js';
 import { mountB2bNews } from './news.js';
@@ -743,6 +744,7 @@ export function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {}
   mountB2bNpTtn(app, { db, fetchFn, services, myPartner, orders, hooks });
   mountB2bEdits(app, { db, orders, hooks, myPartner, partnerPrice });
   const repair = mountB2bRepair(app, { db, services, myPartner, orders });
+  mountB2bRestock(app, { db, orders, hooks });
   mountB2bClaims(app, { db, services, myPartner, orders, repair });
   mountB2bApi(app, { db, myPartner, tgPartner: orders.tgPartner, CLIENT_STATUS, orderNo, payState, PAY_NAME });
   mountB2bFeeds(app, { db, myPartner, tgPartner: orders.tgPartner, tgGroup: orders.tgGroup, link: orders.link });

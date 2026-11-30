@@ -13,6 +13,7 @@ import { can } from '../../core/auth.js';
 import { addNewOrder, getOrdersBatch, getStatuses, phpSerialize, phpUrlencode } from '../../integrations/lpcrm.js';
 import { CLIENT_STATUS, ORDER_STATUS, CLOSED_SQL, payState, orderNo, overdueDays } from './orders.js';
 import { listFilter } from './filters.js';
+import { isRestockStatus } from './restock.js';
 
 const CRM_REFRESH_MIN = 10;
 const CRM_TRACK_DAYS = 60;
@@ -125,9 +126,10 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     else if (cron) { where.push('created_at > ?'); params.push(since); }
     else { where.push('crm_checked_at < ?', 'created_at > ?'); params.push(border, since); }
     if (partnerId) { where.push('partner_id = ?'); params.push(partnerId); }
-    const rows = await db.all(`SELECT id, crm_id, crm_ext, crm_status, partner_id, client_name FROM b2b_orders WHERE ${where.join(' AND ')} ORDER BY crm_checked_at LIMIT ${cron ? 500 : 100}`, params);
+    const rows = await db.all(`SELECT id, crm_id, crm_ext, crm_status, partner_id, client_name, supply_id, restock_state FROM b2b_orders WHERE ${where.join(' AND ')} ORDER BY crm_checked_at LIMIT ${cron ? 500 : 100}`, params);
     const changed = []; // [замовлення, старий статус, новий]
     const linked = []; // замовлення, що щойно отримали номер у CRM
+    const restock = []; // у LP-CRM «Повернуто на склад» — у чергу «повернути товар у закупівлю» (restock.js)
     if (!rows.length) return;
     const { creds } = await crmConfig();
     if (!creds.subdomain || !creds.key) return;
@@ -150,6 +152,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
           const name = o ? String((names[s]?.name ?? names[s]) || s || '—').trim() : 'Не знайдено в CRM';
           const num = o && /^\d+$/.test(String(o.id ?? '')) ? String(o.id) : r.crm_id;
           const same = name === (r.crm_status || '') && (num || '') === (r.crm_id || '');
+          if (o && isRestockStatus(s, name) && r.supply_id && !r.restock_state) restock.push(r);
           if (cron && same) continue; // фоново — пишемо лише зміни (менше записів у базу)
           // зміна статусу чи № у LP-CRM — і updated_at (API партнерів синхронізує за ним)
           st.push(same ? [`UPDATE b2b_orders SET crm_checked_at = ? WHERE id = ?`, [now, r.id]]
@@ -169,6 +172,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
       }
     }
     for (const [id, num] of linked) await hooks.crmLinked?.(id, num).catch(() => 0);
+    if (restock.length) await hooks.restockSeen?.(restock).catch(() => 0);
     // номер з'явився — можливо, вся закупівля вже в роботі
     if (linked.length) {
       const sup = await db.all(`SELECT DISTINCT supply_id FROM b2b_orders WHERE id IN (SELECT value FROM json_each(?)) AND supply_id IS NOT NULL`, [JSON.stringify(linked.map(([id]) => id))]);
@@ -518,7 +522,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     const since = new Date(Date.now() - 180 * 86400000).toISOString();
     const rows = await db.all(
       `SELECT s.id, s.status, s.created_at, s.total, s.invoice_no, i.product_id, i.name, i.article, i.price, i.qty,
-         COALESCE((SELECT SUM(ci.qty) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
+         COALESCE((SELECT SUM(ci.qty - COALESCE(ci.restocked, 0)) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
            WHERE co.supply_id = s.id AND co.kind = 'client' AND co.status != 'cancelled' AND ci.product_id = i.product_id), 0) AS used
        FROM b2b_orders s JOIN b2b_order_items i ON i.order_id = s.id
        WHERE s.partner_id = ? AND s.kind = 'supply' AND s.status NOT IN ('cancelled', 'open', 'draft', 'confirm') AND COALESCE(s.delivery, 'np') NOT IN ('pickup', 'warehouse') AND s.created_at > ? ORDER BY s.id DESC, i.id`, [p.id, since],
@@ -707,7 +711,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     const since = new Date(Date.now() - 365 * 86400000).toISOString();
     const rows = await db.all(
       `SELECT s.id, s.status, i.product_id, i.name, i.article, i.price, i.rrp, i.qty,
-         COALESCE((SELECT SUM(ci.qty) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
+         COALESCE((SELECT SUM(ci.qty - COALESCE(ci.restocked, 0)) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
            WHERE co.supply_id = s.id AND co.kind = 'client' AND co.status != 'cancelled' AND co.id != ? AND ci.product_id = i.product_id), 0) AS used
        FROM b2b_orders s JOIN b2b_order_items i ON i.order_id = s.id
        WHERE s.partner_id = ? AND s.kind = 'supply' AND s.status NOT IN ('cancelled', 'open', 'draft', 'confirm') AND COALESCE(s.delivery, 'np') NOT IN ('pickup', 'warehouse')
@@ -756,6 +760,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     let o = await orderOf(c.req.param('id'));
     if (o.kind !== 'client') throw fail(404, 'Замовлення не знайдено.');
     if (o.status === 'cancelled') throw fail(400, 'Замовлення скасовано.');
+    if (o.restock_state === 'done') throw fail(400, 'Товар цього замовлення вже повернуто в закупівлю — спершу скасуйте повернення, потім змінюйте.');
     const p = await db.get(`SELECT * FROM b2b_partners WHERE id = ?`, [o.partner_id]);
     const b = await c.req.json();
     const f = clientFields(b);
@@ -960,6 +965,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     nosupply: `(o.supply_id IS NULL OR s.status = 'open') AND o.status != 'cancelled'`,
     cancelled: `o.status = 'cancelled'`,
     urgent: `o.urgent = 1 AND o.status != 'cancelled'`,
+    restock: `o.restock_state = 'wait' AND o.status != 'cancelled'`,
   };
   app.get('/api/b2b/clients', async (c) => {
     need(c, 'b2b.admin');
@@ -979,7 +985,8 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
        WHERE ${where.join(' AND ')} ORDER BY (o.urgent = 1 AND o.status = 'new') DESC, o.id DESC LIMIT 300`, params,
     );
     const cnt = await db.get(`SELECT SUM(o.status = 'new') AS new, SUM(o.status = 'crm') AS crm, SUM((o.supply_id IS NULL OR s.status = 'open') AND o.status != 'cancelled') AS nosupply,
-      SUM(o.status = 'cancelled') AS cancelled, SUM(o.status = 'returned') AS returned, SUM(o.urgent = 1 AND o.status != 'cancelled') AS urgent FROM b2b_orders o LEFT JOIN b2b_orders s ON s.id = o.supply_id WHERE o.kind = 'client'`);
+      SUM(o.status = 'cancelled') AS cancelled, SUM(o.status = 'returned') AS returned, SUM(o.urgent = 1 AND o.status != 'cancelled') AS urgent,
+      SUM(o.restock_state = 'wait' AND o.status != 'cancelled') AS restock FROM b2b_orders o LEFT JOIN b2b_orders s ON s.id = o.supply_id WHERE o.kind = 'client'`);
     return c.json({ rows: rows.map(publicOrder), counts: cnt || {}, crm: (await crmConfig()).on, crm_statuses: await crmStatuses(pid || null) });
   });
 

@@ -116,9 +116,10 @@ const addDaysTo = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 8640
 export const overdueDays = (o) => (o.due_date && ['pay_wait', 'partial'].includes(o.status) && o.due_date < today()
   ? Math.round((Date.parse(`${today()}T12:00:00Z`) - Date.parse(`${o.due_date}T12:00:00Z`)) / 86400000) : 0);
 // «Закрито»: усі товари закупівлі розписано на замовлення клієнтів (не скасовані) — залишку немає.
+// Одиниці, повернуті в закупівлю після відмови клієнта (b2b_order_items.restocked), розписаними не вважаються.
 export const CLOSED_SQL = `(o.kind = 'supply' AND o.status NOT IN ('open', 'cancelled', 'draft', 'confirm')
   AND EXISTS (SELECT 1 FROM b2b_order_items i WHERE i.order_id = o.id)
-  AND NOT EXISTS (SELECT 1 FROM b2b_order_items i WHERE i.order_id = o.id AND i.qty > COALESCE((SELECT SUM(ci.qty) FROM b2b_order_items ci
+  AND NOT EXISTS (SELECT 1 FROM b2b_order_items i WHERE i.order_id = o.id AND i.qty > COALESCE((SELECT SUM(ci.qty - COALESCE(ci.restocked, 0)) FROM b2b_order_items ci
     JOIN b2b_orders co ON co.id = ci.order_id WHERE co.supply_id = o.id AND co.kind = 'client' AND co.status != 'cancelled' AND ci.product_id = i.product_id), 0)))`;
 // Спосіб отримання закупівлі: товари розписуються на замовлення клієнтів (Нова пошта) або партнер забирає все сам.
 export const DELIVERY = { np: 'Відправка клієнтам (Нова пошта)', pickup: 'Самовивіз — партнер забирає всю закупівлю зі складу',
@@ -733,8 +734,10 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
   async function supplyLeft(supplyId, exceptId = 0) {
     return db.all(
       `SELECT i.product_id, i.name, i.article, i.price, i.rrp, i.qty,
-        COALESCE((SELECT SUM(ci.qty) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
-          WHERE co.supply_id = i.order_id AND co.kind = 'client' AND co.status != 'cancelled' AND co.id != ? AND ci.product_id = i.product_id), 0) AS used
+        COALESCE((SELECT SUM(ci.qty - COALESCE(ci.restocked, 0)) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
+          WHERE co.supply_id = i.order_id AND co.kind = 'client' AND co.status != 'cancelled' AND co.id != ? AND ci.product_id = i.product_id), 0) AS used,
+        COALESCE((SELECT SUM(ci.restocked) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
+          WHERE co.supply_id = i.order_id AND co.kind = 'client' AND co.status != 'cancelled' AND ci.product_id = i.product_id), 0) AS restocked
        FROM b2b_order_items i WHERE i.order_id = ? ORDER BY i.id`, [exceptId, supplyId],
     ).then(aggLines);
   }
@@ -743,11 +746,11 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
       o = { ...o, supply_status: (await db.get(`SELECT status FROM b2b_orders WHERE id = ?`, [o.supply_id]))?.status || '' };
     }
     const [items, files, history, clients] = await Promise.all([
-      db.all(`SELECT product_id, name, article, qty, price, rrp FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [o.id]),
+      db.all(`SELECT product_id, name, article, qty, price, rrp, COALESCE(restocked, 0) AS restocked FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [o.id]),
       db.all(`SELECT f.id, f.kind, f.name, f.mime, f.size, f.created_by, f.created_at, f.doc_type, t.name AS doc_name
         FROM b2b_files f LEFT JOIN b2b_doc_types t ON t.id = f.doc_type WHERE f.order_id = ? ORDER BY f.id`, [o.id]),
       db.all(`SELECT at, user_name, action FROM b2b_order_log WHERE order_id = ? ORDER BY id DESC LIMIT 100`, [o.id]),
-      o.kind === 'supply' ? db.all(`SELECT id, status, client_name, total, created_at FROM b2b_orders WHERE supply_id = ? AND kind = 'client' ORDER BY id DESC`, [o.id]) : [],
+      o.kind === 'supply' ? db.all(`SELECT id, status, client_name, total, created_at, restock_state FROM b2b_orders WHERE supply_id = ? AND kind = 'client' ORDER BY id DESC`, [o.id]) : [],
     ]);
     const out = { order: publicOrder(o), items, files: files.map((f) => ({ ...f, kind_name: f.doc_name || FILE_KIND[f.kind] || f.kind })), history };
     if (o.kind === 'supply') {
