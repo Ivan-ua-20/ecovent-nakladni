@@ -19141,34 +19141,69 @@ var J3 = (a) => JSON.stringify(a);
 var CHECK_MS = 10 * 6e4;
 var CRM_FROM_STATUS = "26";
 var MP_OFFICE = "5";
+var PAY_NAMES = { 1: "\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E", 2: "\u041F\u0435\u0440\u0435\u0434\u043E\u043F\u043B\u0430\u0442\u0430", 14: "RozetkaPay", 15: "\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 Rozetka", 16: "\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 NovaPay", 17: "\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 \u0423\u043A\u0440\u043F\u043E\u0448\u0442\u0430", 18: "\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 Meest" };
 var COD_RE = /отриман|післяплат|наложен|готівк|cash/i;
+var NOCASH_RE = /безготівк|на рахунок|no_cash|рахунок продавця/i;
 var fmtAt = (s3) => {
   const v = String(s3 || "");
   return v.length >= 16 ? `${v.slice(8, 10)}.${v.slice(5, 7)}.${v.slice(0, 4)} ${v.slice(11, 19)}` : v;
 };
-var money2 = (n) => `${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString("uk-UA").replace(/ /g, " ")} \u0433\u0440\u043D`;
-var PAY_NAMES = { 14: "RozetkaPay", 15: "\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 RozetkaPay", 16: "\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 NovaPay", 18: "\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 Meest" };
-function crmPayment(o) {
-  const type = String(o.pay_type || "").trim();
-  const cod = !o.paid && COD_RE.test(type);
-  const deliv = String(o.delivery || "");
-  if (cod) {
-    const [payment, via] = /нова\s*пошт|nova\s*po/i.test(deliv) ? ["16", "NovaPay (\u041D\u043E\u0432\u0430 \u043F\u043E\u0448\u0442\u0430)"] : /meest|міст/i.test(deliv) ? ["18", "Meest"] : ["15", "RozetkaPay"];
-    return { payment, cod: true, text: `\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 (\u043D\u0430\u043B\u043E\u0436\u043A\u0430) ${money2(o.total)} \u2014 \u043E\u043F\u043B\u0430\u0442\u0430 \u043F\u0440\u0438 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u0456, ${via}. \u0421\u043F\u043E\u0441\u0456\u0431 \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456: ${type || "\u2014"}${o.pay_status ? `, ${o.pay_status}` : ""}` };
-  }
-  return { payment: "14", cod: false, text: `${o.paid ? "\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E \u043E\u0434\u0440\u0430\u0437\u0443 \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456" : "\u041E\u043F\u043B\u0430\u0442\u0430 \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456, \u0449\u0435 \u043D\u0435 \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u043E"} (RozetkaPay): ${type || "\u0441\u043F\u043E\u0441\u0456\u0431 \u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E"}, ${money2(o.total)}${o.pay_status && !o.paid ? ` \u2014 ${o.pay_status}` : ""}` };
+var money2 = (n) => `${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString("uk-UA").replace(/ /g, " ")} \u0433\u0440\u043D`;
+var DELIVERY_NAMES = { np: "\u041D\u043E\u0432\u0430 \u043F\u043E\u0448\u0442\u0430", rd: "ROZETKA Delivery", ukr: "\u0423\u043A\u0440\u043F\u043E\u0448\u0442\u0430", me: "Meest" };
+function deliveryKey(delivery) {
+  const s3 = String(delivery || "");
+  if (/rozetka|розетк/i.test(s3)) return "rd";
+  if (/нов[аі]\s*(пошт|почт)|nova\s*po/i.test(s3)) return "np";
+  if (/укр\s*(пошт|почт)|ukr\s*po/i.test(s3)) return "ukr";
+  if (/meest|міст|мист/i.test(s3)) return "me";
+  return "";
 }
-function crmComment(o, shop = "") {
+var COD_BY = { rd: ["15", "ROZETKA Delivery"], np: ["16", "NovaPay (\u041D\u043E\u0432\u0430 \u043F\u043E\u0448\u0442\u0430)"], ukr: ["17", "\u0423\u043A\u0440\u043F\u043E\u0448\u0442\u0430"], me: ["18", "Meest"] };
+function crmPayment(o, { info = null, accountPaid = false, by = "" } = {}) {
+  const type = String(o.pay_type || "").trim();
+  const code = String(info?.code || "");
+  const method = String(info?.method || "").trim();
+  const status = String(info?.status || o.pay_status || "").trim();
+  const paid = Boolean(o.paid) || /^оплачен/i.test(status);
+  const how = [type, method && method !== type ? method : ""].filter(Boolean).join(", ") || "\u0441\u043F\u043E\u0441\u0456\u0431 \u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E";
+  if (code === "no_cash" || !code && NOCASH_RE.test(type)) {
+    return accountPaid ? { payment: "1", cod: false, account: true, text: `\u0411\u0435\u0437\u0433\u043E\u0442\u0456\u0432\u043A\u043E\u0432\u0438\u0439 \u0440\u043E\u0437\u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043D\u0430 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043F\u0440\u043E\u0434\u0430\u0432\u0446\u044F (${how}), ${money2(o.total)} \u2014 \u043E\u043F\u043B\u0430\u0442\u0443 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432(\u043B\u0430) ${by || "\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440"}` } : { payment: "2", cod: false, account: true, text: `\u0411\u0435\u0437\u0433\u043E\u0442\u0456\u0432\u043A\u043E\u0432\u0438\u0439 \u0440\u043E\u0437\u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043D\u0430 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043F\u0440\u043E\u0434\u0430\u0432\u0446\u044F (${how}), ${money2(o.total)} \u2014 \u043E\u043F\u043B\u0430\u0442\u0443 \u0449\u0435 \u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E` };
+  }
+  if (!paid && (code === "cash" || !code && COD_RE.test(type))) {
+    const [payment, via] = COD_BY[deliveryKey(o.delivery)] || COD_BY.rd;
+    return { payment, cod: true, account: false, text: `\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 (\u043D\u0430\u043B\u043E\u0436\u043A\u0430) ${money2(o.total)} \u2014 \u043E\u043F\u043B\u0430\u0442\u0430 \u043F\u0440\u0438 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u0456, ${via}. \u0421\u043F\u043E\u0441\u0456\u0431 \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456: ${how}${status ? `, ${status}` : ""}` };
+  }
+  const when = paid && info?.paid_at ? ` ${fmtAt(info.paid_at)}` : "";
+  return {
+    payment: "14",
+    cod: false,
+    account: false,
+    text: `${paid ? `\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456${when}` : "\u041E\u043F\u043B\u0430\u0442\u0430 \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456, \u0449\u0435 \u043D\u0435 \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u043E"} (RozetkaPay): ${how}, ${money2(o.total)}, \u0441\u0442\u0430\u0442\u0443\u0441 \u043E\u043F\u043B\u0430\u0442\u0438: ${status || (paid ? "\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E" : "\u043D\u0435\u043C\u0430\u0454")}`
+  };
+}
+function payInfoOf(raw2) {
+  const p = raw2?.payment;
+  if (!p || typeof p !== "object") return null;
+  const st = p.payment_status || null;
+  return {
+    code: String(p.payment_type || ""),
+    method: String(p.payment_method_name || "").trim().slice(0, 120),
+    status: String(st?.title || "").trim().slice(0, 80),
+    paid_at: st?.name === "paid" || /^оплачен/i.test(String(st?.title || "")) ? String(st?.created_at || "").slice(0, 19) : ""
+  };
+}
+function crmComment(o, shop = "", pay = crmPayment(o)) {
   return [
     `Rozetka ${o.number}${shop ? ` \xB7 ${shop}` : ""}`,
     `\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0456\u0434 ${fmtAt(o.created_at)}`,
-    `\u041E\u043F\u043B\u0430\u0442\u0430: ${crmPayment(o).text}`,
+    `\u041E\u043F\u043B\u0430\u0442\u0430: ${pay.text}`,
     o.delivery ? `\u0414\u043E\u0441\u0442\u0430\u0432\u043A\u0430: ${o.delivery}` : "",
     o.recipient && o.recipient !== o.customer ? `\u041E\u0442\u0440\u0438\u043C\u0443\u0432\u0430\u0447: ${o.recipient}${o.recipient_phone ? ` ${o.recipient_phone}` : ""}` : "",
     o.comment ? `\u041A\u043E\u043C\u0435\u043D\u0442\u0430\u0440 \u043F\u043E\u043A\u0443\u043F\u0446\u044F: ${o.comment}` : ""
   ].filter(Boolean).join("\n");
 }
 var FLOW_DEFAULT = { check: true, newItem: true };
+var DELIVERY_DEFAULT = { np: "1", rd: "", ukr: "", me: "" };
 var r22 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 function partsToLines(parts, qty, price) {
   const q = Math.max(1, Number(qty) || 1);
@@ -19182,7 +19217,7 @@ function partsToLines(parts, qty, price) {
   ];
 }
 function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
-}, rzOrderOf, items, shopsOf = async () => ({}) }) {
+}, rzOrderOf, items, shopsOf = async () => ({}), payInfo = async () => null }) {
   const flowOf = async () => {
     try {
       return { ...FLOW_DEFAULT, ...JSON.parse((await db.get(`SELECT value FROM settings WHERE key = 'mp_crm_flow'`))?.value || "{}") };
@@ -19204,6 +19239,26 @@ function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
     }
   };
   const key = (o) => `${o.account_id}:${o.id}`;
+  const delivMap = async () => {
+    try {
+      return { ...DELIVERY_DEFAULT, ...JSON.parse((await db.get(`SELECT value FROM settings WHERE key = 'mp_crm_delivery'`))?.value || "{}") };
+    } catch {
+      return { ...DELIVERY_DEFAULT };
+    }
+  };
+  const crmDelivery = (o, map, cfg = {}) => {
+    const k = deliveryKey(o.delivery);
+    const id = k && map[k] || cfg.delivery || "";
+    return { key: k, name: DELIVERY_NAMES[k] || String(o.delivery || ""), id: String(id), missing: Boolean(k && !map[k] && !cfg.delivery) };
+  };
+  const freshPay = async (o) => {
+    try {
+      return await payInfo(o);
+    } catch (e) {
+      if (e.pending) throw e;
+      return null;
+    }
+  };
   app.get("/api/mp/crm/settings", async (c) => {
     need(c, "market.view");
     return c.json({ configured: Boolean(await creds()), shops: await shopCfgAll() });
@@ -19231,6 +19286,23 @@ function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
     all[acc] = { office, site: String(b.site ?? "").trim().slice(0, 120), delivery: String(b.delivery ?? "").trim().slice(0, 20), field1: String(b.field1 ?? "").trim().slice(0, 120) };
     await db.run(`INSERT INTO settings (key, value) VALUES ('mp_crm_shops', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [J3(all)]);
     return c.json({ ok: true, shops: all });
+  });
+  app.get("/api/mp/crm/delivery", async (c) => {
+    need(c, "market.view");
+    return c.json(await delivMap());
+  });
+  app.put("/api/mp/crm/delivery", async (c) => {
+    need(c, "api");
+    const b = await c.req.json().catch(() => ({}));
+    const next = await delivMap();
+    for (const k of Object.keys(DELIVERY_NAMES)) {
+      if (b[k] === void 0) continue;
+      const v = String(b[k] ?? "").trim();
+      if (v && !/^\d{1,10}$/.test(v)) throw fail(400, `ID \u0441\u043B\u0443\u0436\u0431\u0438 \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0438 \xAB${DELIVERY_NAMES[k]}\xBB \u2014 \u043B\u0438\u0448\u0435 \u0446\u0438\u0444\u0440\u0438 (\u044F\u043A \u0443 LP-CRM \u2192 \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u0421\u043B\u0443\u0436\u0431\u0438 \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0438).`);
+      next[k] = v;
+    }
+    await db.run(`INSERT INTO settings (key, value) VALUES ('mp_crm_delivery', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [J3(next)]);
+    return c.json(next);
   });
   const learn = async (mp, o, crmOrder) => {
     const list = JSON.parse(o.items || "[]");
@@ -19291,16 +19363,18 @@ function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
   app.get("/api/mp/crm/prefill/:account/:id", async (c) => {
     need(c, "market.edit");
     const o = await rzOrderOf({ account: c.req.param("account"), id: c.req.param("id") }, c);
-    const [goods, all, flow, configured, shop] = await Promise.all([orderGoods(o), shopCfgAll(), flowOf(), creds(), shopName(o.account_id)]);
+    const [goods, all, flow, configured, shop, dmap, info] = await Promise.all([orderGoods(o), shopCfgAll(), flowOf(), creds(), shopName(o.account_id), delivMap(), freshPay(o)]);
     const cfg = all[String(o.account_id)] || {};
-    const pay = crmPayment(o);
+    const pay = crmPayment(o, { info });
+    const paid = pay.account ? crmPayment(o, { info, accountPaid: true, by: userName8(c.get("user")) }) : null;
     return c.json({
       items: goods,
       shop: cfg,
       shop_name: shop,
       configured: Boolean(configured),
       flow,
-      pay: { id: pay.payment, name: PAY_NAMES[pay.payment], cod: pay.cod },
+      pay: { id: pay.payment, name: PAY_NAMES[pay.payment], cod: pay.cod, account: pay.account, text: pay.text, ...paid ? { paid: { id: paid.payment, name: PAY_NAMES[paid.payment], text: paid.text } } : {} },
+      delivery: crmDelivery(o, dmap, cfg),
       office: { id: MP_OFFICE, name: "\u041C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0438" },
       created_at: o.created_at,
       total: Number(o.total) || 0,
@@ -19311,7 +19385,7 @@ function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
         address: [o.address, o.ttn ? `\u0422\u0422\u041D ${o.ttn}` : ""].filter(Boolean).join(", "),
         site: cfg.site || new URL(c.req.url).host,
         field1: cfg.field1 || "",
-        comment: crmComment(o, shop)
+        comment: crmComment(o, shop, pay)
       }
     });
   });
@@ -19345,6 +19419,7 @@ function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
     const cr = await creds();
     if (!cr) throw fail(400, "\u041D\u0435 \u043D\u0430\u043B\u0430\u0448\u0442\u043E\u0432\u0430\u043D\u043E LP-CRM \u0443 \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445\xBB.");
     const cfg = (await shopCfgAll())[String(o.account_id)] || {};
+    const [info, dmap] = await Promise.all([freshPay(o), delivMap()]);
     let lines = (Array.isArray(b.items) ? b.items : []).slice(0, 50).map((x) => ({
       item_id: String(x.item_id || ""),
       product_id: Number(x.product_id) || 0,
@@ -19364,8 +19439,11 @@ function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
     const claim = await db.run(`UPDATE mp_orders SET crm_code = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ? AND crm_code = '' AND crm_id = ''`, [code, o.account_id, o.id]);
     if (!claim.changes) throw fail(409, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0436\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u0454\u0442\u044C\u0441\u044F \u0432 LP-CRM.");
     const shop = await shopName(o.account_id) || String(b.shop_name || "").slice(0, 80);
-    const pay = crmPayment(o);
-    const comment = over("comment", 3e3) || crmComment(o, shop);
+    const by = userName8(c.get("user"));
+    const pay = crmPayment(o, { info, accountPaid: b.account_paid === true, by });
+    let comment = over("comment", 3e3) || crmComment(o, shop, pay);
+    if (pay.payment === "1" && !comment.includes(pay.text)) comment = `${comment}
+\u041E\u043F\u043B\u0430\u0442\u0430: ${pay.text}`.slice(0, 3e3);
     const phone = (over("phone", 30) ?? "").replace(/\D/g, "") || String(o.phone || o.recipient_phone || "").replace(/\D/g, "");
     const host = cfg.site || new URL(c.req.url).host;
     let res;
@@ -19377,7 +19455,7 @@ function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
         bayer_name: over("bayer_name", 120) || o.customer || o.recipient || "",
         phone,
         comment,
-        delivery: cfg.delivery || "",
+        delivery: crmDelivery(o, dmap, cfg).id,
         delivery_adress: over("address", 300) || [o.address, o.ttn ? `\u0422\u0422\u041D ${o.ttn}` : ""].filter(Boolean).join(", "),
         site: host,
         additional_1: cfg.field1 || "",
@@ -19397,7 +19475,6 @@ function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
       const found = await getOrdersBatch(fetchFn, cr, [code]).catch(() => []);
       crmId = String(found.find((x) => String(x.order_id) === code)?.id || "");
     }
-    const by = userName8(c.get("user"));
     const st = [[
       `UPDATE mp_orders SET crm_id = ?, crm_at = ?, crm_by = ?, crm_status = '\u041D\u043E\u0432\u0456', crm_checked_at = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`,
       [crmId, nowIso(), `\u0441\u0442\u0432\u043E\u0440\u0438\u0432(\u043B\u0430) ${by}`, nowIso(), o.account_id, o.id]
@@ -22514,7 +22591,8 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     return o;
   };
   const items = mountMarketItems({ db, services, onCron });
-  mountMarketCrm(app, { db, fetchFn, services, onCron, rzOrderOf, items, shopsOf });
+  const payInfo = async (o) => payInfoOf(await rzCall(await accOf("rozetka", o.account_id), (t) => rzGetOrder(fetchFn, t, o.id, "payment")));
+  mountMarketCrm(app, { db, fetchFn, services, onCron, rzOrderOf, items, shopsOf, payInfo });
   mountMarketRemind(app, { db, services, onCron, shopsOf, kyivDT, failed: RZ_FAILED, rzOrderOf, shared: shared2, clock: shared2.clock });
   const markAsked = async (o, user, via) => {
     const at = nowIso();
