@@ -7,7 +7,7 @@ import { shopAllowed, accessOf } from '../../core/auth.js';
 import { rzOrdersSearch, rzItemComments, rzSuccessStatuses, rzOrderChat, rzSendMessage, rzMessageCounts, rzUnreadChats, rzSetOrderStatus, rzGetOrder, rzAdsGet } from '../../integrations/rozetka.js';
 import { promOrders } from '../../integrations/prom.js';
 import { epcOrdersPage } from '../../integrations/epicentr.js';
-import { mountMarketCrm } from './crm.js';
+import { mountMarketCrm, payInfoOf } from './crm.js';
 import { mountMarketTtn } from './ttn.js';
 import { mountRzPersonal } from './rzme.js';
 import { mountMarketAds } from './ads.js';
@@ -833,7 +833,9 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     return o;
   };
   const items = mountMarketItems({ db, services, onCron });
-  mountMarketCrm(app, { db, fetchFn, services, onCron, rzOrderOf, items, shopsOf });
+  // оплата замовлення з Розетки (спосіб, статус, коли оплачено) — для виду оплати й коментаря в LP-CRM
+  const payInfo = async (o) => payInfoOf(await rzCall(await accOf('rozetka', o.account_id), (t) => rzGetOrder(fetchFn, t, o.id, 'payment')));
+  mountMarketCrm(app, { db, fetchFn, services, onCron, rzOrderOf, items, shopsOf, payInfo });
   mountMarketRemind(app, { db, services, onCron, shopsOf, kyivDT, failed: RZ_FAILED, rzOrderOf, shared, clock: shared.clock });
   const markAsked = async (o, user, via) => {
     const at = nowIso();

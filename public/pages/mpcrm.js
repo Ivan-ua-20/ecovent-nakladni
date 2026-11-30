@@ -134,9 +134,12 @@ function checkData({ o, pre, goods: start, canSettings }) {
         <label class="f"><span>Адреса</span><input data-f="address" value="${esc(s.address)}"></label></section>
       <section class="mpc-box"><p class="mpc-cap">LP-CRM</p>
         <dl class="mpc-kv"><dt>Відділ</dt><dd><span class="badge info">${esc(pre.office.id)} · ${esc(pre.office.name)}</span></dd>
-          <dt>Вид оплати</dt><dd><span class="badge ok">${esc(pre.pay.id)} · ${esc(pre.pay.name)}</span></dd>
+          <dt>Вид оплати</dt><dd><span class="badge ok" data-pay>${esc(pre.pay.id)} · ${esc(pre.pay.name)}</span></dd>
+          <dt>Доставка</dt><dd>${pre.delivery?.id ? `<span class="badge info">${esc(pre.delivery.id)} · ${esc(pre.delivery.name || s.delivery || '')}</span>` : `<span class="badge warn">не задано</span>`}</dd>
           <dt>Сайт</dt><dd>${esc(s.site || '—')}</dd>${s.field1 ? `<dt>Додаткове поле 1</dt><dd>${esc(s.field1)}</dd>` : ''}
-          <dt>Статус</dt><dd>Нові</dd></dl></section>
+          <dt>Статус</dt><dd>Нові</dd></dl>
+        ${pre.delivery?.missing ? `<div class="small mpc-bad" style="margin-top:6px">ID служби «${esc(pre.delivery.name)}» у LP-CRM не задано — замовлення піде без служби доставки. Задати: Маркетплейси → Налаштування → Передача в LP-CRM.</div>` : ''}
+        ${pre.pay.account ? `<label class="check small" style="margin-top:8px"><input type="checkbox" data-paid> <span><b>Клієнт оплатив на рахунок</b> — гроші надійшли (перевірте виписку). Тоді вид оплати «1 · Оплачено», інакше «2 · Передоплата».</span></label>` : ''}</section>
       <section class="mpc-box mpc-wide"><p class="mpc-cap" style="display:flex;justify-content:space-between;align-items:center">Товари <button type="button" class="btn sm" data-edit>Змінити товари</button></p><div data-lines></div></section>
       <section class="mpc-box mpc-wide"><p class="mpc-cap">Коментар у LP-CRM</p><textarea data-f="comment" rows="6">${esc(s.comment)}</textarea></section>
     </div>`;
@@ -150,6 +153,15 @@ function checkData({ o, pre, goods: start, canSettings }) {
         <tr class="mpc-total"><td colspan="4" class="r">Разом${Math.abs(total - (pre.total || total)) > 0.01 ? ` <span class="small mpc-bad">(на Розетці ${uah(pre.total)})</span>` : ''}</td><td class="r">${uah(total)}</td></tr></tbody></table>`;
     };
     draw();
+    // безготівковий: галочка «оплатив на рахунок» змінює вид оплати й рядок «Оплата:» у коментарі
+    const paidBox = $('[data-paid]', el);
+    if (paidBox) paidBox.onchange = () => {
+      const p = paidBox.checked ? pre.pay.paid : pre.pay;
+      $('[data-pay]', el).textContent = `${p.id} · ${p.name}`;
+      const ta = $('[data-f="comment"]', el);
+      const from = paidBox.checked ? pre.pay.text : pre.pay.paid.text;
+      if (ta.value.includes(`Оплата: ${from}`)) ta.value = ta.value.replace(`Оплата: ${from}`, `Оплата: ${p.text}`);
+    };
     $('[data-edit]', el).onclick = async () => {
       const r = await confirmGoods({ account: o.account_id, number: o.number, shop: pre.shop_name, goods, first: false });
       if (r) { goods = r; draw(); }
@@ -158,7 +170,7 @@ function checkData({ o, pre, goods: start, canSettings }) {
       if (linesOf(goods).some((l) => l.price < 0)) { toast('Ціна основного товару менше нуля — змініть товари', true); return; }
       e.currentTarget.disabled = true;
       const val = (k) => $(`[data-f="${k}"]`, el).value;
-      finish({ goods, hide: Boolean($('[data-hide]', el)?.checked), over: { bayer_name: val('bayer_name'), phone: val('phone'), address: val('address'), comment: val('comment') } });
+      finish({ goods, hide: Boolean($('[data-hide]', el)?.checked), over: { account_paid: Boolean(paidBox?.checked), bayer_name: val('bayer_name'), phone: val('phone'), address: val('address'), comment: val('comment') } });
     };
   });
 }
@@ -177,7 +189,8 @@ export async function crmCreateFlow(o, { can, done }) {
     goods = goods.map((g) => r.find((x) => x.item_id === g.item_id) || g);
   }
   let over = {};
-  if (pre.flow.check || linesOf(goods).some((l) => l.price < 0)) {
+  // безготівковий — вікно завжди: лише менеджер може підтвердити, що гроші на рахунку
+  if (pre.flow.check || pre.pay.account || linesOf(goods).some((l) => l.price < 0)) {
     const r = await checkData({ o, pre, goods, canSettings: can('api') });
     if (!r) return;
     goods = r.goods;
@@ -212,14 +225,22 @@ export function createMpSettingsPage({ can }) {
   }
 
   async function tabCrm(body) {
-    const f = await api('GET', '/api/mp/crm/flow');
+    const [f, dv] = await Promise.all([api('GET', '/api/mp/crm/flow'), api('GET', '/api/mp/crm/delivery')]);
     const dis = can('api') ? '' : 'disabled';
     const row = (k, title, text) => `<div class="mpc-set"><label class="switch"><input type="checkbox" data-k="${k}" ${f[k] ? 'checked' : ''} ${dis} aria-label="${esc(title)}"><span></span></label><div><b>${title}</b><div class="small muted">${text}</div></div></div>`;
     body.innerHTML = `<section class="card mpc-card">
         ${row('check', 'Вікно «Перевірте, що піде в LP-CRM»', 'Перед кожним створенням показувати всі дані: покупця, телефон, доставку, відділ, вид оплати, товари з цінами й коментар. Їх можна виправити.')}
         ${row('newItem', 'Підтвердження нового товару', 'Коли товар з маркетплейсу передається в LP-CRM уперше — спитати, який товар LP-CRM (або кілька) підставити. Окремо для кожного магазину. Вимикати не радимо: товар без прив\'язки однаково доведеться обрати.')}
-        <div class="mpc-set"><span class="badge">завжди</span><div class="small muted">Відділ <b>5 · Маркетплейси</b>. Вид оплати: 14 RozetkaPay (оплачено на Розетці), 15 післяплата RozetkaPay, 16 післяплата NovaPay (Нова пошта), 18 післяплата Meest. У коментар — номер, дата й час замовлення, повна інформація про оплату.</div></div>
+        <div class="mpc-set"><span class="badge">завжди</span><div class="small muted">Відділ <b>5 · Маркетплейси</b>. Вид оплати: <b>14</b> RozetkaPay — оплачено на Розетці (картка, Apple / Google Pay, частинами, кредит); оплата при отриманні: <b>15</b> Післяплата Rozetka (ROZETKA Delivery), <b>16</b> Післяплата NovaPay (Нова пошта), <b>17</b> Укрпошта, <b>18</b> Meest; безготівковий на рахунок: <b>1</b> Оплачено — лише коли менеджер поставив галочку «Клієнт оплатив на рахунок», інакше <b>2</b> Передоплата. У коментар — номер, дата й час замовлення, коли, як і скільки оплачено, статус оплати.</div></div>
+        <form class="mpc-set" id="mpcDeliv" style="flex-wrap:wrap"><div style="flex-basis:100%"><b>Служби доставки в LP-CRM</b><div class="small muted">ID з LP-CRM → Налаштування → Служби доставки. Служба ставиться за доставкою в замовленні; порожньо — береться з «LP-CRM магазинів».</div></div>
+          ${[['np', 'Нова пошта'], ['rd', 'ROZETKA Delivery'], ['ukr', 'Укрпошта'], ['me', 'Meest']].map(([k, t]) => `<label class="f" style="width:150px"><span>${t}</span><input name="${k}" inputmode="numeric" value="${esc(dv[k] || '')}" ${dis}></label>`).join('')}
+          ${can('api') ? '<button type="submit" class="btn primary sm" style="align-self:flex-end">Зберегти</button>' : ''}</form>
       </section>`;
+    $('#mpcDeliv', body).onsubmit = async (e) => {
+      e.preventDefault();
+      const fm = e.currentTarget;
+      try { await api('PUT', '/api/mp/crm/delivery', Object.fromEntries(['np', 'rd', 'ukr', 'me'].map((k) => [k, fm[k].value]))); toast('Збережено'); } catch (er) { toast(er.message, true); }
+    };
     $$('[data-k]', body).forEach((x) => (x.onchange = async () => {
       try { await api('PUT', '/api/mp/crm/flow', { [x.dataset.k]: x.checked }); toast(x.checked ? 'Увімкнено' : 'Вимкнено'); }
       catch (er) { toast(er.message, true); x.checked = !x.checked; }

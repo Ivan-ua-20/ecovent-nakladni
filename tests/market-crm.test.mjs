@@ -34,6 +34,8 @@ const CRM = new Map([
   ['C-PH-1', { id: '90002', ttn: '', phone: '380671112233', bayer_name: 'Ткач Наталія', status: '2', products: [{ product_id: '701' }, { product_id: '703' }] }],
 ]);
 const calls = [];
+const RZPAY = new Map([['9004', { payment_method_id: 6809, payment_method_name: 'Google Pay', payment_type: 'google_pay', payment_type_title: 'Google Pay',
+  payment_status: { name: 'paid', title: 'Оплачено', created_at: `${day} 10:05:12` } }]]);
 const fetchFn = async (url, opts = {}) => {
   const u = new URL(url);
   if (u.hostname.endsWith('lp-crm.biz')) {
@@ -45,6 +47,12 @@ const fetchFn = async (url, opts = {}) => {
     if (method === 'getStatuses') return json({ status: 'ok', data: { 1: { name: 'Прийнято' }, 2: { name: 'Нові' } } });
     if (method === 'getOrdersByID') return json({ status: 'ok', data: p.order_id.split(',').filter((c) => CRM.has(c)).map((c) => ({ order_id: c, ...CRM.get(c) })) });
     return json({ status: 'ok', data: [] });
+  }
+  // Розетка: оплата замовлення (expand=payment) — коли оплачено, спосіб
+  if (u.hostname === 'api-seller.rozetka.com.ua' && /^\/orders\/\d+$/.test(u.pathname)) {
+    const id = u.pathname.split('/').pop();
+    const pay = RZPAY.get(id);
+    return new Response(JSON.stringify(pay ? { success: true, content: { id: Number(id), payment: pay } } : { success: false, errors: { message: 'entity_not_found' } }));
   }
   throw new Error(`неочікуваний запит ${url}`);
 };
@@ -93,7 +101,9 @@ assert.equal((await req('GET', '/api/mp/orders?mp=rozetka&crm=yes')).j.rows[0].c
 // відділ — завжди 5 «Маркетплейси»; вид оплати — у формі
 r = await req('GET', '/api/mp/crm/prefill/1/9004');
 assert.equal(r.status, 200);
-assert.deepEqual(r.j.pay, { id: '14', name: 'RozetkaPay', cod: false });
+assert.deepEqual([r.j.pay.id, r.j.pay.name, r.j.pay.cod, r.j.pay.account], ['14', 'RozetkaPay', false, false]);
+assert.match(r.j.pay.text, /^Оплачено на Розетці \d{2}\.\d{2}\.\d{4} 10:05:12 \(RozetkaPay\): Google Pay, 7.600 грн, статус оплати: Оплачено$/, 'коли, як, скільки й статус');
+assert.deepEqual(r.j.delivery, { key: 'np', name: 'Нова пошта', id: '1', missing: false }, 'Нова пошта в LP-CRM — служба 1');
 assert.deepEqual(r.j.office, { id: '5', name: 'Маркетплейси' });
 assert.deepEqual(r.j.flow, { check: true, newItem: true }, 'обидва вікна типово увімкнені');
 assert.match(r.j.send.comment, /^Rozetka 9004/);
@@ -122,7 +132,8 @@ assert.equal(add.phone, '380509990000');
 assert.equal(add.bayer_name, 'Ткач Наталія');
 assert.match(add.comment, /^Rozetka 9004 · Ековент/);
 assert.match(add.comment, /\nЗамовлення від \d{2}\.\d{2}\.\d{4} 10:00:00\n/);
-assert.match(add.comment, /Оплата: Оплачено одразу на Розетці \(RozetkaPay\): Google Pay, 7.600 грн/);
+assert.match(add.comment, /Оплата: Оплачено на Розетці \d{2}\.\d{2}\.\d{4} 10:05:12 \(RozetkaPay\): Google Pay, 7.600 грн, статус оплати: Оплачено/);
+assert.equal(add.delivery, '1', 'служба доставки LP-CRM — за службою в замовленні');
 assert.match(add.comment, /Коментар покупця: Після 18:00/);
 assert.equal(add.delivery_adress, 'Київ, № 12');
 assert.match(decodeURIComponent(add.products.replace(/\+/g, ' ')), /"701".*"7600".*"2".*"703".*"500".*"1"/s);
@@ -253,6 +264,23 @@ assert.equal((await req('PUT', '/api/mp/crm/settings/1', { office: '1' }, M)).st
 await db.run(`UPDATE users SET access = ? WHERE login = 'man'`, [JSON.stringify({ b2b: 'none', retail: 'work', market: 'view', returns: 'view', shops: null, tg: [] })]);
 assert.equal((await req('POST', '/api/mp/crm/create', { account: 1, id: '9002', items }, M)).status, 403, 'лише перегляд');
 
+// ---------- безготівковий на рахунок + служба доставки LP-CRM за службою в замовленні ----------
+await ins(1, '9006', '26', { phone: '380509990006' });
+await db.run(`UPDATE mp_orders SET pay_type = 'Безготівкова', paid = 0, delivery = 'ROZETKA Delivery' WHERE id = '9006'`);
+assert.equal((await req('PUT', '/api/mp/crm/delivery', { rd: 'abc' })).status, 400);
+r = await req('PUT', '/api/mp/crm/delivery', { rd: '7' });
+assert.deepEqual(r.j, { np: '1', rd: '7', ukr: '', me: '' });
+r = await req('GET', '/api/mp/crm/prefill/1/9006');
+assert.deepEqual([r.j.pay.id, r.j.pay.account, r.j.pay.paid.id, r.j.pay.paid.name], ['2', true, '1', 'Оплачено'], 'безготівковий: до підтвердження — «Передоплата»');
+assert.deepEqual(r.j.delivery, { key: 'rd', name: 'ROZETKA Delivery', id: '7', missing: false });
+calls.length = 0;
+r = await req('POST', '/api/mp/crm/create', { account: 1, id: '9006', items: [items[0]], account_paid: true, comment: 'Мій коментар' });
+assert.equal(r.status, 200);
+const add6 = calls.find((x) => x.method === 'addNewOrder').p;
+assert.equal(add6.payment, '1', 'менеджер підтвердив оплату на рахунок — «Оплачено»');
+assert.equal(add6.delivery, '7');
+assert.match(add6.comment, /^Мій коментар\nОплата: Безготівковий розрахунок на рахунок продавця \(Безготівкова\), 7.600 грн — оплату підтвердив\(ла\) owner$/);
+
 console.log('OK — маркетплейси ↔ LP-CRM: пошук, прив\'язка, створення з «Обробляється менеджером», товари, статус');
 
 // ---------- вид оплати LP-CRM ----------
@@ -265,5 +293,19 @@ console.log('OK — маркетплейси ↔ LP-CRM: пошук, прив\'�
   assert.equal(t({ paid: 0, pay_type: 'Готівкова', delivery: 'Нова Пошта (поштомати)' }), '16', 'післяплата NovaPay');
   assert.equal(t({ paid: 0, pay_type: 'Оплата під час отримання товару', delivery: 'Meest ПОШТА' }), '18', 'післяплата Meest');
   assert.match(crmPayment({ total: 3499, paid: 0, pay_type: 'Готівкова', delivery: 'Нова Пошта' }).text, /^Післяплата \(наложка\) 3.499 грн — оплата при отриманні, NovaPay/);
-  console.log('OK — вид оплати LP-CRM: RozetkaPay, післяплата RozetkaPay / NovaPay / Meest');
+  assert.equal(t({ paid: 0, pay_type: 'Готівкова', delivery: 'Укрпошта' }), '17', 'післяплата Укрпошта');
+  assert.equal(t({ paid: 0, pay_type: 'Готівкова', delivery: 'Rozetka Delivery + Meest' }), '15', 'Rozetka Delivery через Meest — гроші збирає Розетка');
+  assert.equal(t({ paid: 0, pay_type: 'Готівкова', delivery: 'Rozetka Delivery (Партнерські відділення)' }), '15');
+  assert.equal(t({ paid: 1, pay_type: 'Оплата частинами', delivery: 'ROZETKA Delivery' }), '14', 'оплата частинами — RozetkaPay');
+  assert.equal(t({ paid: 1, pay_type: 'Кредит', delivery: 'Meest ПОШТА' }), '14');
+  // безготівковий на рахунок: «Передоплата» (2), «Оплачено» (1) — лише після підтвердження менеджера
+  const nc = { total: 5000, paid: 0, pay_type: 'Безготівкова', delivery: 'ROZETKA Delivery' };
+  const ncInfo = { code: 'no_cash', method: 'Оплата на рахунок продавця', status: '' };
+  assert.deepEqual([crmPayment(nc).payment, crmPayment(nc).account], ['2', true]);
+  assert.equal(crmPayment(nc, { info: ncInfo, accountPaid: true, by: 'Олена' }).payment, '1');
+  assert.match(crmPayment(nc, { info: ncInfo, accountPaid: true, by: 'Олена' }).text, /^Безготівковий розрахунок на рахунок продавця \(Безготівкова, Оплата на рахунок продавця\), 5.000 грн — оплату підтвердив\(ла\) Олена$/);
+  assert.equal(crmPayment({ ...nc, pay_type: 'Готівкова' }, { accountPaid: true }).payment, '15', 'підтвердження «на рахунок» не діє на післяплату');
+  // тип оплати з Розетки важливіший за назву: cash — післяплата навіть з незвичною назвою
+  assert.equal(crmPayment({ total: 1, paid: 0, pay_type: 'Інше', delivery: 'Нова Пошта' }, { info: { code: 'cash' } }).payment, '16');
+  console.log('OK — вид оплати LP-CRM: RozetkaPay, післяплата Rozetka / NovaPay / Укрпошта / Meest, безготівковий 1/2');
 }
