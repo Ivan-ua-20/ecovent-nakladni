@@ -984,7 +984,9 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     const r = await rzAct(c, acc, (t) => rzAdsGet(fetchFn, t, path));
     return c.json({ host: r?.host, status: r?.status, json: r?.json });
   });
-  mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf });
+  // після зміни доставки в Розетці — оновити замовлення в базі (служба, адреса)
+  const saveRzRaw = async (accId, raw) => saveRows('rozetka', accId, [{ ...ROW.rozetka(raw), pay_known: 1 }]);
+  mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf, saveRzRaw });
   app.post('/api/mp/history/start', async (c) => {
     need(c, 'api');
     const b = await c.req.json().catch(() => ({}));

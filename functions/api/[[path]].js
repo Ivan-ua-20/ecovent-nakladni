@@ -15656,7 +15656,13 @@ var RZ_TTN = {
   // Meest
   meUserInfo: (f, t, orderId) => rzContent(f, t, `/meests/get-user-info/${encodeURIComponent(orderId)}`),
   meSettings: (f, t) => rzContent(f, t, "/meests/ttn-settings"),
-  meCreate: (f, t, body) => rzContent(f, t, "/meests/create-ttn", { method: "POST", body })
+  meCreate: (f, t, body) => rzContent(f, t, "/meests/create-ttn", { method: "POST", body }),
+  // Зміна доставки в замовленні (як «Змінити доставку» в кабінеті): довідники Розетки й збереження
+  localities: (f, t, name) => rzContent(f, t, `/localities/search?${new URLSearchParams({ name })}`),
+  streets: (f, t, localityId, name) => rzContent(f, t, `/streets/search?${new URLSearchParams({ locality_id: localityId, name })}`),
+  pickups: (f, t, { localityId, serviceId, q }) => rzContent(f, t, `/delivery-services/delivery-pickups?${new URLSearchParams({ street_number: q, locality_id: localityId, delivery_service_id: serviceId })}`),
+  available: (f, t, { slaRzId, paymentMethodId }) => rzContent(f, t, `/orders/available-deliveries?${new URLSearchParams({ sla_rz_id: slaRzId, payment_method_id: paymentMethodId })}`),
+  updateDelivery: (f, t, body) => rzContent(f, t, "/orders/update-delivery", { method: "POST", body })
 };
 async function rzCarrierPdf(fetchFn, token, carrier, ttn) {
   const path = carrier === "np" ? `/ttns/ttn-print?${new URLSearchParams([["ttnNumbers[]", ttn]])}` : `/meests/ttn-print/stickers?${new URLSearchParams({ ttn })}`;
@@ -19653,13 +19659,22 @@ var parseJ = (v) => {
     return null;
   }
 };
+function seatsOf(b) {
+  const one = (x) => ({ weight: num6(x.weight), length: Math.round(num6(x.length)), width: Math.round(num6(x.width)), height: Math.round(num6(x.height)) });
+  if (Array.isArray(b.seats) && b.seats.length) return b.seats.slice(0, 20).map(one);
+  const places = Math.max(1, Math.min(20, Math.round(num6(b.places) || 1)));
+  const s3 = one(b);
+  return Array.from({ length: places }, () => ({ ...s3, weight: Math.round(s3.weight / places * 1e3) / 1e3 }));
+}
+var npDate3 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v).split("-").reverse().join(".") : "";
 var phone12 = (p) => {
   const d = String(p || "").replace(/\D/g, "");
   return d.length === 10 && d.startsWith("0") ? `38${d}` : d.length === 9 ? `380${d}` : d;
 };
 var CACHE = /* @__PURE__ */ new Map();
 var TTL = { settings: 10 * 6e4, order: 5 * 6e4 };
-function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf }) {
+function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf, saveRzRaw = async () => {
+} }) {
   const act = (c, acc, fn) => rzAct ? rzAct(c, acc, fn) : rzCall(acc, fn);
   const cached = async (key, ttl, load) => {
     const hit = CACHE.get(key);
@@ -19740,6 +19755,25 @@ function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf }) {
       _raw: { ui, st }
     };
   }
+  const rawOrder = (acc, o) => cached(`${acc.id}|raw|o${o.id}`, TTL.order, () => rzCall(acc, (t) => rzGetOrder(fetchFn, t, o.id, "delivery,purchases,payment")));
+  const placeOf = (raw2) => {
+    const d = raw2?.delivery || {};
+    const city = d.city || {};
+    return {
+      service_id: Number(d.delivery_service_id) || 0,
+      service: str3(d.delivery_service_name, 80),
+      method_id: Number(d.delivery_method_id) || 0,
+      city_id: Number(city.id) || 0,
+      city: str3(city.title || city.name_ua || city.name, 120),
+      place_id: Number(d.place_id) || 0,
+      street: str3(d.place_street, 120),
+      house: str3(d.place_house, 20),
+      flat: str3(d.place_flat, 20)
+    };
+  };
+  const forget = (acc, o) => {
+    for (const k of [...CACHE.keys()]) if (k.startsWith(`${acc.id}|`) && k.endsWith(`o${o.id}`)) CACHE.delete(k);
+  };
   const loadOrder = async (c, b) => {
     need(c, "market.edit");
     const o = await rzOrderOf(b, c);
@@ -19751,7 +19785,11 @@ function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf }) {
     if (!carrier) return c.json({ carrier: "", delivery: o.delivery, carriers: CARRIERS });
     try {
       const { _raw, ...view } = await prep(acc, o, carrier);
-      return c.json({ ...view, delivery: o.delivery, ttn: o.ttn || "", carriers: CARRIERS });
+      const place = await rawOrder(acc, o).then(placeOf).catch((e) => {
+        if (e.pending) throw e;
+        return null;
+      });
+      return c.json({ ...view, delivery: o.delivery, ttn: o.ttn || "", carriers: CARRIERS, place, payer_default: "recipient" });
     } catch (e) {
       if (e.pending) throw e;
       throw fail(400, `${CARRIERS[carrier]}: \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043E\u0442\u0440\u0438\u043C\u0430\u0442\u0438 \u0434\u0430\u043D\u0456 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0437 \u0420\u043E\u0437\u0435\u0442\u043A\u0438 (${e.message.replace(/^Розетка:\s*/, "")}). \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435, \u0449\u043E \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0430 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 \u2014 ${CARRIERS[carrier]} \u0456 \u043C\u043E\u0434\u0443\u043B\u044C \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u0432 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456 \u0420\u043E\u0437\u0435\u0442\u043A\u0438.`);
@@ -19766,17 +19804,21 @@ function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf }) {
     if (!carrier) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u043F\u0435\u0440\u0435\u0432\u0456\u0437\u043D\u0438\u043A\u0430.");
     const p = await prep(acc, o, carrier);
     if (!p.sender) throw fail(400, `\u041D\u0435 \u043D\u0430\u043B\u0430\u0448\u0442\u043E\u0432\u0430\u043D\u043E \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043D\u0438\u043A\u0430. ${p.sender_hint}`);
-    const weight = num6(b.weight);
-    const length = Math.round(num6(b.length));
-    const width = Math.round(num6(b.width));
-    const height = Math.round(num6(b.height));
-    const places = Math.max(1, Math.min(20, Math.round(num6(b.places) || 1)));
+    const seats = seatsOf(b);
+    const places = seats.length;
+    const weight = Math.round(seats.reduce((a, x) => a + x.weight, 0) * 1e3) / 1e3;
+    const length = Math.max(...seats.map((x) => x.length));
+    const width = Math.max(...seats.map((x) => x.width));
+    const height = Math.max(...seats.map((x) => x.height));
+    const volume = seats.reduce((a, x) => a + x.length * x.width * x.height / 1e6, 0);
     const declared = Math.round(num6(b.declared) || p.amount);
-    const cod = Math.max(0, Math.round(num6(b.cod)));
-    const payer = b.payer === "recipient" ? "recipient" : "sender";
+    const cod = b.cod_on === false ? 0 : Math.max(0, Math.round(num6(b.cod)));
+    const payer = b.payer === "sender" ? "sender" : "recipient";
     const description = str3(b.description, 100) || p.description || "\u0422\u043E\u0432\u0430\u0440";
-    if (!(weight >= 0.1) || !(length >= 1) || !(width >= 1) || !(height >= 1)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0432\u0430\u0433\u0443 (\u0432\u0456\u0434 0,1 \u043A\u0433) \u0456 \u0433\u0430\u0431\u0430\u0440\u0438\u0442\u0438 (\u0432\u0456\u0434 1 \u0441\u043C).");
-    if (carrier === "rd" && (weight > 30 || Math.max(length, width, height) > 120)) throw fail(400, "ROZETKA Delivery: \u0432\u0430\u0433\u0430 \u0434\u043E 30 \u043A\u0433, \u043A\u043E\u0436\u043D\u0430 \u0441\u0442\u043E\u0440\u043E\u043D\u0430 \u0434\u043E 120 \u0441\u043C.");
+    const docs = carrier === "np" && b.cargo === "Documents";
+    if (seats.some((x) => !(x.weight >= 0.1) || !docs && (!(x.length >= 1) || !(x.width >= 1) || !(x.height >= 1)))) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u043B\u044F \u043A\u043E\u0436\u043D\u043E\u0433\u043E \u043C\u0456\u0441\u0446\u044F \u0432\u0430\u0433\u0443 (\u0432\u0456\u0434 0,1 \u043A\u0433) \u0456 \u0433\u0430\u0431\u0430\u0440\u0438\u0442\u0438 (\u0432\u0456\u0434 1 \u0441\u043C).");
+    if (cod && declared < cod) throw fail(400, `\u041E\u0433\u043E\u043B\u043E\u0448\u0435\u043D\u0430 \u0432\u0430\u0440\u0442\u0456\u0441\u0442\u044C (${declared} \u20B4) \u043D\u0435 \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u043C\u0435\u043D\u0448\u043E\u044E \u0437\u0430 \u043D\u0430\u043A\u043B\u0430\u0434\u0435\u043D\u0438\u0439 \u043F\u043B\u0430\u0442\u0456\u0436 (${cod} \u20B4).`);
+    if (carrier === "rd" && (seats.some((x) => x.weight > 30) || Math.max(length, width, height) > 120)) throw fail(400, "ROZETKA Delivery: \u0432\u0430\u0433\u0430 \u0434\u043E 30 \u043A\u0433, \u043A\u043E\u0436\u043D\u0430 \u0441\u0442\u043E\u0440\u043E\u043D\u0430 \u0434\u043E 120 \u0441\u043C.");
     if (p.limits?.weight && weight > p.limits.weight) throw fail(400, `\u0412\u0430\u0433\u0430 \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u043B\u0456\u043C\u0456\u0442 \u0432\u0456\u0434\u0434\u0456\u043B\u0435\u043D\u043D\u044F \u043E\u0434\u0435\u0440\u0436\u0443\u0432\u0430\u0447\u0430 (${p.limits.weight} \u043A\u0433).`);
     if (cod && !p.cod_allowed) throw fail(400, "\u0423 \u0432\u0456\u0434\u0434\u0456\u043B\u0435\u043D\u043D\u0456 \u043E\u0434\u0435\u0440\u0436\u0443\u0432\u0430\u0447\u0430 \u043D\u0430\u043A\u043B\u0430\u0434\u0435\u043D\u0438\u0439 \u043F\u043B\u0430\u0442\u0456\u0436 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439.");
     let ttn = "";
@@ -19789,7 +19831,7 @@ function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf }) {
         payer,
         places,
         description,
-        params: { weight, length, width, height, volume: Math.round(length * width * height / 4e3 * 1e3) / 1e3 },
+        params: { weight, length, width, height, volume: Math.round(seats.reduce((a, x) => a + x.length * x.width * x.height / 4e3, 0) * 1e3) / 1e3 },
         sender: { type: s3.type, city: s3.city, address: s3.address, department: s3.department, name: s3.name, phones: s3.phones || [], info: s3.info || "" },
         has_paid: !cod,
         cost: cod,
@@ -19801,35 +19843,43 @@ function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf }) {
       const { ui, st, cm } = p._raw;
       if (!st || !cm) throw fail(400, `\u041D\u043E\u0432\u0430 \u043F\u043E\u0448\u0442\u0430: \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043E\u0442\u0440\u0438\u043C\u0430\u0442\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u0437 \u0420\u043E\u0437\u0435\u0442\u043A\u0438. ${p.sender_hint}`);
       const sel = parseJ(st.selected_sender) || {};
-      const control = Boolean(b.payment_control) && Boolean(cm?.CanAfterpaymentOnGoodsCost);
+      const wantControl = b.cod_mode ? b.cod_mode === "control" : Boolean(b.payment_control);
+      const control = Boolean(cod) && wantControl && Boolean(cm?.CanAfterpaymentOnGoodsCost);
       const recCp = (cm?.recipientCounterParties || [])[0]?.Ref || "";
-      const seats = Array.from({ length: places }, () => ({ volumetricWidth: width, volumetricLength: length, volumetricHeight: height, weight: Math.max(1, Math.round(weight / places)) }));
+      const recName = str3(b.rec_name, 120) || str3(ui.name);
+      const recPhone = phone12(b.rec_phone) || phone12(ui.phone);
+      const date = npDate3(b.date);
+      const info = str3(b.info, 100);
       const body = {
         order_id: Number(o.id),
         ServiceType: ui.is_warehouse ? "WarehouseWarehouse" : "WarehouseDoors",
-        CargoType: "Parcel",
+        CargoType: docs ? "Documents" : "Parcel",
         Cost: String(declared),
         Description: description,
         SeatsAmount: String(places),
         Weight: String(weight),
-        VolumeGeneral: String(Math.max(4e-4, Math.round(length * width * height / 1e6 * places * 1e4) / 1e4)),
-        OptionsSeat: seats,
-        PayerType: payer === "recipient" || cod && !control ? "Recipient" : "Sender",
-        PaymentMethod: "Cash",
+        ...docs ? {} : {
+          VolumeGeneral: String(Math.max(4e-4, Math.round(volume * 1e4) / 1e4)),
+          OptionsSeat: seats.map((x) => ({ volumetricWidth: x.width, volumetricLength: x.length, volumetricHeight: x.height, weight: x.weight }))
+        },
+        ...date ? { DateTime: date } : {},
+        ...info ? { AdditionalInformation: info } : {},
+        PayerType: payer === "recipient" ? "Recipient" : "Sender",
+        PaymentMethod: payer === "sender" && b.pay_method === "NonCash" ? "NonCash" : "Cash",
         Sender: st.conterparty?.Ref,
         CitySender: st.address?.CityRef,
         SenderAddress: st.address?.Ref,
         ContactSender: st.sender?.Ref,
         SendersPhone: phone12(sel.Phones),
-        RecipientsPhone: phone12(ui.phone),
+        RecipientsPhone: recPhone,
         InfoRegClientBarcodes: String(o.id),
         CanAfterpaymentOnGoodsCost: control,
         BackwardDeliveryPayer: "Recipient",
         ...cod ? control ? { AfterpaymentOnGoodsCost: String(cod) } : { BackwardDeliveryMoney: String(cod) } : {},
-        ...ui.is_warehouse ? { Recipient: recCp, CityRecipient: ui.cityRef, RecipientAddress: ui.warehouseRef, ContactRecipient: str3(ui.name) } : {
+        ...ui.is_warehouse ? { Recipient: recCp, CityRecipient: ui.cityRef, RecipientAddress: ui.warehouseRef, ContactRecipient: recName } : {
           NewAddress: "1",
           RecipientType: "PrivatePerson",
-          RecipientName: str3(ui.name),
+          RecipientName: recName,
           RecipientCityName: str3(ui.city_name),
           RecipientArea: str3(ui.area),
           RecipientAreaRegions: str3(ui.region),
@@ -19854,8 +19904,17 @@ function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf }) {
         notation: description,
         ...cod ? { COD: cod } : {},
         sender: { name: s3.name, phone: s3.phone, branchID: s3.branchID, service: "Branch" },
-        receiver: { name: str3(ui.name), phone: `+${phone12(ui.phone)}`, branchID: ui.branchId, service: "Branch" },
-        placesItems: [{ quantity: places, weight, volume: Math.round(length * width * height / 1e6 * 1e4) / 1e4, insurance: declared, length, width, height }]
+        receiver: { name: str3(b.rec_name, 120) || str3(ui.name), phone: `+${phone12(b.rec_phone) || phone12(ui.phone)}`, branchID: ui.branchId, service: "Branch" },
+        // оголошена вартість — на всю посилку: ділимо між місцями
+        placesItems: seats.map((x, i) => ({
+          quantity: 1,
+          weight: x.weight,
+          volume: Math.round(x.length * x.width * x.height / 1e6 * 1e4) / 1e4,
+          insurance: i === 0 ? declared - Math.floor(declared / places) * (places - 1) : Math.floor(declared / places),
+          length: x.length,
+          width: x.width,
+          height: x.height
+        }))
       }));
       ttn = str3(r?.ttn || r?.DeliveryTtn?.ttn, 40);
       res.price = num6(r?.delivery_price);
@@ -19863,6 +19922,77 @@ function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf }) {
     if (!ttn) throw fail(502, "\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u043D\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0430 \u043D\u043E\u043C\u0435\u0440 \u0422\u0422\u041D \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456 \u0420\u043E\u0437\u0435\u0442\u043A\u0438, \u0422\u0422\u041D \u043C\u043E\u0433\u043B\u0430 \u0441\u0442\u0432\u043E\u0440\u0438\u0442\u0438\u0441\u044F.");
     await db.run(`UPDATE mp_orders SET ttn = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [ttn, o.account_id, o.id]);
     return c.json({ ok: true, ttn, carrier, price: res.price || null });
+  });
+  const arr = (r, k) => Array.isArray(r) ? r : Array.isArray(r?.[k]) ? r[k] : [];
+  app.get("/api/mp/ttn/search", async (c) => {
+    const { acc } = await loadOrder(c, { account: c.req.query("account"), id: c.req.query("id") });
+    const what = c.req.query("what");
+    const q = str3(c.req.query("q"), 60);
+    const city = Number(c.req.query("city")) || 0;
+    const service = Number(c.req.query("service")) || 0;
+    if (what === "city") {
+      if (q.length < 2) return c.json({ items: [] });
+      const r = await rzCall(acc, (t) => RZ_TTN.localities(fetchFn, t, q));
+      return c.json({ items: arr(r, "localities").slice(0, 30).map((x) => ({ id: Number(x.id) || 0, name: str3(x.title || x.name_ua || x.name, 160) })).filter((x) => x.id) });
+    }
+    if (!city) throw fail(400, "\u0421\u043F\u0435\u0440\u0448\u0443 \u043E\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u0456\u0441\u0442\u043E.");
+    if (what === "street") {
+      if (q.length < 2) return c.json({ items: [] });
+      const r = await rzCall(acc, (t) => RZ_TTN.streets(fetchFn, t, city, q));
+      return c.json({ items: arr(r, "streets").slice(0, 30).map((x) => ({ id: Number(x.rz_id ?? x.id) || 0, name: str3(x.name_ua || x.name || x.title, 160) })).filter((x) => x.id) });
+    }
+    if (what === "pickup") {
+      if (!service) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0441\u043B\u0443\u0436\u0431\u0443 \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0438.");
+      const r = await rzCall(acc, (t) => RZ_TTN.pickups(fetchFn, t, { localityId: city, serviceId: service, q }));
+      return c.json({ items: arr(r, "pickups").slice(0, 40).map((x) => ({
+        id: Number(x.place_id ?? x.id) || 0,
+        name: str3(x.title || x.titleTranslate || x.name || [x.number ? `\u2116${x.number}` : "", x.street, x.house].filter(Boolean).join(" "), 200),
+        postomat: /postomat|поштомат/i.test(`${x.pickup_type || ""} ${x.title || ""}`)
+      })).filter((x) => x.id) });
+    }
+    throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u043F\u043E\u0448\u0443\u043A.");
+  });
+  app.get("/api/mp/ttn/services", async (c) => {
+    const { o, acc } = await loadOrder(c, { account: c.req.query("account"), id: c.req.query("id") });
+    const raw2 = await rawOrder(acc, o);
+    const main = (raw2?.purchases || []).filter((x) => !x.is_additional_item)[0] || raw2?.purchases?.[0];
+    const sla = main?.item?.sla_rz_id;
+    const list = (a) => (Array.isArray(a) ? a : []).map((x) => ({ id: Number(x.id ?? x.delivery_service_id) || 0, name: str3(x.title || x.name, 80) })).filter((x) => x.id);
+    if (!sla) return c.json({ pickups: [], couriers: [], current: placeOf(raw2) });
+    const r = await rzCall(acc, (t) => RZ_TTN.available(fetchFn, t, { slaRzId: sla, paymentMethodId: raw2?.payment?.payment_method_id || "" }));
+    return c.json({ pickups: list(r?.delivery_service_pickups), couriers: list(r?.delivery_service_couriers), current: placeOf(raw2) });
+  });
+  app.post("/api/mp/ttn/delivery", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const { o, acc } = await loadOrder(c, b);
+    if (o.ttn) throw fail(400, `\u0423 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0436\u0435 \u0454 \u0422\u0422\u041D ${o.ttn} \u2014 \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0443 \u0437\u043C\u0456\u043D\u044E\u044E\u0442\u044C \u0443 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456 \u0420\u043E\u0437\u0435\u0442\u043A\u0438.`);
+    if (Number(o.status_group) !== 1) throw fail(400, "\u0414\u043E\u0441\u0442\u0430\u0432\u043A\u0443 \u043C\u043E\u0436\u043D\u0430 \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u043B\u0438\u0448\u0435 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456, \u0449\u043E \u043E\u0431\u0440\u043E\u0431\u043B\u044F\u0454\u0442\u044C\u0441\u044F.");
+    const method = Number(b.method) === 2 ? 2 : 1;
+    const service = Number(b.service) || 0;
+    const city = Number(b.city) || 0;
+    if (!service || !city) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0441\u043B\u0443\u0436\u0431\u0443 \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0438 \u0439 \u043C\u0456\u0441\u0442\u043E.");
+    const delivery = { city: { id: city }, delivery_method_id: method, delivery_service_id: service };
+    if (method === 1) {
+      if (!Number(b.place)) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0432\u0456\u0434\u0434\u0456\u043B\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u043F\u043E\u0448\u0442\u043E\u043C\u0430\u0442.");
+      if (b.postomat && !o.paid && /отриман|готівк|cash/i.test(o.pay_type || "")) throw fail(400, "\u041F\u043E\u0448\u0442\u043E\u043C\u0430\u0442 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0434\u043B\u044F \u043E\u043F\u043B\u0430\u0442\u0438 \u043F\u0440\u0438 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u0456 \u2014 \u043E\u0431\u0435\u0440\u0456\u0442\u044C \u0432\u0456\u0434\u0434\u0456\u043B\u0435\u043D\u043D\u044F.");
+      delivery.place_id = Number(b.place);
+    } else {
+      if (!Number(b.street) || !str3(b.house, 20)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0432\u0443\u043B\u0438\u0446\u044E \u0439 \u0431\u0443\u0434\u0438\u043D\u043E\u043A.");
+      Object.assign(delivery, { street_id: Number(b.street), place_street: str3(b.street_name, 120), place_house: str3(b.house, 20), place_flat: str3(b.flat, 20) });
+    }
+    try {
+      await act(c, acc, (t) => RZ_TTN.updateDelivery(fetchFn, t, { order_id: Number(o.id), delivery }));
+    } catch (e) {
+      if (e.pending) throw e;
+      throw fail(400, `\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u043D\u0435 \u0437\u043C\u0456\u043D\u0438\u043B\u0430 \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0443: ${String(e.message).replace(/^Розетка:\s*/, "")}`);
+    }
+    forget(acc, o);
+    const raw2 = await rzCall(acc, (t) => rzGetOrder(fetchFn, t, o.id, "delivery,status_data,purchases,payment")).catch((e) => {
+      if (e.pending) throw e;
+      return null;
+    });
+    if (raw2) await saveRzRaw(acc.id, raw2);
+    return c.json({ ok: true, delivery: raw2 ? str3(raw2.delivery?.delivery_service_name, 80) : "", place: raw2 ? placeOf(raw2) : null });
   });
   app.get("/api/mp/ttn/label", async (c) => {
     need(c, "market.view");
@@ -22739,7 +22869,8 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     const r = await rzAct(c, acc, (t) => rzAdsGet(fetchFn, t, path));
     return c.json({ host: r?.host, status: r?.status, json: r?.json });
   });
-  mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf });
+  const saveRzRaw = async (accId, raw2) => saveRows("rozetka", accId, [{ ...ROW.rozetka(raw2), pay_known: 1 }]);
+  mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf, saveRzRaw });
   app.post("/api/mp/history/start", async (c) => {
     need(c, "api");
     const b = await c.req.json().catch(() => ({}));
