@@ -4,12 +4,14 @@ import assert from 'node:assert/strict';
 import { openDb } from '../src/core/db-node.js';
 import { migrate } from '../src/migrate.js';
 import { createApp } from '../src/app.js';
-import { carrierOf } from '../src/modules/market/ttn.js';
+import { carrierOf, seatsOf } from '../src/modules/market/ttn.js';
 
 assert.equal(carrierOf('ROZETKA Delivery'), 'rd');
 assert.equal(carrierOf('Нова Пошта'), 'np');
 assert.equal(carrierOf('Meest ПОШТА'), 'me');
 assert.equal(carrierOf('Самовивіз'), '');
+assert.deepEqual(seatsOf({ weight: 4, length: 35, width: 25, height: 50, places: 2 }), [{ weight: 2, length: 35, width: 25, height: 50 }, { weight: 2, length: 35, width: 25, height: 50 }], 'старий формат: вага ділиться між місцями');
+assert.deepEqual(seatsOf({ seats: [{ weight: '10', length: 30, width: 30, height: 55 }, { weight: 2, length: 40, width: 20, height: 10 }] }).map((x) => x.weight), [10, 2]);
 
 const db = openDb(':memory:');
 await migrate(db);
@@ -24,8 +26,11 @@ await ins('7002', 'Нова Пошта', false);
 await ins('7003', 'Meest ПОШТА', false);
 await ins('7004', 'ROZETKA Delivery', false, { group: 3 });
 await ins('7005', 'Нова Пошта', false);
+await ins('7006', 'Нова Пошта', false);
+await ins('7007', 'Нова Пошта', false);
 
 const sent = [];
+const CUR = { service: 5, name: 'Нова Пошта', place: 15216, num: '7' };
 const hits = [];
 const ok = (content) => new Response(JSON.stringify({ success: true, content }));
 const fetchFn = async (url, opts = {}) => {
@@ -47,6 +52,13 @@ const fetchFn = async (url, opts = {}) => {
   if (path.startsWith('/meests/get-user-info/')) return ok({ name: 'Метельський Сергій', phone: '380674951531', amount: '6699.00', city: 'Вінниця', branchId: 'me-br' });
   if (path === '/meests/ttn-settings') return ok({ selected_sender: { name: 'Лупу В.', phone: '380501112233', branchID: 'me-snd' } });
   if (path === '/meests/create-ttn') return ok({ ttn: '713-3737972', delivery_price: 80 });
+  // зміна доставки в замовленні
+  if (path === '/orders/7007') return ok({ id: 7007, delivery: { delivery_service_id: CUR.service, delivery_service_name: CUR.name, delivery_method_id: 1, place_id: CUR.place, place_number: CUR.num, city: { id: 1, title: 'Київ' } },
+    purchases: [{ item: { id: 5, name: 'Осушувач', sla_rz_id: 777 }, quantity: 1, price: 6699 }], payment: { payment_method_id: 1, payment_type: 'cash', payment_type_title: 'Готівкова' } });
+  if (path === '/localities/search') return ok({ localities: [{ id: 1, title: 'Київ' }, { id: 2, title: 'Київець' }] });
+  if (path === '/delivery-services/delivery-pickups') return ok({ pickups: [{ place_id: 27809, title: 'Відділення №13: вул. Дорогожицька, 4' }, { place_id: 5160, title: 'Поштомат №5160', pickup_type: 'postomat' }] });
+  if (path === '/orders/available-deliveries') return ok({ delivery_service_pickups: [{ id: 5, title: 'Нова Пошта' }, { id: 1, title: 'ROZETKA Delivery' }], delivery_service_couriers: [{ id: 5, title: 'Нова Пошта' }], delivery_methods: [] });
+  if (path === '/orders/update-delivery') { Object.assign(CUR, { place: body.delivery.place_id, num: '13' }); return ok({ id: 7007 }); }
   return new Response(JSON.stringify({ success: false, errors: { message: 'entity_not_found' } }));
 };
 const mk = () => createApp({ db, fetchFn });
@@ -66,7 +78,7 @@ r = await req('POST', '/api/mp/ttn/create', { account: 1, id: '7001', weight: 4.
 assert.equal(r.status, 200, JSON.stringify(r.j));
 assert.equal(r.j.ttn, 'RMP-459041120');
 const rd = sent.find((x) => x.path === '/delivery-rozetka/create-order-ttn').body;
-assert.deepEqual([rd.order_id, rd.has_paid, rd.cost, rd.payer, rd.places, rd.sender.department, rd.carrier], [7001, true, 0, 'sender', 1, 'snd-dep', 1]);
+assert.deepEqual([rd.order_id, rd.has_paid, rd.cost, rd.payer, rd.places, rd.sender.department, rd.carrier], [7001, true, 0, 'recipient', 1, 'snd-dep', 1], 'платник доставки типово — одержувач');
 assert.equal(rd.params.volume, 10.938, 'об’ємна вага = Д×Ш×В/4000');
 assert.equal(await ttnOf('7001'), 'RMP-459041120');
 assert.match((await req('POST', '/api/mp/ttn/create', { account: 1, id: '7001', weight: 1, length: 1, width: 1, height: 1 })).j.error, /вже є ТТН/);
@@ -81,7 +93,35 @@ assert.equal(r.j.ttn, '20451234567890', JSON.stringify(r.j));
 const np = sent.find((x) => x.path === '/ttns/create-ttn').body;
 assert.deepEqual([np.order_id, np.ServiceType, np.Sender, np.ContactSender, np.SenderAddress, np.CitySender, np.Recipient, np.CityRecipient, np.RecipientAddress],
   [7002, 'WarehouseWarehouse', 'cp-r', 'contact-r', 'addr-r', 'city-s', 'rcp-r', 'city-r', 'wh-r']);
-assert.deepEqual([np.CanAfterpaymentOnGoodsCost, np.AfterpaymentOnGoodsCost, np.BackwardDeliveryMoney, np.PayerType], [true, '6699', undefined, 'Sender']);
+assert.deepEqual([np.CanAfterpaymentOnGoodsCost, np.AfterpaymentOnGoodsCost, np.BackwardDeliveryMoney, np.PayerType, np.PaymentMethod], [true, '6699', undefined, 'Recipient', 'Cash']);
+
+// ---------- Нова пошта: кілька місць, платимо ми безготівково, звичайна наложка, дата, правка одержувача ----------
+sent.length = 0;
+assert.match((await req('POST', '/api/mp/ttn/create', { account: 1, id: '7006', seats: [{ weight: 1, length: 10, width: 10, height: 10 }], declared: 100, cod: 6699 })).j.error, /не може бути меншою/);
+r = await req('POST', '/api/mp/ttn/create', { account: 1, id: '7006', seats: [{ weight: 10, length: 30, width: 30, height: 55 }, { weight: 2, length: 40, width: 20, height: 10 }],
+  declared: 6699, cod: 6699, cod_mode: 'cod', payer: 'sender', pay_method: 'NonCash', date: '2026-12-01', info: 'Крихке', rec_name: 'Іваненко Іван', rec_phone: '067 444 37 78' });
+assert.equal(r.status, 200, JSON.stringify(r.j));
+const np2 = sent.find((x) => x.path === '/ttns/create-ttn').body;
+assert.deepEqual([np2.SeatsAmount, np2.Weight, np2.OptionsSeat.map((x) => [x.weight, x.volumetricLength, x.volumetricHeight])], ['2', '12', [[10, 30, 55], [2, 40, 10]]]);
+assert.equal(np2.VolumeGeneral, '0.0575', 'об’єм — сума місць');
+assert.deepEqual([np2.PayerType, np2.PaymentMethod, np2.CanAfterpaymentOnGoodsCost, np2.BackwardDeliveryMoney, np2.AfterpaymentOnGoodsCost], ['Sender', 'NonCash', false, '6699', undefined]);
+assert.deepEqual([np2.DateTime, np2.AdditionalInformation, np2.ContactRecipient, np2.RecipientsPhone], ['01.12.2026', 'Крихке', 'Іваненко Іван', '380674443778']);
+
+// ---------- зміна відділення в замовленні Розетки ----------
+r = await req('GET', '/api/mp/ttn/prep?account=1&id=7007');
+assert.deepEqual(r.j.place, { service_id: 5, service: 'Нова Пошта', method_id: 1, city_id: 1, city: 'Київ', place_id: 15216, street: '', house: '', flat: '' });
+assert.equal(r.j.payer_default, 'recipient');
+assert.deepEqual((await req('GET', '/api/mp/ttn/search?account=1&id=7007&what=city&q=Київ')).j.items, [{ id: 1, name: 'Київ' }, { id: 2, name: 'Київець' }]);
+const pk = (await req('GET', '/api/mp/ttn/search?account=1&id=7007&what=pickup&city=1&service=5&q=13')).j.items;
+assert.deepEqual(pk.map((x) => [x.id, x.postomat]), [[27809, false], [5160, true]]);
+assert.deepEqual((await req('GET', '/api/mp/ttn/services?account=1&id=7007')).j.pickups, [{ id: 5, name: 'Нова Пошта' }, { id: 1, name: 'ROZETKA Delivery' }]);
+assert.match((await req('POST', '/api/mp/ttn/delivery', { account: 1, id: '7007', service: 5, city: 1, method: 1, place: 5160, postomat: true })).j.error, /Поштомат недоступний/);
+r = await req('POST', '/api/mp/ttn/delivery', { account: 1, id: '7007', service: 5, city: 1, method: 1, place: 27809 });
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.deepEqual(sent.find((x) => x.path === '/orders/update-delivery').body, { order_id: 7007, delivery: { city: { id: 1 }, delivery_method_id: 1, delivery_service_id: 5, place_id: 27809 } });
+assert.equal(r.j.place.place_id, 27809, 'нові дані — свіжим запитом, не з кешу');
+assert.match((await db.get(`SELECT address FROM mp_orders WHERE id = '7007'`)).address, /Київ, № 13/, 'замовлення в сервісі оновилось');
+assert.match((await req('POST', '/api/mp/ttn/delivery', { account: 1, id: '7001', service: 5, city: 1, method: 1, place: 27809 })).j.error, /вже є ТТН/);
 
 assert.deepEqual(['/ttns/get-user-info/7002', '/ttn-settings/setting', '/ttns/common-data'].map((x) => hits.filter((h) => h === x).length), [1, 1, 1], 'вікно + створення — кожен запит до НП лише раз');
 // НП обмежила запити — зрозуміла порада

@@ -1438,3 +1438,18 @@ body.pub-mode #auth { display: block; padding: 0; min-height: 100vh; background:
 .act-card { display: grid; gap: 6px; }
 .act-title { text-align: center; }
 .act-table .act-sum td { font-weight: 600; background: var(--bg); }
+
+/* Маркетплейси → вікно «ТТН для №»: місця з габаритами, пошук міст / відділень */
+.tt-seats-wrap { overflow-x: auto; width: 0; min-width: 100%; } /* широка таблиця гортається, а не розпирає вікно на телефоні */
+.tt-seats { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tt-seats th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 4px 6px; white-space: nowrap; }
+.tt-seats td { padding: 3px 6px; }
+.tt-seats input { width: 76px; min-width: 0; }
+.tt-chg { border-top: 1px dashed var(--line); padding-top: 8px; }
+.tt-res { display: flex; flex-direction: column; max-height: 200px; overflow-y: auto; }
+.tt-res:empty { display: none; }
+.tt-opt { font: inherit; font-size: 13px; text-align: left; padding: 8px 10px; min-height: 36px; border: 0; border-bottom: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.tt-opt:hover { background: #e3f2ef; }
+.tt-foot { margin-right: auto; }
+.modal-foot:has(.tt-foot) { flex-wrap: wrap; }
+@media (max-width: 640px) { .tt-foot { flex-basis: 100%; } }

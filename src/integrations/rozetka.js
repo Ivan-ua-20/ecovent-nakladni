@@ -178,6 +178,12 @@ export const RZ_TTN = {
   meUserInfo: (f, t, orderId) => rzContent(f, t, `/meests/get-user-info/${encodeURIComponent(orderId)}`),
   meSettings: (f, t) => rzContent(f, t, '/meests/ttn-settings'),
   meCreate: (f, t, body) => rzContent(f, t, '/meests/create-ttn', { method: 'POST', body }),
+  // Зміна доставки в замовленні (як «Змінити доставку» в кабінеті): довідники Розетки й збереження
+  localities: (f, t, name) => rzContent(f, t, `/localities/search?${new URLSearchParams({ name })}`),
+  streets: (f, t, localityId, name) => rzContent(f, t, `/streets/search?${new URLSearchParams({ locality_id: localityId, name })}`),
+  pickups: (f, t, { localityId, serviceId, q }) => rzContent(f, t, `/delivery-services/delivery-pickups?${new URLSearchParams({ street_number: q, locality_id: localityId, delivery_service_id: serviceId })}`),
+  available: (f, t, { slaRzId, paymentMethodId }) => rzContent(f, t, `/orders/available-deliveries?${new URLSearchParams({ sla_rz_id: slaRzId, payment_method_id: paymentMethodId })}`),
+  updateDelivery: (f, t, body) => rzContent(f, t, '/orders/update-delivery', { method: 'POST', body }),
 };
 // PDF наліпки / ТТН НП чи Meest із кабінету Розетки (null — не PDF).
 export async function rzCarrierPdf(fetchFn, token, carrier, ttn) {
