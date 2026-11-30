@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'b2b',
-  version: 48,
+  version: 49,
   tables: [
   `CREATE TABLE IF NOT EXISTS b2b_partners (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -449,6 +449,15 @@ export const schema = {
     ['b2b_orders', 'crm_ext', "TEXT DEFAULT ''"],
     // «Терміново» — партнер (або наш менеджер) позначає замовлення клієнта, щоб його виділити й зібрати першим.
     ['b2b_orders', 'urgent', 'INTEGER NOT NULL DEFAULT 0'],
+    // Повернення товару в закупівлю (відмова клієнта на пошті → посилка на нашому складі): restock_state — '' / 'wait'
+    // (у LP-CRM «Повернуто на склад», чекає перевірки адміна) / 'done' (повернуто в закупівлю) / 'skip' (не повертати);
+    // b2b_order_items.restocked — скільки одиниць рядка повернуто в закупівлю (не рахуються в «Розписано»).
+    ['b2b_orders', 'restock_state', "TEXT DEFAULT ''"],
+    ['b2b_orders', 'restock_seen_at', "TEXT DEFAULT ''"],
+    ['b2b_orders', 'restock_at', "TEXT DEFAULT ''"],
+    ['b2b_orders', 'restock_by', "TEXT DEFAULT ''"],
+    ['b2b_orders', 'restock_note', "TEXT DEFAULT ''"],
+    ['b2b_order_items', 'restocked', 'INTEGER DEFAULT 0'],
     // Коментар менеджера при скасуванні (партнер бачить на сторінці замовлення і в сповіщенні).
     ['b2b_orders', 'cancel_note', "TEXT DEFAULT ''"],
     // Запит на зміну способу отримання (JSON): від партнера — чекає менеджера, від менеджера — чекає партнера.
@@ -554,6 +563,7 @@ export const schema = {
       // Сторінка накладної: чи це замовлення B2B-партнера (за № / кодом замовлення в LP-CRM).
       [`CREATE INDEX IF NOT EXISTS b2b_orders_crm ON b2b_orders (crm_id) WHERE crm_id != ''`, []],
       [`CREATE INDEX IF NOT EXISTS b2b_orders_crmext ON b2b_orders (crm_ext) WHERE crm_ext != ''`, []],
+      [`CREATE INDEX IF NOT EXISTS b2b_orders_restock ON b2b_orders (restock_state) WHERE restock_state != ''`, []],
       [`CREATE INDEX IF NOT EXISTS b2b_payments_payer ON b2b_payments (payer_code)`, []],
       [`CREATE UNIQUE INDEX IF NOT EXISTS b2b_orders_ext ON b2b_orders (partner_id, ext_id) WHERE ext_id != ''`, []],
       [`CREATE INDEX IF NOT EXISTS b2b_orders_upd ON b2b_orders (partner_id, updated_at)`, []],

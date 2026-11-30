@@ -976,9 +976,9 @@ export function createB2bPages(ctx = {}) {
             <div class="btn-row"><button class="btn sm" id="oCopy">Скопіювати реквізити</button></div>
           </div>
           ${clients.length ? `<div class="card form-stack"><h3>Замовлення клієнтів із цієї закупівлі</h3>
-            ${clients.map((x) => `<a class="small" href="#/b2bclients/${x.id}">${esc(x.number)} · ${esc(x.client_name)} · ${uah(x.total)} · ${esc(x.status_name)}</a>`).join('')}
+            ${clients.map((x) => `<a class="small" href="#/b2bclients/${x.id}">${esc(x.number)} · ${esc(x.client_name)} · ${uah(x.total)} · ${esc(x.status_name)}${x.restock_state === 'done' ? ' · ↩ товар повернуто в закупівлю' : x.restock_state === 'wait' ? ' · 📦 повернулось на склад' : ''}</a>`).join('')}
             <table class="list"><thead><tr><th>Товар</th><th class="r">Закуплено</th><th class="r">Розписано</th><th class="r">Залишок</th></tr></thead><tbody>
-              ${d.left.map((r) => `<tr><td>${esc(r.name)}</td><td class="r">${r.qty}</td><td class="r">${r.used}</td><td class="r"><b>${r.left}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
+              ${d.left.map((r) => `<tr class="${r.restocked ? 'rs-row' : ''}"><td>${esc(r.name)}</td><td class="r">${r.qty}</td><td class="r">${r.used}${r.restocked ? `<div class="small rs-note" title="Повернуто в закупівлю після відмови клієнта — знову можна відправити">↩ ${r.restocked} повернуто</div>` : ''}</td><td class="r"><b>${r.left}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
         </div>
         <div class="form-stack">
           <form class="card form-stack" id="oAcc">
@@ -1223,8 +1223,9 @@ export function createB2bPages(ctx = {}) {
 
   // ---------------------------------------------------------------- замовлення клієнтів партнерів
   let clFilter = { view: '', partner: '', q: '', from: '', to: '', pay: '', crm_status: '' };
-  const VIEWS = { '': 'Усі', urgent: '🔥 Термінові', new: 'Нові', crm: 'Передані в CRM', returned: '↩️ Повернуто', nosupply: 'Без закупівлі', cancelled: 'Скасовані' };
+  const VIEWS = { '': 'Усі', urgent: '🔥 Термінові', restock: '📦 Повернулись на склад', new: 'Нові', crm: 'Передані в CRM', returned: '↩️ Повернуто', nosupply: 'Без закупівлі', cancelled: 'Скасовані' };
   async function viewClients(id) {
+    if (id === 'restock') { clFilter.view = 'restock'; location.hash = '#/b2bclients'; return; } // з «Потребує дій»
     if (id) return viewClient(id);
     const qs = filterQs(clFilter);
     const [{ rows, counts, crm, crm_statuses: crmSts = [] }, partners, cfg] = await Promise.all([
@@ -1236,7 +1237,7 @@ export function createB2bPages(ctx = {}) {
         ? `Кнопка «Додати в CRM» створює замовлення в LP-CRM (відділ ID ${esc(cfg.office)}, ціни партнера, вкладка «Нові»).`
         : 'Передача в LP-CRM вимкнена: поки ключ не має дозволу на addNewOrder, створюйте замовлення в CRM вручну і вписуйте його номер — партнер бачитиме статус. Увімкнути — «Налаштування CRM».'}</div>
       <div class="btn-row" style="margin-bottom:12px;flex-wrap:wrap">
-        ${Object.entries(VIEWS).filter(([k]) => k !== 'urgent' || counts.urgent || clFilter.view === 'urgent').map(([k, v]) => `<button class="chip ${clFilter.view === k ? 'on' : ''} ${k === 'urgent' ? 'chip-urgent' : ''}" data-v="${k}">${esc(v)}${k && counts[k] ? ` · ${counts[k]}` : ''}</button>`).join('')}
+        ${Object.entries(VIEWS).filter(([k]) => !['urgent', 'restock'].includes(k) || counts[k] || clFilter.view === k).map(([k, v]) => `<button class="chip ${clFilter.view === k ? 'on' : ''} ${k === 'urgent' ? 'chip-urgent' : ''}" data-v="${k}">${esc(v)}${k && counts[k] ? ` · ${counts[k]}` : ''}</button>`).join('')}
         <select id="clPartner" aria-label="Партнер"><option value="">Усі партнери</option>${partners.map((p) => `<option value="${p.id}" ${String(clFilter.partner) === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
         ${crmStatusSelect(crmSts, clFilter.crm_status)}
       </div>
@@ -1348,6 +1349,54 @@ export function createB2bPages(ctx = {}) {
   }
   const labelsGroup = () => groupModal('labels');
 
+  // Повернення товару в закупівлю: посилка після відмови клієнта повернулась на наш склад (LP-CRM «Повернуто на склад»).
+  function restockCard(o, items) {
+    const st = o.restock_state;
+    if (!st || o.status === 'cancelled') return '';
+    const meta = [o.restock_by, o.restock_at ? fmtDateTime(o.restock_at) : ''].filter(Boolean).map(esc).join(' · ');
+    if (st === 'done') {
+      const got = items.filter((i) => i.restocked);
+      return `<div class="alert ok rs-card"><b>↩ Товар повернуто в закупівлю <a href="#/b2borders/${o.supply_id}">${esc(o.supply_number)}</a></b>
+        <div class="small">${got.map((i) => `${esc(i.name)} × ${i.restocked}`).join('; ')}${o.restock_note ? ` — ${esc(o.restock_note)}` : ''}</div>
+        <div class="small muted">${meta}. Партнер може знову відправити ці одиниці з закупівлі.</div>
+        ${ro() ? '' : '<div class="btn-row"><button class="btn sm" id="rsUndo">Скасувати повернення</button></div>'}</div>`;
+    }
+    const seen = o.restock_seen_at ? ` (з ${esc(fmtDateTime(o.restock_seen_at))})` : '';
+    return `<div class="alert warn rs-card"><b>📦 Посилка повернулась на наш склад</b>
+      <div class="small">${st === 'skip' ? `Товар <b>не повернуто</b> в закупівлю: ${esc(o.restock_note)}${meta ? ` · ${meta}` : ''}` : `Клієнт відмовився, у LP-CRM статус «Повернуто на склад»${seen}. Перевірте товар і поверніть його в закупівлю — партнер зможе відправити його іншому клієнту.`}</div>
+      ${ro() ? '' : `<table class="list rs-items"><thead><tr><th>Товар</th><th class="r">К-сть</th><th class="r">Повернути</th></tr></thead><tbody>
+        ${items.map((i) => `<tr><td>${esc(i.name)}${i.article ? ` <span class="small muted">${esc(i.article)}</span>` : ''}</td><td class="r">${i.qty}</td>
+          <td class="r"><input type="number" min="0" max="${i.qty}" step="1" value="${i.qty}" data-rsq="${i.product_id}" aria-label="Скільки повернути: ${esc(i.name)}" style="width:70px"></td></tr>`).join('')}</tbody></table>
+        <label class="f"><span>Коментар (необов'язково)</span><input id="rsNote" maxlength="500" placeholder="напр. коробка пом'ята, товар цілий"></label>
+        <div class="btn-row"><button class="btn primary" id="rsGo">Повернути в закупівлю ${esc(o.supply_number)}</button>${st === 'wait' ? '<button class="btn" id="rsSkip">Не повертати (брак / інше)…</button>' : ''}</div>`}</div>`;
+  }
+  function wireRestock(o, re) {
+    $('#rsGo') && ($('#rsGo').onclick = async (e) => {
+      const items = $$('[data-rsq]').map((x) => ({ product_id: Number(x.dataset.rsq), qty: Number(x.value) || 0 }));
+      const n = items.reduce((t, x) => t + x.qty, 0);
+      if (!n) { toast('Вкажіть, скільки одиниць повертаємо (або «Не повертати»).', true); return; }
+      if (!(await confirmDanger(`Повернути ${n} шт. у закупівлю ${o.supply_number}?`, 'Переконайтесь, що товар фізично на нашому складі. Партнер отримає повідомлення в Telegram і зможе знову відправити ці одиниці з закупівлі.', 'Повернути в закупівлю'))) return;
+      e.currentTarget.disabled = true;
+      try { await api('POST', `/api/b2b/clients/${o.id}/restock`, { items, note: $('#rsNote')?.value || '' }); toast('Товар повернуто в закупівлю — партнеру надіслано повідомлення'); re(); }
+      catch (er) { toast(er.message, true); re(); }
+    });
+    $('#rsSkip') && ($('#rsSkip').onclick = () => {
+      const m = modal('Не повертати товар у закупівлю', `<form class="form-stack" id="rsSkipF"><label class="f"><span>Чому (партнер побачить у Telegram)</span><input name="note" required maxlength="500" placeholder="напр. брак: пошкоджений корпус"></label></form>`,
+        { footer: '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="rsSkipGo">Зберегти</button>', focus: '[name=note]' });
+      const go = async (ev) => {
+        ev?.preventDefault();
+        try { await api('POST', `/api/b2b/clients/${o.id}/restock-skip`, { note: $('#rsSkipF', m.el).note.value }); m.close(); toast('Збережено — партнеру надіслано повідомлення'); re(); }
+        catch (er) { toast(er.message, true); }
+      };
+      $('#rsSkipGo', m.el).onclick = go;
+      $('#rsSkipF', m.el).onsubmit = go;
+    });
+    $('#rsUndo') && ($('#rsUndo').onclick = async () => {
+      if (!(await confirmDanger('Скасувати повернення в закупівлю?', 'Ці одиниці знову вважатимуться розписаними на це замовлення. Можна, лише поки партнер не відправив їх іншому клієнту.', 'Скасувати повернення'))) return;
+      try { await api('POST', `/api/b2b/clients/${o.id}/unrestock`); toast('Повернення скасовано'); re(); } catch (er) { toast(er.message, true); }
+    });
+  }
+
   async function viewClient(id) {
     const [{ order: o, items, files, history, partner, missing = [] }, cfg] = await Promise.all([api('GET', `/api/b2b/orders/${id}`), api('GET', '/api/b2b/crm-settings')]);
     if (o.kind !== 'client') { location.hash = `#/b2borders/${id}`; return; }
@@ -1355,6 +1404,7 @@ export function createB2bPages(ctx = {}) {
     main.innerHTML = `
       <div class="head-row"><h2>${esc(o.number)} · ${esc(partner?.name || '')} ${statusBadge(o)} ${payBadge(o)} ${urgentBadge(o)}</h2><div class="btn-row"><a class="btn" href="#/b2bclients">← До списку</a>${!closed && !ro() ? `<button class="btn ${o.urgent ? '' : 'urgent-btn'}" id="clUrgent" aria-pressed="${o.urgent ? 'true' : 'false'}">${o.urgent ? 'Зняти «Терміново»' : '🔥 Терміново'}</button>` : ''}${o.status === 'crm' && !ro() ? '<button class="btn" id="clClaim">🛠 Брак / обмін</button>' : ''}${closed ? '' : '<button class="btn" id="clEdit">✏️ Змінити</button>'}<button class="btn danger" id="clDel">Видалити</button></div></div>
       ${cancelNote(o)}
+      ${restockCard(o, items)}
       ${o.status === 'returned' ? `<div style="margin-bottom:12px">${returnCard(o, { admin: !ro() })}</div>` : ''}
       ${o.pending ? `<div class="card form-stack card-info" style="margin-bottom:12px"><b>🔵 Чекає підтвердження партнера</b>
           ${o.pending.crm_old ? `<div class="small">Старе замовлення в LP-CRM № <b>${esc(o.pending.crm_old)}</b> анульовано — скасуйте його в CRM; нове передайте після підтвердження.</div>` : ''}
@@ -1415,6 +1465,7 @@ export function createB2bPages(ctx = {}) {
         </div>
       </div>`;
     const re = () => viewClient(o.id);
+    wireRestock(o, re);
     wireTracking(`/api/b2b/clients/${o.id}/tracking`);
     $('#clUrgent') && ($('#clUrgent').onclick = async () => {
       try { await api('POST', `/api/b2b/clients/${o.id}/urgent`, { urgent: !o.urgent }); toast(o.urgent ? 'Позначку «Терміново» знято' : 'Позначено «Терміново»'); viewClient(o.id); }

@@ -1428,3 +1428,8 @@ body.pub-mode #auth { display: block; padding: 0; min-height: 100vh; background:
 .ad-v1 .ad-gh th.ad-day, .ad-v1 th.ad-day { background: #fff3e0; color: #8a4b00; }
 .ad-v1 td.ad-day { background: #fffaf2; }
 .ad-v1 tfoot td.ad-day { background: #fff3e0; }
+
+/* B2B: повернення товару в закупівлю після відмови клієнта */
+.rs-card { margin-bottom: 12px; display: grid; gap: 8px; }
+.rs-row td { background: var(--ok-soft); }
+.rs-note { color: var(--ok); }

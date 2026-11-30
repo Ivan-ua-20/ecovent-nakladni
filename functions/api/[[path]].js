@@ -7070,7 +7070,7 @@ var addDaysTo = (day2, n) => new Date(Date.parse(`${day2}T12:00:00Z`) + n * 864e
 var overdueDays = (o) => o.due_date && ["pay_wait", "partial"].includes(o.status) && o.due_date < today() ? Math.round((Date.parse(`${today()}T12:00:00Z`) - Date.parse(`${o.due_date}T12:00:00Z`)) / 864e5) : 0;
 var CLOSED_SQL = `(o.kind = 'supply' AND o.status NOT IN ('open', 'cancelled', 'draft', 'confirm')
   AND EXISTS (SELECT 1 FROM b2b_order_items i WHERE i.order_id = o.id)
-  AND NOT EXISTS (SELECT 1 FROM b2b_order_items i WHERE i.order_id = o.id AND i.qty > COALESCE((SELECT SUM(ci.qty) FROM b2b_order_items ci
+  AND NOT EXISTS (SELECT 1 FROM b2b_order_items i WHERE i.order_id = o.id AND i.qty > COALESCE((SELECT SUM(ci.qty - COALESCE(ci.restocked, 0)) FROM b2b_order_items ci
     JOIN b2b_orders co ON co.id = ci.order_id WHERE co.supply_id = o.id AND co.kind = 'client' AND co.status != 'cancelled' AND ci.product_id = i.product_id), 0)))`;
 var DELIVERY = {
   np: "\u0412\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0430 \u043A\u043B\u0456\u0454\u043D\u0442\u0430\u043C (\u041D\u043E\u0432\u0430 \u043F\u043E\u0448\u0442\u0430)",
@@ -7743,8 +7743,10 @@ ${link(c, `porders/${open.id}`)}`);
   async function supplyLeft(supplyId, exceptId = 0) {
     return db.all(
       `SELECT i.product_id, i.name, i.article, i.price, i.rrp, i.qty,
-        COALESCE((SELECT SUM(ci.qty) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
-          WHERE co.supply_id = i.order_id AND co.kind = 'client' AND co.status != 'cancelled' AND co.id != ? AND ci.product_id = i.product_id), 0) AS used
+        COALESCE((SELECT SUM(ci.qty - COALESCE(ci.restocked, 0)) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
+          WHERE co.supply_id = i.order_id AND co.kind = 'client' AND co.status != 'cancelled' AND co.id != ? AND ci.product_id = i.product_id), 0) AS used,
+        COALESCE((SELECT SUM(ci.restocked) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
+          WHERE co.supply_id = i.order_id AND co.kind = 'client' AND co.status != 'cancelled' AND ci.product_id = i.product_id), 0) AS restocked
        FROM b2b_order_items i WHERE i.order_id = ? ORDER BY i.id`,
       [exceptId, supplyId]
     ).then(aggLines);
@@ -7754,11 +7756,11 @@ ${link(c, `porders/${open.id}`)}`);
       o = { ...o, supply_status: (await db.get(`SELECT status FROM b2b_orders WHERE id = ?`, [o.supply_id]))?.status || "" };
     }
     const [items, files, history, clients] = await Promise.all([
-      db.all(`SELECT product_id, name, article, qty, price, rrp FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [o.id]),
+      db.all(`SELECT product_id, name, article, qty, price, rrp, COALESCE(restocked, 0) AS restocked FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [o.id]),
       db.all(`SELECT f.id, f.kind, f.name, f.mime, f.size, f.created_by, f.created_at, f.doc_type, t.name AS doc_name
         FROM b2b_files f LEFT JOIN b2b_doc_types t ON t.id = f.doc_type WHERE f.order_id = ? ORDER BY f.id`, [o.id]),
       db.all(`SELECT at, user_name, action FROM b2b_order_log WHERE order_id = ? ORDER BY id DESC LIMIT 100`, [o.id]),
-      o.kind === "supply" ? db.all(`SELECT id, status, client_name, total, created_at FROM b2b_orders WHERE supply_id = ? AND kind = 'client' ORDER BY id DESC`, [o.id]) : []
+      o.kind === "supply" ? db.all(`SELECT id, status, client_name, total, created_at, restock_state FROM b2b_orders WHERE supply_id = ? AND kind = 'client' ORDER BY id DESC`, [o.id]) : []
     ]);
     const out = { order: publicOrder(o), items, files: files.map((f) => ({ ...f, kind_name: f.doc_name || FILE_KIND[f.kind] || f.kind })), history };
     if (o.kind === "supply") {
@@ -8542,6 +8544,128 @@ var crmTone = (name) => {
   return "";
 };
 
+// src/modules/b2b/restock.js
+var RESTOCK_ID = "58";
+var isRestockStatus = (id, name) => String(id) === RESTOCK_ID || /(поверн|возвра)\S*\s+на\s+склад/i.test(String(name || ""));
+function mountB2bRestock(app, { db, orders, hooks = {} }) {
+  const { orderOf, supplyLeft, log, tgAdmins, tgPartner, tgGroup, link, h: h10 } = orders;
+  const userName8 = (c) => {
+    const u = c.get("user");
+    return String(u?.name || u?.login || "");
+  };
+  hooks.restockSeen = async (list) => {
+    const ids = list.filter((r) => r.supply_id && !r.restock_state).map((r) => r.id);
+    if (!ids.length) return;
+    const now = nowIso();
+    const rows = await db.all(`SELECT o.id, o.client_name, o.crm_id, o.supply_id, p.name AS partner FROM b2b_orders o JOIN b2b_partners p ON p.id = o.partner_id
+      JOIN b2b_orders s ON s.id = o.supply_id
+      WHERE o.id IN (SELECT value FROM json_each(?)) AND COALESCE(o.restock_state, '') = '' AND s.status NOT IN ('open', 'draft', 'cancelled')`, [JSON.stringify(ids)]);
+    for (const o of rows) {
+      const r = await db.run(`UPDATE b2b_orders SET restock_state = 'wait', restock_seen_at = ?, updated_at = ? WHERE id = ? AND COALESCE(restock_state, '') = ''`, [now, now, o.id]);
+      if (!r.changes) continue;
+      await log(o.id, null, "\u043F\u043E\u0441\u0438\u043B\u043A\u0430 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0430\u0441\u044C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 (LP-CRM: \xAB\u041F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u043D\u0430 \u0441\u043A\u043B\u0430\u0434\xBB) \u2014 \u0447\u0435\u043A\u0430\u0454 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438, \u0449\u043E\u0431 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0442\u043E\u0432\u0430\u0440 \u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E");
+      await tgAdmins(`\u{1F4E6} <b>\u041F\u043E\u0441\u0438\u043B\u043A\u0430 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0430\u0441\u044C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434</b> \xB7 ${orderNo(o.id)} \xB7 ${h10(o.partner)}
+\u041A\u043B\u0456\u0454\u043D\u0442: ${h10(o.client_name || "\u2014")}${o.crm_id ? ` \xB7 LP-CRM \u2116 ${h10(o.crm_id)}` : ""}
+\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0442\u043E\u0432\u0430\u0440 \u0456 \u043F\u043E\u0432\u0435\u0440\u043D\u0456\u0442\u044C \u0439\u043E\u0433\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.supply_id)}, \u0449\u043E\u0431 \u043F\u0430\u0440\u0442\u043D\u0435\u0440 \u043C\u0456\u0433 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u0438\u0442\u0438 \u0439\u043E\u0433\u043E \u0437\u043D\u043E\u0432\u0443.
+\u0421\u0430\u0439\u0442: B2B \u2192 \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0456\u0432 \u2192 \xAB\u041F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0438\u0441\u044C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434\xBB.`);
+    }
+  };
+  async function clientOrder(c) {
+    need(c, "b2b.admin");
+    const o = await orderOf(c.req.param("id"));
+    if (o.kind !== "client") throw fail(404, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
+    if (!o.supply_id) throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0431\u0435\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 \u2014 \u043F\u043E\u0432\u0435\u0440\u0442\u0430\u0442\u0438 \u043D\u0456\u043A\u0443\u0434\u0438.");
+    if (o.status === "cancelled") throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u2014 \u0439\u043E\u0433\u043E \u0442\u043E\u0432\u0430\u0440\u0438 \u0439 \u0442\u0430\u043A \u043D\u0435 \u0440\u043E\u0437\u043F\u0438\u0441\u0430\u043D\u0456 \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456.");
+    const s3 = await db.get(`SELECT id, status FROM b2b_orders WHERE id = ?`, [o.supply_id]);
+    if (!s3 || ["open", "draft", "cancelled"].includes(s3.status)) throw fail(400, `\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(o.supply_id)} \u0449\u0435 \u043D\u0435 \u043E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u0430 \u0430\u0431\u043E \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u0430 \u2014 \u043F\u043E\u0432\u0435\u0440\u0442\u0430\u0442\u0438 \u043D\u0456\u043A\u0443\u0434\u0438.`);
+    return o;
+  }
+  const itemsOf = (id) => db.all(`SELECT id, product_id, name, article, qty, COALESCE(restocked, 0) AS restocked FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [id]);
+  const lines = (rows) => rows.map((i) => `\u2022 ${h10(i.name)}${i.article ? ` (${h10(i.article)})` : ""} \xD7 ${i.n}`).join("\n");
+  app.post("/api/b2b/clients/:id/restock", async (c) => {
+    const o = await clientOrder(c);
+    if (o.restock_state === "done") throw fail(400, "\u0422\u043E\u0432\u0430\u0440 \u0443\u0436\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E.");
+    if (!["wait", "skip"].includes(o.restock_state)) throw fail(400, "\u041F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u043C\u043E\u0436\u043D\u0430, \u043A\u043E\u043B\u0438 \u0432 LP-CRM \u0441\u0442\u0430\u0442\u0443\u0441 \xAB\u041F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u043D\u0430 \u0441\u043A\u043B\u0430\u0434\xBB \u2014 \u0442\u043E\u0432\u0430\u0440 \u043C\u0430\u0454 \u0431\u0443\u0442\u0438 \u043D\u0430 \u043D\u0430\u0448\u043E\u043C\u0443 \u0441\u043A\u043B\u0430\u0434\u0456.");
+    const b = await c.req.json().catch(() => ({}));
+    const note = String(b.note ?? "").trim().slice(0, 500);
+    const items = await itemsOf(o.id);
+    const want = /* @__PURE__ */ new Map();
+    if (Array.isArray(b.items)) {
+      for (const it of b.items) {
+        const id = parseInt(it.product_id, 10);
+        const n = Number(it.qty);
+        if (!id || !Number.isInteger(n) || n < 0) continue;
+        want.set(id, (want.get(id) || 0) + n);
+      }
+    } else for (const i of items) want.set(i.product_id, (want.get(i.product_id) || 0) + i.qty);
+    const st = [];
+    const done = [];
+    for (const [pid, n0] of want) {
+      const rows = items.filter((i) => i.product_id === pid);
+      const max = rows.reduce((t, i) => t + i.qty, 0);
+      if (!rows.length) throw fail(400, `\u0422\u043E\u0432\u0430\u0440\u0443 ID ${pid} \u043D\u0435\u043C\u0430\u0454 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456.`);
+      if (n0 > max) throw fail(400, `\xAB${rows[0].name}\xBB: \u0443 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 \u043B\u0438\u0448\u0435 ${max} \u0448\u0442.`);
+      let n = n0;
+      for (const i of rows) {
+        const take = Math.min(n, i.qty);
+        n -= take;
+        st.push([`UPDATE b2b_order_items SET restocked = ? WHERE id = ?`, [take, i.id]]);
+      }
+      if (n0) done.push({ name: rows[0].name, article: rows[0].article, n: n0 });
+    }
+    if (!done.length) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C, \u0441\u043A\u0456\u043B\u044C\u043A\u0438 \u043E\u0434\u0438\u043D\u0438\u0446\u044C \u043F\u043E\u0432\u0435\u0440\u0442\u0430\u0454\u043C\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E (\u0445\u043E\u0447\u0430 \u0431 \u043E\u0434\u043D\u0443). \u042F\u043A\u0449\u043E \u043D\u0456\u0447\u043E\u0433\u043E \u2014 \xAB\u041D\u0435 \u043F\u043E\u0432\u0435\u0440\u0442\u0430\u0442\u0438\xBB.");
+    const now = nowIso();
+    st.push([`UPDATE b2b_orders SET restock_state = 'done', restock_at = ?, restock_by = ?, restock_note = ?, updated_at = ? WHERE id = ? AND restock_state = ?`, [now, userName8(c), note, now, o.id, o.restock_state]]);
+    await db.batch(st);
+    const txt = done.map((x) => `${x.name} \xD7 ${x.n}`).join("; ");
+    await log(o.id, c.get("user"), `\u0442\u043E\u0432\u0430\u0440 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.supply_id)}: ${txt}${note ? ` \u2014 ${note}` : ""}`);
+    await log(o.supply_id, c.get("user"), `\u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0437 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} (${o.client_name || "\u043A\u043B\u0456\u0454\u043D\u0442"}) \u043F\u0456\u0441\u043B\u044F \u0432\u0456\u0434\u043C\u043E\u0432\u0438: ${txt} \u2014 \u0437\u043D\u043E\u0432\u0443 \u043C\u043E\u0436\u043D\u0430 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u0438\u0442\u0438`);
+    const msg = `\u21A9\uFE0F <b>\u0422\u043E\u0432\u0430\u0440 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0432\u0441\u044F \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 \u0415\u043A\u043E\u0432\u0435\u043D\u0442</b> \xB7 ${orderNo(o.id)} (${h10(o.client_name || "\u043A\u043B\u0456\u0454\u043D\u0442")})
+\u0419\u043E\u0433\u043E \u0437\u043D\u043E\u0432\u0443 \u043C\u043E\u0436\u043D\u0430 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u0438\u0442\u0438 \u0456\u043D\u0448\u043E\u043C\u0443 \u043A\u043B\u0456\u0454\u043D\u0442\u0443 \u0456\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 <b>${orderNo(o.supply_id)}</b>:
+${lines(done)}${note ? `
+\u{1F4AC} ${h10(note)}` : ""}
+${link(c, `porders/${o.supply_id}`)}`;
+    await tgPartner(o.partner_id, msg);
+    await tgGroup(o.partner_id, msg);
+    return c.json({ ok: true, left: await supplyLeft(o.supply_id) });
+  });
+  app.post("/api/b2b/clients/:id/restock-skip", async (c) => {
+    const o = await clientOrder(c);
+    if (o.restock_state !== "wait") throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043D\u0435 \u0447\u0435\u043A\u0430\u0454 \u0440\u0456\u0448\u0435\u043D\u043D\u044F \u0449\u043E\u0434\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E.");
+    const note = String((await c.req.json().catch(() => ({}))).note ?? "").trim().slice(0, 500);
+    if (note.length < 3) throw fail(400, "\u041D\u0430\u043F\u0438\u0448\u0456\u0442\u044C \u043A\u043E\u0440\u043E\u0442\u043A\u043E, \u0447\u043E\u043C\u0443 \u043D\u0435 \u043F\u043E\u0432\u0435\u0440\u0442\u0430\u0454\u043C\u043E (\u043D\u0430\u043F\u0440. \xAB\u0431\u0440\u0430\u043A, \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u0438\u0439 \u043A\u043E\u0440\u043F\u0443\u0441\xBB).");
+    const now = nowIso();
+    await db.run(`UPDATE b2b_orders SET restock_state = 'skip', restock_at = ?, restock_by = ?, restock_note = ?, updated_at = ? WHERE id = ? AND restock_state = 'wait'`, [now, userName8(c), note, now, o.id]);
+    await log(o.id, c.get("user"), `\u0442\u043E\u0432\u0430\u0440 \u043D\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E: ${note}`);
+    const msg = `\u{1F4E6} \u041F\u043E\u0441\u0438\u043B\u043A\u0430 ${orderNo(o.id)} (${h10(o.client_name || "\u043A\u043B\u0456\u0454\u043D\u0442")}) \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0430\u0441\u044C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 \u0415\u043A\u043E\u0432\u0435\u043D\u0442, \u0430\u043B\u0435 \u0442\u043E\u0432\u0430\u0440 <b>\u043D\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E</b> \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.supply_id)}.
+\u{1F4AC} ${h10(note)}`;
+    await tgPartner(o.partner_id, msg);
+    await tgGroup(o.partner_id, msg);
+    return c.json({ ok: true });
+  });
+  app.post("/api/b2b/clients/:id/unrestock", async (c) => {
+    const o = await clientOrder(c);
+    if (o.restock_state !== "done") throw fail(400, "\u0422\u043E\u0432\u0430\u0440 \u0446\u044C\u043E\u0433\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043D\u0435 \u043F\u043E\u0432\u0435\u0440\u0442\u0430\u043B\u0438 \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E.");
+    const items = await itemsOf(o.id);
+    const back = /* @__PURE__ */ new Map();
+    for (const i of items) if (i.restocked) back.set(i.product_id, (back.get(i.product_id) || 0) + i.restocked);
+    const left = new Map((await supplyLeft(o.supply_id)).map((r) => [r.product_id, r]));
+    for (const [pid, n] of back) {
+      const r = left.get(pid);
+      if (!r || r.left < n) throw fail(400, `\xAB${r?.name || pid}\xBB: \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u0456 \u043E\u0434\u0438\u043D\u0438\u0446\u0456 \u0432\u0436\u0435 \u0440\u043E\u0437\u043F\u0438\u0441\u0430\u043D\u043E \u043D\u0430 \u0456\u043D\u0448\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 \u2014 \u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430.`);
+    }
+    const now = nowIso();
+    await db.batch([
+      [`UPDATE b2b_order_items SET restocked = 0 WHERE order_id = ?`, [o.id]],
+      [`UPDATE b2b_orders SET restock_state = 'wait', restock_at = '', restock_by = '', restock_note = '', updated_at = ? WHERE id = ? AND restock_state = 'done'`, [now, o.id]]
+    ]);
+    await log(o.id, c.get("user"), `\u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0442\u043E\u0432\u0430\u0440\u0443 \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.supply_id)}`);
+    await log(o.supply_id, c.get("user"), `\u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0442\u043E\u0432\u0430\u0440\u0443 \u0437 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)}`);
+    await tgPartner(o.partner_id, `\u21A9\uFE0F \u041C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0432 \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0442\u043E\u0432\u0430\u0440\u0443 \u0437 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} \u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.supply_id)} \u2014 \u0446\u0456 \u043E\u0434\u0438\u043D\u0438\u0446\u0456 \u0437\u043D\u043E\u0432\u0443 \u043D\u0435 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0456 \u0434\u043B\u044F \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0438.`);
+    return c.json({ ok: true });
+  });
+}
+
 // src/modules/b2b/clients.js
 var CRM_REFRESH_MIN = 10;
 var CRM_TRACK_DAYS = 60;
@@ -8669,9 +8793,10 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       where.push("partner_id = ?");
       params.push(partnerId);
     }
-    const rows = await db.all(`SELECT id, crm_id, crm_ext, crm_status, partner_id, client_name FROM b2b_orders WHERE ${where.join(" AND ")} ORDER BY crm_checked_at LIMIT ${cron ? 500 : 100}`, params);
+    const rows = await db.all(`SELECT id, crm_id, crm_ext, crm_status, partner_id, client_name, supply_id, restock_state FROM b2b_orders WHERE ${where.join(" AND ")} ORDER BY crm_checked_at LIMIT ${cron ? 500 : 100}`, params);
     const changed = [];
     const linked = [];
+    const restock = [];
     if (!rows.length) return;
     const { creds } = await crmConfig();
     if (!creds.subdomain || !creds.key) return;
@@ -8694,6 +8819,7 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
           const name = o ? String((names[s3]?.name ?? names[s3]) || s3 || "\u2014").trim() : "\u041D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0432 CRM";
           const num8 = o && /^\d+$/.test(String(o.id ?? "")) ? String(o.id) : r.crm_id;
           const same = name === (r.crm_status || "") && (num8 || "") === (r.crm_id || "");
+          if (o && isRestockStatus(s3, name) && r.supply_id && !r.restock_state) restock.push(r);
           if (cron && same) continue;
           st.push(same ? [`UPDATE b2b_orders SET crm_checked_at = ? WHERE id = ?`, [now, r.id]] : [`UPDATE b2b_orders SET crm_status = ?, crm_checked_at = ?, crm_ext = ?, crm_id = ?, updated_at = ? WHERE id = ?`, [name, now, r.crm_ext, num8 || "", now, r.id]]);
           if (num8 && !r.crm_id) linked.push([r.id, num8]);
@@ -8711,6 +8837,7 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       }
     }
     for (const [id, num8] of linked) await hooks.crmLinked?.(id, num8).catch(() => 0);
+    if (restock.length) await hooks.restockSeen?.(restock).catch(() => 0);
     if (linked.length) {
       const sup = await db.all(`SELECT DISTINCT supply_id FROM b2b_orders WHERE id IN (SELECT value FROM json_each(?)) AND supply_id IS NOT NULL`, [JSON.stringify(linked.map(([id]) => id))]);
       for (const r of sup) await supplyInWork(r.supply_id).catch(() => 0);
@@ -9042,7 +9169,7 @@ ${link(base2, `porders/${s3.id}`)}` : ""}`);
     const since = new Date(Date.now() - 180 * 864e5).toISOString();
     const rows = await db.all(
       `SELECT s.id, s.status, s.created_at, s.total, s.invoice_no, i.product_id, i.name, i.article, i.price, i.qty,
-         COALESCE((SELECT SUM(ci.qty) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
+         COALESCE((SELECT SUM(ci.qty - COALESCE(ci.restocked, 0)) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
            WHERE co.supply_id = s.id AND co.kind = 'client' AND co.status != 'cancelled' AND ci.product_id = i.product_id), 0) AS used
        FROM b2b_orders s JOIN b2b_order_items i ON i.order_id = s.id
        WHERE s.partner_id = ? AND s.kind = 'supply' AND s.status NOT IN ('cancelled', 'open', 'draft', 'confirm') AND COALESCE(s.delivery, 'np') NOT IN ('pickup', 'warehouse') AND s.created_at > ? ORDER BY s.id DESC, i.id`,
@@ -9232,7 +9359,7 @@ ${link(c, `b2bclients/${o.id}`)}`);
     const since = new Date(Date.now() - 365 * 864e5).toISOString();
     const rows = await db.all(
       `SELECT s.id, s.status, i.product_id, i.name, i.article, i.price, i.rrp, i.qty,
-         COALESCE((SELECT SUM(ci.qty) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
+         COALESCE((SELECT SUM(ci.qty - COALESCE(ci.restocked, 0)) FROM b2b_order_items ci JOIN b2b_orders co ON co.id = ci.order_id
            WHERE co.supply_id = s.id AND co.kind = 'client' AND co.status != 'cancelled' AND co.id != ? AND ci.product_id = i.product_id), 0) AS used
        FROM b2b_orders s JOIN b2b_order_items i ON i.order_id = s.id
        WHERE s.partner_id = ? AND s.kind = 'supply' AND s.status NOT IN ('cancelled', 'open', 'draft', 'confirm') AND COALESCE(s.delivery, 'np') NOT IN ('pickup', 'warehouse')
@@ -9290,6 +9417,7 @@ ${x.items.map((i) => `   ${i.name} \xD7 ${i.qty} \u2014 ${uah5(i.price)}`).join(
     let o = await orderOf(c.req.param("id"));
     if (o.kind !== "client") throw fail(404, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
     if (o.status === "cancelled") throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E.");
+    if (o.restock_state === "done") throw fail(400, "\u0422\u043E\u0432\u0430\u0440 \u0446\u044C\u043E\u0433\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0436\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u2014 \u0441\u043F\u0435\u0440\u0448\u0443 \u0441\u043A\u0430\u0441\u0443\u0439\u0442\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F, \u043F\u043E\u0442\u0456\u043C \u0437\u043C\u0456\u043D\u044E\u0439\u0442\u0435.");
     const p = await db.get(`SELECT * FROM b2b_partners WHERE id = ?`, [o.partner_id]);
     const b = await c.req.json();
     const f = clientFields(b);
@@ -9502,7 +9630,8 @@ ${link(c, `b2bclients/${o.id}`)}`);
     returned: `o.status = 'returned'`,
     nosupply: `(o.supply_id IS NULL OR s.status = 'open') AND o.status != 'cancelled'`,
     cancelled: `o.status = 'cancelled'`,
-    urgent: `o.urgent = 1 AND o.status != 'cancelled'`
+    urgent: `o.urgent = 1 AND o.status != 'cancelled'`,
+    restock: `o.restock_state = 'wait' AND o.status != 'cancelled'`
   };
   app.get("/api/b2b/clients", async (c) => {
     need(c, "b2b.admin");
@@ -9529,7 +9658,8 @@ ${link(c, `b2bclients/${o.id}`)}`);
       params
     );
     const cnt = await db.get(`SELECT SUM(o.status = 'new') AS new, SUM(o.status = 'crm') AS crm, SUM((o.supply_id IS NULL OR s.status = 'open') AND o.status != 'cancelled') AS nosupply,
-      SUM(o.status = 'cancelled') AS cancelled, SUM(o.status = 'returned') AS returned, SUM(o.urgent = 1 AND o.status != 'cancelled') AS urgent FROM b2b_orders o LEFT JOIN b2b_orders s ON s.id = o.supply_id WHERE o.kind = 'client'`);
+      SUM(o.status = 'cancelled') AS cancelled, SUM(o.status = 'returned') AS returned, SUM(o.urgent = 1 AND o.status != 'cancelled') AS urgent,
+      SUM(o.restock_state = 'wait' AND o.status != 'cancelled') AS restock FROM b2b_orders o LEFT JOIN b2b_orders s ON s.id = o.supply_id WHERE o.kind = 'client'`);
     return c.json({ rows: rows.map(publicOrder), counts: cnt || {}, crm: (await crmConfig()).on, crm_statuses: await crmStatuses(pid || null) });
   });
   async function clientOrder(c) {
@@ -11570,19 +11700,21 @@ var dayOf = (v) => String(v || "").slice(0, 10);
 var INVOICED2 = `kind = 'supply' AND invoice_no != '' AND status NOT IN ('cancelled', 'draft', 'confirm', 'open')`;
 function mountB2bHome(app, { db, myPartner, orders }) {
   async function attention() {
-    const [st, checks, overdue, clientsNew, delReq, redo] = await Promise.all([
+    const [st, checks, overdue, clientsNew, delReq, redo, restock] = await Promise.all([
       db.all(`SELECT status, COUNT(*) AS n FROM b2b_orders WHERE kind = 'supply' AND status IN ('invoice_wait') GROUP BY status`),
       db.get(`SELECT COUNT(*) AS n FROM b2b_payments WHERE order_id IS NULL AND dismissed = 0 AND candidates != '[]'`),
       db.get(`SELECT COUNT(*) AS n, COALESCE(SUM(total - paid_amount), 0) AS sum FROM b2b_orders WHERE kind = 'supply' AND status IN ${DEBT} AND due_date != '' AND due_date < ?`, [today2()]),
       db.get(`SELECT COUNT(*) AS n FROM b2b_orders WHERE kind = 'client' AND status = 'new'`),
       db.get(`SELECT COUNT(*) AS n FROM b2b_orders WHERE kind = 'supply' AND COALESCE(delivery_req, '') != '' AND delivery_req NOT LIKE '%"from":"admin"%' AND status IN ('invoice_wait', 'pay_wait', 'partial', 'paid') AND COALESCE(crm_id, '') = '' AND COALESCE(crm_ext, '') = ''`),
-      db.get(`SELECT COUNT(*) AS n FROM b2b_orders WHERE kind = 'supply' AND COALESCE(reinvoice, '') != '' AND status != 'cancelled'`)
+      db.get(`SELECT COUNT(*) AS n FROM b2b_orders WHERE kind = 'supply' AND COALESCE(reinvoice, '') != '' AND status != 'cancelled'`),
+      db.get(`SELECT COUNT(*) AS n FROM b2b_orders WHERE restock_state = 'wait' AND kind = 'client' AND status != 'cancelled'`)
     ]);
     const n = (s3) => st.find((r) => r.status === s3)?.n || 0;
     return [
       { key: "b2b_invoice", level: "warn", count: n("invoice_wait"), label: "\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0456\u0432 \u0447\u0435\u043A\u0430\u044E\u0442\u044C \u0440\u0430\u0445\u0443\u043D\u043A\u0443", link: "#/b2borders" },
       { key: "b2b_reinvoice", level: "warn", count: redo?.n || 0, label: "\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 \u0437\u043C\u0456\u043D\u0435\u043D\u043E \u043F\u0456\u0441\u043B\u044F \u0440\u0430\u0445\u0443\u043D\u043A\u0443 \u2014 \u043F\u0435\u0440\u0435\u0440\u043E\u0431\u0438\u0442\u0438 \u0440\u0430\u0445\u0443\u043D\u043E\u043A/\u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0443", link: "#/b2borders" },
       { key: "b2b_delivery_req", level: "warn", count: delReq?.n || 0, label: "\u041F\u0430\u0440\u0442\u043D\u0435\u0440\u0438 \u043F\u0440\u043E\u0441\u044F\u0442\u044C \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u0441\u043F\u043E\u0441\u0456\u0431 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u044F \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456", link: "#/b2borders" },
+      { key: "b2b_restock", level: "warn", count: restock?.n || 0, label: "\u041F\u043E\u0441\u0438\u043B\u043A\u0438 \u043A\u043B\u0456\u0454\u043D\u0442\u0456\u0432 B2B \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0438\u0441\u044C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 \u2014 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0442\u043E\u0432\u0430\u0440 \u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E", link: "#/b2bclients/restock" },
       { key: "b2b_clients", level: "warn", count: clientsNew?.n || 0, label: "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0456\u0432 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0456\u0432 \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u0456 \u0432 CRM", link: "#/b2bclients" },
       { key: "b2b_paycheck", level: "warn", count: checks?.n || 0, label: "\u041F\u043B\u0430\u0442\u0435\u0436\u0456 B2B: \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438, \u0432 \u044F\u043A\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u0437\u0430\u0440\u0430\u0445\u0443\u0432\u0430\u0442\u0438", link: "#/payments" },
       { key: "b2b_overdue", level: "bad", count: overdue?.n || 0, label: `\u041F\u0440\u043E\u0441\u0442\u0440\u043E\u0447\u0435\u043D\u0430 \u043E\u043F\u043B\u0430\u0442\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u0435\u043B\u044C${overdue?.n ? ` \u043D\u0430 ${round2(overdue.sum).toLocaleString("uk-UA")} \u0433\u0440\u043D` : ""}`, link: "#/b2bpartners" }
@@ -15205,6 +15337,7 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
   mountB2bNpTtn(app, { db, fetchFn, services, myPartner, orders, hooks });
   mountB2bEdits(app, { db, orders, hooks, myPartner, partnerPrice });
   const repair = mountB2bRepair(app, { db, services, myPartner, orders });
+  mountB2bRestock(app, { db, orders, hooks });
   mountB2bClaims(app, { db, services, myPartner, orders, repair });
   mountB2bApi(app, { db, myPartner, tgPartner: orders.tgPartner, CLIENT_STATUS, orderNo, payState, PAY_NAME });
   mountB2bFeeds(app, { db, myPartner, tgPartner: orders.tgPartner, tgGroup: orders.tgGroup, link: orders.link });
@@ -25003,7 +25136,7 @@ var schema10 = {
 // src/modules/b2b/schema.js
 var schema11 = {
   name: "b2b",
-  version: 48,
+  version: 49,
   tables: [
     `CREATE TABLE IF NOT EXISTS b2b_partners (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -25449,6 +25582,15 @@ var schema11 = {
     ["b2b_orders", "crm_ext", "TEXT DEFAULT ''"],
     // «Терміново» — партнер (або наш менеджер) позначає замовлення клієнта, щоб його виділити й зібрати першим.
     ["b2b_orders", "urgent", "INTEGER NOT NULL DEFAULT 0"],
+    // Повернення товару в закупівлю (відмова клієнта на пошті → посилка на нашому складі): restock_state — '' / 'wait'
+    // (у LP-CRM «Повернуто на склад», чекає перевірки адміна) / 'done' (повернуто в закупівлю) / 'skip' (не повертати);
+    // b2b_order_items.restocked — скільки одиниць рядка повернуто в закупівлю (не рахуються в «Розписано»).
+    ["b2b_orders", "restock_state", "TEXT DEFAULT ''"],
+    ["b2b_orders", "restock_seen_at", "TEXT DEFAULT ''"],
+    ["b2b_orders", "restock_at", "TEXT DEFAULT ''"],
+    ["b2b_orders", "restock_by", "TEXT DEFAULT ''"],
+    ["b2b_orders", "restock_note", "TEXT DEFAULT ''"],
+    ["b2b_order_items", "restocked", "INTEGER DEFAULT 0"],
     // Коментар менеджера при скасуванні (партнер бачить на сторінці замовлення і в сповіщенні).
     ["b2b_orders", "cancel_note", "TEXT DEFAULT ''"],
     // Запит на зміну способу отримання (JSON): від партнера — чекає менеджера, від менеджера — чекає партнера.
@@ -25555,6 +25697,7 @@ var schema11 = {
       // Сторінка накладної: чи це замовлення B2B-партнера (за № / кодом замовлення в LP-CRM).
       [`CREATE INDEX IF NOT EXISTS b2b_orders_crm ON b2b_orders (crm_id) WHERE crm_id != ''`, []],
       [`CREATE INDEX IF NOT EXISTS b2b_orders_crmext ON b2b_orders (crm_ext) WHERE crm_ext != ''`, []],
+      [`CREATE INDEX IF NOT EXISTS b2b_orders_restock ON b2b_orders (restock_state) WHERE restock_state != ''`, []],
       [`CREATE INDEX IF NOT EXISTS b2b_payments_payer ON b2b_payments (payer_code)`, []],
       [`CREATE UNIQUE INDEX IF NOT EXISTS b2b_orders_ext ON b2b_orders (partner_id, ext_id) WHERE ext_id != ''`, []],
       [`CREATE INDEX IF NOT EXISTS b2b_orders_upd ON b2b_orders (partner_id, updated_at)`, []],
