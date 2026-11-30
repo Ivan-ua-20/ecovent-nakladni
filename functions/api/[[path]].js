@@ -6909,6 +6909,9 @@ function parseBasDoc(text) {
   if (!head) return null;
   const total = /Всього:\s*([\d ]+,\d{2})/.exec(t) || /на суму\s*([\d ]+,\d{2})\s*UAH/.exec(t);
   const buyer = /Покупець:\s*([^\n]+)/.exec(t);
+  const sup = /Постачальник:\s*([\s\S]*?)(?:\n\s*(?:Покупець|Одержувач|Договір):|$)/.exec(t);
+  const supLines = sup ? sup[1].split("\n").map((x) => x.trim()).filter(Boolean) : [];
+  const supCode = sup ? /(?:ЄДРПОУ|ІПН|ДРФО|код)[^\d\n]{0,20}(\d{8}(?:\d{2})?)(?!\d)/i.exec(sup[1]) : null;
   const mon = MONTHS[head[4].toLowerCase()];
   const items = [];
   const lines = t.split("\n").map((x) => x.trim());
@@ -6935,6 +6938,8 @@ function parseBasDoc(text) {
     date: mon ? `${head[5]}-${String(mon).padStart(2, "0")}-${head[3].padStart(2, "0")}` : "",
     total: total ? money(total[1]) : null,
     buyer: buyer ? buyer[1].trim() : "",
+    seller: supLines.length ? supLines[0].replace(/,.*$/, "").slice(0, 200) : "",
+    seller_code: supCode ? supCode[1] : "",
     items
   };
 }
@@ -7093,6 +7098,7 @@ var FILE_KIND = { invoice: "\u0420\u0430\u0445\u0443\u043D\u043E\u043A", waybill
 var MAX_FILE = 5 * 1024 * 1024;
 var PART = 600 * 1024;
 var KEEP_FILES_DAYS = 30;
+var KEEP_KINDS = `('invoice', 'waybill')`;
 var h3 = (s3) => String(s3 ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 var nf2 = new Intl.NumberFormat("uk-UA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 var uah3 = (n) => `${nf2.format(Number(n) || 0)} \u0433\u0440\u043D`;
@@ -7125,8 +7131,8 @@ function mountB2bOrders(app, { db, services, myPartner, partnerPrice: partnerPri
   onCleanup(async () => {
     const border = new Date(Date.now() - KEEP_FILES_DAYS * 864e5).toISOString();
     await db.batch([
-      [`DELETE FROM b2b_file_parts WHERE file_id IN (SELECT id FROM b2b_files WHERE created_at < ?)`, [border]],
-      [`DELETE FROM b2b_files WHERE created_at < ?`, [border]]
+      [`DELETE FROM b2b_file_parts WHERE file_id IN (SELECT id FROM b2b_files WHERE created_at < ? AND kind NOT IN ${KEEP_KINDS})`, [border]],
+      [`DELETE FROM b2b_files WHERE created_at < ? AND kind NOT IN ${KEEP_KINDS}`, [border]]
     ]);
   });
   const log = (orderId, user, action) => db.run(
@@ -8082,6 +8088,7 @@ ${link(c, `b2borders/${o.id}`)}`);
       waybill_no: b.waybill_no !== void 0 ? String(b.waybill_no).trim().slice(0, 40) : o.waybill_no
     };
     if (next.invoice_date && !/^\d{4}-\d{2}-\d{2}$/.test(next.invoice_date)) throw fail(400, "\u0414\u0430\u0442\u0430 \u0440\u0430\u0445\u0443\u043D\u043A\u0443 \u2014 \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456 \u0420\u0420\u0420\u0420-\u041C\u041C-\u0414\u0414.");
+    await sellerFields(o, b, user);
     let status = o.status;
     const paid = Number(o.paid_amount) || 0;
     if (o.kind === "supply" && next.invoice_no && status === "invoice_wait") status = paid > 0 && paid >= o.total - 4e-3 ? "paid" : paid > 0 ? "partial" : "pay_wait";
@@ -8370,6 +8377,37 @@ ${link(c, `porders/${o.id}`)}`);
     return row ? { id: row.id, number: orderNo(row.id), client_name: row.client_name } : null;
   }
   const dupText = (d) => `\u0422\u0430\u043A\u0435 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u0432\u0436\u0435 \u0454 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 ${d.number} (${d.client_name}) \u2014 \u0442\u0435 \u0441\u0430\u043C\u0435 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u0434\u0432\u0456\u0447\u0456 \u0434\u043E\u0434\u0430\u0442\u0438 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430.`;
+  async function sellerFields(o, b, user) {
+    const set = {};
+    if (b.seller !== void 0) set.seller = String(b.seller ?? "").trim().replace(/\s+/g, " ").slice(0, 200);
+    if (b.seller_code !== void 0) {
+      set.seller_code = String(b.seller_code ?? "").replace(/\D/g, "");
+      if (set.seller_code && !/^(\d{8}|\d{10})$/.test(set.seller_code)) throw fail(400, "\u041A\u043E\u0434 \u043F\u043E\u0441\u0442\u0430\u0447\u0430\u043B\u044C\u043D\u0438\u043A\u0430 \u2014 8 \u0446\u0438\u0444\u0440 (\u0404\u0414\u0420\u041F\u041E\u0423) \u0430\u0431\u043E 10 (\u0406\u041F\u041D).");
+    }
+    if (b.waybill_date !== void 0) {
+      set.waybill_date = String(b.waybill_date ?? "").trim().slice(0, 10);
+      if (set.waybill_date && !/^\d{4}-\d{2}-\d{2}$/.test(set.waybill_date)) throw fail(400, "\u0414\u0430\u0442\u0430 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u043E\u0457 \u2014 \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456 \u0420\u0420\u0420\u0420-\u041C\u041C-\u0414\u0414.");
+    }
+    const keys = Object.keys(set).filter((k) => set[k] !== (o[k] || ""));
+    if (!keys.length) return;
+    await db.run(`UPDATE b2b_orders SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`, [...keys.map((k) => set[k]), nowIso(), o.id]);
+    const lbl = { seller: "\u043F\u043E\u0441\u0442\u0430\u0447\u0430\u043B\u044C\u043D\u0438\u043A", seller_code: "\u043A\u043E\u0434 \u043F\u043E\u0441\u0442\u0430\u0447\u0430\u043B\u044C\u043D\u0438\u043A\u0430", waybill_date: "\u0434\u0430\u0442\u0430 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u043E\u0457" };
+    await log(o.id, user, keys.map((k) => `${lbl[k]}: ${set[k] || "\u2014"}`).join("; "));
+  }
+  async function docMeta(o, kind, bytes, u) {
+    if (!o.id || !["invoice", "waybill"].includes(kind) || !(bytes[0] === 37 && bytes[1] === 80)) return;
+    const d = parseBasDoc(await pdfText(bytes).catch(() => "")) || null;
+    if (!d) return;
+    const cur = await db.get(`SELECT seller, seller_code, waybill_date FROM b2b_orders WHERE id = ?`, [o.id]);
+    const set = {};
+    if (d.seller && d.seller !== cur?.seller) set.seller = d.seller;
+    if (d.seller_code && d.seller_code !== cur?.seller_code) set.seller_code = d.seller_code;
+    if (kind === "waybill" && d.date && d.date !== cur?.waybill_date) set.waybill_date = d.date;
+    const keys = Object.keys(set);
+    if (!keys.length) return;
+    await db.run(`UPDATE b2b_orders SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, [...keys.map((k) => set[k]), o.id]);
+    if (set.seller || set.seller_code) await log(o.id, u, `\u043F\u043E\u0441\u0442\u0430\u0447\u0430\u043B\u044C\u043D\u0438\u043A \u0437 ${FILE_KIND[kind].toLowerCase()}: ${d.seller || cur?.seller || ""}${d.seller_code ? ` (${d.seller_code})` : ""}`);
+  }
   async function storeFile(o, kind, { bytes, name, mime, hash: hash2 = "", ttn = "" }, u, how = "") {
     if (!bytes?.length) throw fail(400, "\u041F\u043E\u0440\u043E\u0436\u043D\u0456\u0439 \u0444\u0430\u0439\u043B.");
     if (bytes.length > MAX_FILE) throw fail(400, "\u0424\u0430\u0439\u043B \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 (\u0434\u043E 5 \u041C\u0411).");
@@ -8384,6 +8422,7 @@ ${link(c, `porders/${o.id}`)}`);
     for (let n = 0; n < parts; n++) st.push([`INSERT INTO b2b_file_parts (file_id, n, data) VALUES (?, ?, ?)`, [r.lastId, n, toB64(bytes.subarray(n * PART, (n + 1) * PART))]]);
     await db.batch(st);
     if (o.id) await log(o.id, u, `\u0434\u043E\u0434\u0430\u043D\u043E \u0444\u0430\u0439\u043B: ${FILE_KIND[kind]} \xAB${name}\xBB${how}`);
+    await docMeta(o, kind, bytes, u).catch(() => 0);
     if (["invoice", "waybill"].includes(kind) && o.reinvoiced_at) {
       const old = await db.all(`SELECT id FROM b2b_files WHERE order_id = ? AND kind = ? AND created_at < ? AND id != ?`, [o.id, kind, o.reinvoiced_at, r.lastId]);
       for (const f of old) await deleteFile(f.id);
@@ -8403,7 +8442,7 @@ ${link(c, `porders/${o.id}`)}`);
   }
   async function sendFile(f) {
     const parts = await db.all(`SELECT data FROM b2b_file_parts WHERE file_id = ? ORDER BY n`, [f.id]);
-    if (parts.length !== f.parts) throw fail(410, "\u0424\u0430\u0439\u043B \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E (\u0437\u0431\u0435\u0440\u0456\u0433\u0430\u044E\u0442\u044C\u0441\u044F 30 \u0434\u043D\u0456\u0432).");
+    if (parts.length !== f.parts) throw fail(410, "\u0424\u0430\u0439\u043B \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E (\u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u0439 \u0456\u043D\u0448\u0456 \u0444\u0430\u0439\u043B\u0438 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u044E\u0442\u044C\u0441\u044F 30 \u0434\u043D\u0456\u0432).");
     const chunks = parts.map((p) => fromB64(p.data));
     const out = new Uint8Array(chunks.reduce((t, x) => t + x.length, 0));
     let off = 0;
@@ -8422,7 +8461,7 @@ ${link(c, `porders/${o.id}`)}`);
   app.get("/api/b2b/files/:id", async (c) => {
     need(c, "b2b.admin");
     const f = await db.get(`SELECT * FROM b2b_files WHERE id = ?`, [c.req.param("id")]);
-    if (!f) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E (\u0437\u0431\u0435\u0440\u0456\u0433\u0430\u044E\u0442\u044C\u0441\u044F 30 \u0434\u043D\u0456\u0432).");
+    if (!f) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E (\u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u0439 \u0456\u043D\u0448\u0456 \u0444\u0430\u0439\u043B\u0438 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u044E\u0442\u044C\u0441\u044F 30 \u0434\u043D\u0456\u0432).");
     return sendFile(f);
   });
   app.delete("/api/b2b/files/:id", async (c) => {
@@ -8442,14 +8481,14 @@ ${link(c, `porders/${o.id}`)}`);
   app.get("/api/b2b/client-doc/:id", async (c) => {
     need(c, "docs.view");
     const f = await db.get(`SELECT f.* FROM b2b_files f JOIN b2b_orders o ON o.id = f.order_id WHERE f.id = ? AND o.kind = 'client'`, [c.req.param("id")]);
-    if (!f) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E (\u0437\u0431\u0435\u0440\u0456\u0433\u0430\u044E\u0442\u044C\u0441\u044F 30 \u0434\u043D\u0456\u0432).");
+    if (!f) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E (\u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u0439 \u0456\u043D\u0448\u0456 \u0444\u0430\u0439\u043B\u0438 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u044E\u0442\u044C\u0441\u044F 30 \u0434\u043D\u0456\u0432).");
     return sendFile(f);
   });
   app.get("/api/b2b/supply-doc/:id", async (c) => {
     need(c, "docs.view");
     const f = await db.get(`SELECT f.* FROM b2b_files f JOIN b2b_orders o ON o.id = f.order_id
       WHERE f.id = ? AND f.kind IN ('invoice', 'waybill') AND o.kind = 'supply' AND (o.crm_id != '' OR COALESCE(o.crm_ext, '') != '')`, [c.req.param("id")]);
-    if (!f) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E (\u0437\u0431\u0435\u0440\u0456\u0433\u0430\u044E\u0442\u044C\u0441\u044F 30 \u0434\u043D\u0456\u0432).");
+    if (!f) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E (\u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u0439 \u0456\u043D\u0448\u0456 \u0444\u0430\u0439\u043B\u0438 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u044E\u0442\u044C\u0441\u044F 30 \u0434\u043D\u0456\u0432).");
     return sendFile(f);
   });
   async function supplyCrmInfo(ids, comment) {
@@ -8529,7 +8568,7 @@ ${link(c, `porders/${o.id}`)}`);
   app.get("/api/b2b/p/files/:id", async (c) => {
     const p = await myPartner(c);
     const f = await db.get(`SELECT f.* FROM b2b_files f JOIN b2b_orders o ON o.id = f.order_id WHERE f.id = ? AND o.partner_id = ?`, [c.req.param("id"), p.id]);
-    if (!f) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E (\u0437\u0431\u0435\u0440\u0456\u0433\u0430\u044E\u0442\u044C\u0441\u044F 30 \u0434\u043D\u0456\u0432).");
+    if (!f) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E (\u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u0439 \u0456\u043D\u0448\u0456 \u0444\u0430\u0439\u043B\u0438 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u044E\u0442\u044C\u0441\u044F 30 \u0434\u043D\u0456\u0432).");
     return sendFile(f);
   });
   return { authorLine, parsePickup, pickupTxt, itemsTxt, itemsDiff, WHOLE, parseShipTo, crmOrderInfo, entityText, myEntity, orderText, deliveryOf, DELIVERY, debtOf, postpayInfo, overdueDays, labelInfo, labelDup, dupText, getOpen, rebuildOpen, unpaidTotal, limitsOf, applyNumbers, storeFile, sendFile, deleteFile, groupOf, FILE_KIND, ORDER_STATUS, priceItems, totalOf, itemRows, orderOf, orderDetail, publicOrder, supplyLeft, linePrice, aggLines, saveFile, log, tgAdmins, tgPartner, tgGroup, link, uah: uah3, h: h3 };
@@ -11698,7 +11737,10 @@ ${link(c, `porders/${o.id}`)}`);
 var today2 = () => kyivDay();
 var dayOf = (v) => String(v || "").slice(0, 10);
 var INVOICED2 = `kind = 'supply' AND invoice_no != '' AND status NOT IN ('cancelled', 'draft', 'confirm', 'open')`;
-function mountB2bHome(app, { db, myPartner, orders }) {
+var CLIENT_INVOICED = `kind = 'client' AND supply_id IS NULL AND (invoice_no != '' OR waybill_no != '') AND status != 'cancelled'`;
+var shortOrg = (s3) => String(s3 || "").replace(/ТОВАРИСТВО\s+З\s+ОБМЕЖЕНОЮ\s+ВІДПОВІДАЛЬНІСТЮ/i, "\u0422\u041E\u0412").replace(/ФІЗИЧНА\s+ОСОБА\s*[-–—]\s*ПІДПРИЄМЕЦЬ/i, "\u0424\u041E\u041F").replace(/ПРИВАТНЕ\s+ПІДПРИЄМСТВО/i, "\u041F\u041F").replace(/\s+/g, " ").trim();
+function mountB2bHome(app, { db, myPartner, orders, services = {} }) {
+  const h10 = (x) => String(x ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   async function attention() {
     const [st, checks, overdue, clientsNew, delReq, redo, restock] = await Promise.all([
       db.all(`SELECT status, COUNT(*) AS n FROM b2b_orders WHERE kind = 'supply' AND status IN ('invoice_wait') GROUP BY status`),
@@ -11770,26 +11812,47 @@ function mountB2bHome(app, { db, myPartner, orders }) {
     ].sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0).slice(0, lim);
     return c.json({ rows });
   });
-  async function statement(partnerId, from, to) {
+  const sellerKey = (o) => o.seller_code || o.seller || "";
+  async function statement(partnerId, from, to, { entity = 0, seller = "" } = {}) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u043F\u0435\u0440\u0456\u043E\u0434: \u0434\u0430\u0442\u0438 \xAB\u0437\xBB \u0456 \xAB\u043F\u043E\xBB.");
-    const [sup, pays] = await Promise.all([
-      db.all(`SELECT id, invoice_no, invoice_date, created_at, total, paid_amount, paid_at, paid_by, entity FROM b2b_orders WHERE partner_id = ? AND ${INVOICED2}`, [partnerId]),
-      db.all(`SELECT p.order_id, p.amount, p.date, p.payer_name FROM b2b_payments p JOIN b2b_orders o ON o.id = p.order_id WHERE o.partner_id = ?`, [partnerId])
+    const [all, pays, ents] = await Promise.all([
+      db.all(`SELECT id, kind, invoice_no, invoice_date, waybill_no, waybill_date, created_at, total, paid_amount, paid_at, paid_by, entity, entity_id, seller, seller_code
+        FROM b2b_orders WHERE partner_id = ? AND (${INVOICED2} OR ${CLIENT_INVOICED})`, [partnerId]),
+      db.all(`SELECT p.order_id, p.amount, p.date, p.payer_name FROM b2b_payments p JOIN b2b_orders o ON o.id = p.order_id WHERE o.partner_id = ?`, [partnerId]),
+      db.all(`SELECT id, kind, name, code, address, active FROM b2b_entities WHERE partner_id = ? ORDER BY active DESC, name`, [partnerId])
     ]);
+    const sellers = /* @__PURE__ */ new Map();
+    for (const o of all) {
+      const k = sellerKey(o);
+      if (!sellers.has(k)) sellers.set(k, { key: k || "none", name: k ? shortOrg(o.seller) || o.seller_code : "\u041D\u0430\u0448\u0430 \u044E\u0440\u043E\u0441\u043E\u0431\u0430 \u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u0430", code: o.seller_code || "", n: 0 });
+      sellers.get(k).n++;
+    }
+    const docs = all.filter((o) => (!entity || Number(o.entity_id) === Number(entity)) && (!seller || (seller === "none" ? !sellerKey(o) : sellerKey(o) === seller)));
+    const ids = new Set(docs.map((o) => o.id));
     const events = [];
     const linked = /* @__PURE__ */ new Map();
     for (const t of pays) {
+      if (!ids.has(t.order_id)) continue;
       linked.set(t.order_id, round2((linked.get(t.order_id) || 0) + t.amount));
-      events.push({ date: dayOf(t.date), kind: "pay", doc: `\u041E\u043F\u043B\u0430\u0442\u0430 \u0437\u0430 ${orderNo(t.order_id)}`, payer: t.payer_name || "", credit: round2(t.amount), order_id: t.order_id });
+      events.push({ date: dayOf(t.date), kind: "pay", doc: `\u041E\u043F\u043B\u0430\u0442\u0430 (\u0431\u0430\u043D\u043A) \xB7 ${orderNo(t.order_id)}`, payer: t.payer_name || "", credit: round2(t.amount), order_id: t.order_id });
     }
-    for (const o of sup) {
-      events.push({ date: dayOf(o.invoice_date || o.created_at), kind: "invoice", doc: `\u0420\u0430\u0445\u0443\u043D\u043E\u043A \u2116 ${o.invoice_no} \xB7 ${orderNo(o.id)}`, payer: String(o.entity || "").split("\n")[0], debit: round2(o.total), order_id: o.id });
+    for (const o of docs) {
+      const wb = Boolean(o.waybill_no);
+      events.push({
+        date: dayOf(wb ? o.waybill_date || o.invoice_date || o.created_at : o.invoice_date || o.created_at),
+        kind: wb ? "waybill" : "invoice",
+        doc: wb ? `\u0412\u0438\u0434\u0430\u0442\u043A\u043E\u0432\u0430 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0430 \u2116 ${o.waybill_no}` : `\u0420\u0430\u0445\u0443\u043D\u043E\u043A \u2116 ${o.invoice_no} (\u043D\u0430\u043A\u043B\u0430\u0434\u043D\u043E\u0457 \u0449\u0435 \u043D\u0435\u043C\u0430\u0454)`,
+        payer: String(o.entity || "").split("\n")[0],
+        debit: round2(o.total),
+        order_id: o.id,
+        seller: shortOrg(o.seller) || ""
+      });
       const manual = round2((o.paid_amount || 0) - (linked.get(o.id) || 0));
       if (o.paid_by && o.paid_by !== "Opendatabot" && manual > 4e-3) {
-        events.push({ date: dayOf(o.paid_at || o.invoice_date), kind: "manual", doc: `\u041E\u043F\u043B\u0430\u0442\u0443 \u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \u0432\u0440\u0443\u0447\u043D\u0443 \xB7 ${orderNo(o.id)}`, payer: o.paid_by, credit: manual, order_id: o.id });
+        events.push({ date: dayOf(o.paid_at || o.invoice_date), kind: "manual", doc: `\u041E\u043F\u043B\u0430\u0442\u0430 (\u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \u0432\u0440\u0443\u0447\u043D\u0443) \xB7 ${orderNo(o.id)}`, payer: o.paid_by, credit: manual, order_id: o.id });
       }
     }
-    events.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === "invoice" ? -1 : 1));
+    events.sort((x, y) => x.date.localeCompare(y.date) || (x.debit ? -1 : 1) - (y.debit ? -1 : 1) || x.order_id - y.order_id);
     let opening = 0;
     for (const e of events) if (e.date < from) opening = round2(opening + (e.debit || 0) - (e.credit || 0));
     let bal = opening;
@@ -11798,17 +11861,67 @@ function mountB2bHome(app, { db, myPartner, orders }) {
       return { ...e, number: orderNo(e.order_id), balance: bal };
     });
     const sum = (k) => round2(rows.reduce((t, r) => t + (r[k] || 0), 0));
-    return { from, to, opening, debit: sum("debit"), credit: sum("credit"), closing: bal, rows };
+    const inPeriod = [...new Set(rows.map((r) => r.order_id))];
+    const files = inPeriod.length ? await db.all(
+      `SELECT id, order_id, kind, name, size FROM b2b_files WHERE order_id IN (SELECT value FROM json_each(?)) AND kind IN ('invoice', 'waybill') ORDER BY order_id, id`,
+      [JSON.stringify(inPeriod)]
+    ) : [];
+    const ent = entity ? ents.find((e) => Number(e.id) === Number(entity)) : null;
+    const sel = seller && seller !== "none" ? sellers.get(seller) : sellers.size === 1 && !sellers.has("") ? [...sellers.values()][0] : null;
+    return {
+      from,
+      to,
+      opening,
+      debit: sum("debit"),
+      credit: sum("credit"),
+      closing: bal,
+      rows,
+      entities: ents.map((e) => ({ id: e.id, name: e.name, code: e.code, kind: e.kind, active: Boolean(e.active) })),
+      sellers: [...sellers.values()].sort((x, y) => y.n - x.n).map(({ n, ...x }) => x),
+      entity: ent ? { id: ent.id, name: ent.name, code: ent.code, address: ent.address || "" } : null,
+      seller: sel ? { key: sel.key, name: sel.name, code: sel.code } : null,
+      files: files.map((f) => ({ ...f, number: orderNo(f.order_id) }))
+    };
   }
+  const actOpts = (c) => ({ entity: parseInt(c.req.query("entity"), 10) || 0, seller: String(c.req.query("seller") || "").slice(0, 200) });
   app.get("/api/b2b/p/statement", async (c) => {
     const p = await myPartner(c);
-    return c.json({ partner: p.name, ...await statement(p.id, c.req.query("from") || "", c.req.query("to") || "") });
+    return c.json({ partner: p.name, ...await statement(p.id, c.req.query("from") || "", c.req.query("to") || "", actOpts(c)) });
   });
   app.get("/api/b2b/partners/:id/statement", async (c) => {
     need(c, "b2b.admin");
     const p = await db.get(`SELECT id, name FROM b2b_partners WHERE id = ?`, [c.req.param("id")]);
     if (!p) throw fail(404, "\u041F\u0430\u0440\u0442\u043D\u0435\u0440\u0430 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
-    return c.json({ partner: p.name, ...await statement(p.id, c.req.query("from") || "", c.req.query("to") || "") });
+    return c.json({ partner: p.name, ...await statement(p.id, c.req.query("from") || "", c.req.query("to") || "", actOpts(c)) });
+  });
+  app.post("/api/b2b/partners/:id/act-send", async (c) => {
+    need(c, "b2b.admin");
+    const p = await db.get(`SELECT id, name, tg_group FROM b2b_partners WHERE id = ?`, [c.req.param("id")]);
+    if (!p) throw fail(404, "\u041F\u0430\u0440\u0442\u043D\u0435\u0440\u0430 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw fail(400, "\u0424\u0430\u0439\u043B \u0430\u043A\u0442\u0430 \u043F\u043E\u0440\u043E\u0436\u043D\u0456\u0439 \u0430\u0431\u043E \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439.");
+    let name = "\u0410\u043A\u0442 \u0437\u0432\u0456\u0440\u043A\u0438.docx";
+    try {
+      name = decodeURIComponent(c.req.header("x-file-name") || name).replace(/[\\/:*?"<>|\r\n]+/g, "_").slice(0, 150);
+    } catch {
+    }
+    let caption = "";
+    try {
+      caption = decodeURIComponent(c.req.header("x-caption") || "").slice(0, 900);
+    } catch {
+    }
+    const users = await db.all(`SELECT tg_chat_id FROM users WHERE partner_id = ? AND role = 'partner' AND active = 1 AND COALESCE(tg_chat_id, '') != ''`, [p.id]);
+    const chats = [.../* @__PURE__ */ new Set([...users.map((u) => String(u.tg_chat_id)), ...p.tg_group ? [p.tg_group] : []])];
+    if (!chats.length) throw fail(400, `\u0423 \xAB${p.name}\xBB \u043D\u0456\u0445\u0442\u043E \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0438\u0432 Telegram \u0456 \u043D\u0435\u043C\u0430\u0454 \u0433\u0440\u0443\u043F\u0438 \u2014 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0430\u043A\u0442 \u0456 \u043D\u0430\u0434\u0456\u0448\u043B\u0456\u0442\u044C \u0456\u043D\u0448\u0438\u043C \u0441\u043F\u043E\u0441\u043E\u0431\u043E\u043C.`);
+    const send4 = services?.notify?.sendFile;
+    if (!send4) throw fail(400, "Telegram-\u0431\u043E\u0442\u0430 \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E (\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 Telegram).");
+    let sent = 0;
+    for (let i = 0; i < chats.length; i += 5) {
+      sent += await send4({ chatIds: chats.slice(i, i + 5) }, { bytes, name, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }, `\u{1F4D1} <b>${h10(caption || name)}</b>
+\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435, \u043F\u0456\u0434\u043F\u0438\u0448\u0456\u0442\u044C \u0456 \u043F\u043E\u0432\u0435\u0440\u043D\u0456\u0442\u044C \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0443 \u0415\u043A\u043E\u0432\u0435\u043D\u0442.`).catch(() => 0);
+    }
+    if (!sent) throw fail(502, "Telegram \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u0432 \u0444\u0430\u0439\u043B \u2014 \u0441\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437.");
+    return c.json({ ok: true, sent, group: Boolean(p.tg_group) });
   });
   app.get("/api/b2b/debt-aging", async (c) => {
     need(c, "b2b.admin");
@@ -15345,7 +15458,7 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
   const pay = mountB2bPay(app, { db, services, orders, hooks });
   onCleanup(() => hooks.cleanup?.());
   mountB2bStats(app, { db, myPartner });
-  const home = mountB2bHome(app, { db, myPartner, orders });
+  const home = mountB2bHome(app, { db, myPartner, orders, services });
   const crm = mountB2bCrm(app, { db, services, onCleanup });
   const newProducts = mountB2bNewProducts(app, { db, services, partnerPrice, brandNames });
   const attention = async (user) => [...await home.attention(), ...await crm.attention(user), ...await newProducts.attention()];
@@ -25136,7 +25249,7 @@ var schema10 = {
 // src/modules/b2b/schema.js
 var schema11 = {
   name: "b2b",
-  version: 49,
+  version: 50,
   tables: [
     `CREATE TABLE IF NOT EXISTS b2b_partners (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -25591,6 +25704,10 @@ var schema11 = {
     ["b2b_orders", "restock_by", "TEXT DEFAULT ''"],
     ["b2b_orders", "restock_note", "TEXT DEFAULT ''"],
     ["b2b_order_items", "restocked", "INTEGER DEFAULT 0"],
+    // Акт звірки: наша юрособа-постачальник (з PDF рахунку / накладної BAS або вручну) і дата видаткової накладної.
+    ["b2b_orders", "seller", "TEXT DEFAULT ''"],
+    ["b2b_orders", "seller_code", "TEXT DEFAULT ''"],
+    ["b2b_orders", "waybill_date", "TEXT DEFAULT ''"],
     // Коментар менеджера при скасуванні (партнер бачить на сторінці замовлення і в сповіщенні).
     ["b2b_orders", "cancel_note", "TEXT DEFAULT ''"],
     // Запит на зміну способу отримання (JSON): від партнера — чекає менеджера, від менеджера — чекає партнера.

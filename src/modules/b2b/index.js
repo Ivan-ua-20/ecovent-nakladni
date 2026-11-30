@@ -752,7 +752,7 @@ export function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {}
   const pay = mountB2bPay(app, { db, services, orders, hooks });
   onCleanup(() => hooks.cleanup?.());
   mountB2bStats(app, { db, myPartner });
-  const home = mountB2bHome(app, { db, myPartner, orders });
+  const home = mountB2bHome(app, { db, myPartner, orders, services });
   const crm = mountB2bCrm(app, { db, services, onCleanup });
   const newProducts = mountB2bNewProducts(app, { db, services, partnerPrice, brandNames });
   const attention = async (user) => [...await home.attention(), ...await crm.attention(user), ...await newProducts.attention()];

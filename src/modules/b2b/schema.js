@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'b2b',
-  version: 49,
+  version: 50,
   tables: [
   `CREATE TABLE IF NOT EXISTS b2b_partners (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -458,6 +458,10 @@ export const schema = {
     ['b2b_orders', 'restock_by', "TEXT DEFAULT ''"],
     ['b2b_orders', 'restock_note', "TEXT DEFAULT ''"],
     ['b2b_order_items', 'restocked', 'INTEGER DEFAULT 0'],
+    // Акт звірки: наша юрособа-постачальник (з PDF рахунку / накладної BAS або вручну) і дата видаткової накладної.
+    ['b2b_orders', 'seller', "TEXT DEFAULT ''"],
+    ['b2b_orders', 'seller_code', "TEXT DEFAULT ''"],
+    ['b2b_orders', 'waybill_date', "TEXT DEFAULT ''"],
     // Коментар менеджера при скасуванні (партнер бачить на сторінці замовлення і в сповіщенні).
     ['b2b_orders', 'cancel_note', "TEXT DEFAULT ''"],
     // Запит на зміну способу отримання (JSON): від партнера — чекає менеджера, від менеджера — чекає партнера.

@@ -7,8 +7,14 @@ const today = () => kyivDay();
 const dayOf = (v) => String(v || '').slice(0, 10);
 // Закупівля з виставленим рахунком (лише такі — у виписці).
 const INVOICED = `kind = 'supply' AND invoice_no != '' AND status NOT IN ('cancelled', 'draft', 'confirm', 'open')`;
+// Замовлення клієнта «без закупівлі» з власним рахунком — теж документ в акті звірки.
+const CLIENT_INVOICED = `kind = 'client' AND supply_id IS NULL AND (invoice_no != '' OR waybill_no != '') AND status != 'cancelled'`;
+// «ТОВАРИСТВО З ОБМЕЖЕНОЮ ВІДПОВІДАЛЬНІСТЮ «Х»» → «ТОВ «Х»» (як у документах і в акті).
+export const shortOrg = (s) => String(s || '').replace(/ТОВАРИСТВО\s+З\s+ОБМЕЖЕНОЮ\s+ВІДПОВІДАЛЬНІСТЮ/i, 'ТОВ').replace(/ФІЗИЧНА\s+ОСОБА\s*[-–—]\s*ПІДПРИЄМЕЦЬ/i, 'ФОП')
+  .replace(/ПРИВАТНЕ\s+ПІДПРИЄМСТВО/i, 'ПП').replace(/\s+/g, ' ').trim();
 
-export function mountB2bHome(app, { db, myPartner, orders }) {
+export function mountB2bHome(app, { db, myPartner, orders, services = {} }) {
+  const h = (x) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // ---------- адмін: що чекає дій (коротко, для головної сторінки) ----------
   async function attention() {
     const [st, checks, overdue, clientsNew, delReq, redo, restock] = await Promise.all([
@@ -80,29 +86,51 @@ export function mountB2bHome(app, { db, myPartner, orders }) {
     return c.json({ rows });
   });
 
-  // ---------- виписка взаєморозрахунків ----------
-  // Нараховано — рахунки закупівель (за датою рахунку); оплачено — платежі Opendatabot, зараховані в ці закупівлі,
-  // і оплати, позначені вручну (різниця між «оплачено» і платежами). Сальдо = нараховано − оплачено.
-  async function statement(partnerId, from, to) {
+  // ---------- акт звірки взаєморозрахунків (як в 1С) ----------
+  // Дебет — видаткова накладна за її датою (накладної ще немає — рахунок з позначкою); документи: закупівлі з рахунком
+  // і замовлення клієнтів «без закупівлі» з власним рахунком. Кредит — платежі Opendatabot, зараховані в ці документи,
+  // і оплати, позначені вручну (різниця між «оплачено» і платежами). Сальдо = дебет − кредит (плюс — борг партнера).
+  // Фільтри: entity — юрособа партнера (id), seller — наша юрособа (код ЄДРПОУ/ІПН, або назва; 'none' — не вказана).
+  const sellerKey = (o) => o.seller_code || o.seller || '';
+  async function statement(partnerId, from, to, { entity = 0, seller = '' } = {}) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) throw fail(400, 'Вкажіть період: дати «з» і «по».');
-    const [sup, pays] = await Promise.all([
-      db.all(`SELECT id, invoice_no, invoice_date, created_at, total, paid_amount, paid_at, paid_by, entity FROM b2b_orders WHERE partner_id = ? AND ${INVOICED}`, [partnerId]),
+    const [all, pays, ents] = await Promise.all([
+      db.all(`SELECT id, kind, invoice_no, invoice_date, waybill_no, waybill_date, created_at, total, paid_amount, paid_at, paid_by, entity, entity_id, seller, seller_code
+        FROM b2b_orders WHERE partner_id = ? AND (${INVOICED} OR ${CLIENT_INVOICED})`, [partnerId]),
       db.all(`SELECT p.order_id, p.amount, p.date, p.payer_name FROM b2b_payments p JOIN b2b_orders o ON o.id = p.order_id WHERE o.partner_id = ?`, [partnerId]),
+      db.all(`SELECT id, kind, name, code, address, active FROM b2b_entities WHERE partner_id = ? ORDER BY active DESC, name`, [partnerId]),
     ]);
+    // наші юрособи, що трапляються в документах партнера
+    const sellers = new Map();
+    for (const o of all) {
+      const k = sellerKey(o);
+      if (!sellers.has(k)) sellers.set(k, { key: k || 'none', name: k ? shortOrg(o.seller) || o.seller_code : 'Наша юрособа не вказана', code: o.seller_code || '', n: 0 });
+      sellers.get(k).n++;
+    }
+    const docs = all.filter((o) => (!entity || Number(o.entity_id) === Number(entity))
+      && (!seller || (seller === 'none' ? !sellerKey(o) : sellerKey(o) === seller)));
+    const ids = new Set(docs.map((o) => o.id));
     const events = [];
     const linked = new Map();
     for (const t of pays) {
+      if (!ids.has(t.order_id)) continue;
       linked.set(t.order_id, round2((linked.get(t.order_id) || 0) + t.amount));
-      events.push({ date: dayOf(t.date), kind: 'pay', doc: `Оплата за ${orderNo(t.order_id)}`, payer: t.payer_name || '', credit: round2(t.amount), order_id: t.order_id });
+      events.push({ date: dayOf(t.date), kind: 'pay', doc: `Оплата (банк) · ${orderNo(t.order_id)}`, payer: t.payer_name || '', credit: round2(t.amount), order_id: t.order_id });
     }
-    for (const o of sup) {
-      events.push({ date: dayOf(o.invoice_date || o.created_at), kind: 'invoice', doc: `Рахунок № ${o.invoice_no} · ${orderNo(o.id)}`, payer: String(o.entity || '').split('\n')[0], debit: round2(o.total), order_id: o.id });
+    for (const o of docs) {
+      const wb = Boolean(o.waybill_no);
+      events.push({
+        date: dayOf(wb ? (o.waybill_date || o.invoice_date || o.created_at) : (o.invoice_date || o.created_at)),
+        kind: wb ? 'waybill' : 'invoice',
+        doc: wb ? `Видаткова накладна № ${o.waybill_no}` : `Рахунок № ${o.invoice_no} (накладної ще немає)`,
+        payer: String(o.entity || '').split('\n')[0], debit: round2(o.total), order_id: o.id, seller: shortOrg(o.seller) || '',
+      });
       const manual = round2((o.paid_amount || 0) - (linked.get(o.id) || 0));
       if (o.paid_by && o.paid_by !== 'Opendatabot' && manual > 0.004) {
-        events.push({ date: dayOf(o.paid_at || o.invoice_date), kind: 'manual', doc: `Оплату позначено вручну · ${orderNo(o.id)}`, payer: o.paid_by, credit: manual, order_id: o.id });
+        events.push({ date: dayOf(o.paid_at || o.invoice_date), kind: 'manual', doc: `Оплата (позначено вручну) · ${orderNo(o.id)}`, payer: o.paid_by, credit: manual, order_id: o.id });
       }
     }
-    events.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'invoice' ? -1 : 1));
+    events.sort((x, y) => x.date.localeCompare(y.date) || (x.debit ? -1 : 1) - (y.debit ? -1 : 1) || x.order_id - y.order_id);
     let opening = 0;
     for (const e of events) if (e.date < from) opening = round2(opening + (e.debit || 0) - (e.credit || 0));
     let bal = opening;
@@ -111,17 +139,54 @@ export function mountB2bHome(app, { db, myPartner, orders }) {
       return { ...e, number: orderNo(e.order_id), balance: bal };
     });
     const sum = (k) => round2(rows.reduce((t, r) => t + (r[k] || 0), 0));
-    return { from, to, opening, debit: sum('debit'), credit: sum('credit'), closing: bal, rows };
+    // PDF рахунків і накладних документів періоду — для архіву (.zip)
+    const inPeriod = [...new Set(rows.map((r) => r.order_id))];
+    const files = inPeriod.length ? await db.all(`SELECT id, order_id, kind, name, size FROM b2b_files WHERE order_id IN (SELECT value FROM json_each(?)) AND kind IN ('invoice', 'waybill') ORDER BY order_id, id`,
+      [JSON.stringify(inPeriod)]) : [];
+    const ent = entity ? ents.find((e) => Number(e.id) === Number(entity)) : null;
+    const sel = seller && seller !== 'none' ? sellers.get(seller) : sellers.size === 1 && !sellers.has('') ? [...sellers.values()][0] : null;
+    return {
+      from, to, opening, debit: sum('debit'), credit: sum('credit'), closing: bal, rows,
+      entities: ents.map((e) => ({ id: e.id, name: e.name, code: e.code, kind: e.kind, active: Boolean(e.active) })),
+      sellers: [...sellers.values()].sort((x, y) => y.n - x.n).map(({ n, ...x }) => x),
+      entity: ent ? { id: ent.id, name: ent.name, code: ent.code, address: ent.address || '' } : null,
+      seller: sel ? { key: sel.key, name: sel.name, code: sel.code } : null,
+      files: files.map((f) => ({ ...f, number: orderNo(f.order_id) })),
+    };
   }
+  const actOpts = (c) => ({ entity: parseInt(c.req.query('entity'), 10) || 0, seller: String(c.req.query('seller') || '').slice(0, 200) });
   app.get('/api/b2b/p/statement', async (c) => {
     const p = await myPartner(c);
-    return c.json({ partner: p.name, ...(await statement(p.id, c.req.query('from') || '', c.req.query('to') || '')) });
+    return c.json({ partner: p.name, ...(await statement(p.id, c.req.query('from') || '', c.req.query('to') || '', actOpts(c))) });
   });
   app.get('/api/b2b/partners/:id/statement', async (c) => {
     need(c, 'b2b.admin');
     const p = await db.get(`SELECT id, name FROM b2b_partners WHERE id = ?`, [c.req.param('id')]);
     if (!p) throw fail(404, 'Партнера не знайдено.');
-    return c.json({ partner: p.name, ...(await statement(p.id, c.req.query('from') || '', c.req.query('to') || '')) });
+    return c.json({ partner: p.name, ...(await statement(p.id, c.req.query('from') || '', c.req.query('to') || '', actOpts(c))) });
+  });
+  // Акт звірки (.docx, зібраний на сторінці) — партнеру в Telegram: особисто його користувачам і в його групу.
+  app.post('/api/b2b/partners/:id/act-send', async (c) => {
+    need(c, 'b2b.admin');
+    const p = await db.get(`SELECT id, name, tg_group FROM b2b_partners WHERE id = ?`, [c.req.param('id')]);
+    if (!p) throw fail(404, 'Партнера не знайдено.');
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw fail(400, 'Файл акта порожній або завеликий.');
+    let name = 'Акт звірки.docx';
+    try { name = decodeURIComponent(c.req.header('x-file-name') || name).replace(/[\\/:*?"<>|\r\n]+/g, '_').slice(0, 150); } catch { /* */ }
+    let caption = '';
+    try { caption = decodeURIComponent(c.req.header('x-caption') || '').slice(0, 900); } catch { /* */ }
+    const users = await db.all(`SELECT tg_chat_id FROM users WHERE partner_id = ? AND role = 'partner' AND active = 1 AND COALESCE(tg_chat_id, '') != ''`, [p.id]);
+    const chats = [...new Set([...users.map((u) => String(u.tg_chat_id)), ...(p.tg_group ? [p.tg_group] : [])])];
+    if (!chats.length) throw fail(400, `У «${p.name}» ніхто не підключив Telegram і немає групи — завантажте акт і надішліть іншим способом.`);
+    const send = services?.notify?.sendFile;
+    if (!send) throw fail(400, 'Telegram-бота не підключено (Налаштування → Telegram).');
+    let sent = 0;
+    for (let i = 0; i < chats.length; i += 5) {
+      sent += await send({ chatIds: chats.slice(i, i + 5) }, { bytes, name, mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, `📑 <b>${h(caption || name)}</b>\nПеревірте, підпишіть і поверніть менеджеру Ековент.`).catch(() => 0);
+    }
+    if (!sent) throw fail(502, 'Telegram не прийняв файл — спробуйте ще раз.');
+    return c.json({ ok: true, sent, group: Boolean(p.tg_group) });
   });
 
   // ---------- борг партнерів за віком прострочки (для списку партнерів) ----------

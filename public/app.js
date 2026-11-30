@@ -65,7 +65,7 @@ const SECTIONS = [
     { id: 'b2bnews', label: 'Новини' },
     { id: 'b2bprices', label: 'Журнал цін' },
     { id: 'b2bstats', label: 'Аналітика' },
-    { id: 'b2bstatement', label: 'Взаєморозрахунки' },
+    { id: 'b2bstatement', label: 'Акти звірки' },
     { id: 'b2btrash', label: 'Кошик' },
   ] },
   // Кабінет партнера — єдиний розділ, який бачить партнер.
@@ -75,7 +75,7 @@ const SECTIONS = [
     { id: 'pcatalog', label: 'Каталог' },
     { id: 'pprices', label: 'Зміни цін' },
     { id: 'porders', label: 'Закупівлі' },
-    { id: 'pstatement', label: 'Взаєморозрахунки' },
+    { id: 'pstatement', label: 'Акти звірки' },
     { id: 'pclients', label: 'Замовлення клієнтів' },
     { id: 'pclaims', label: 'Обміни' },
     { id: 'pentities', label: 'Мої юрособи' },

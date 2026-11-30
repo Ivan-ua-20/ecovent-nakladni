@@ -37,12 +37,12 @@ export function miniPdf(lines, { indirect = false } = {}) {
 }
 
 // Рахунок / накладна як у BAS (рядки — як їх читає pdfText).
-export function basDoc({ kind = 'invoice', number, date = '24 жовтня 2026', buyer, items }) {
+export function basDoc({ kind = 'invoice', number, date = '24 жовтня 2026', buyer, items, seller = 'ТОВАРИСТВО З ОБМЕЖЕНОЮ ВІДПОВІДАЛЬНІСТЮ «ЕКОВЕНТ-ДИСТРИБ’ЮШН»', sellerCode = '' }) {
   const total = items.reduce((t, i) => t + i.qty * i.price, 0);
   const fm = (n) => new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n).replace(/ /g, ' ');
   return [
     `${kind === 'invoice' ? 'Рахунок на оплату' : 'Видаткова накладна'} № ${number} від ${date} р.`,
-    'Постачальник:', 'ТОВАРИСТВО З ОБМЕЖЕНОЮ ВІДПОВІДАЛЬНІСТЮ «ЕКОВЕНТ-ДИСТРИБ’ЮШН»',
+    'Постачальник:', seller, ...(sellerCode ? [`П/р UA000000000000000000000000000, код за ЄДРПОУ ${sellerCode}`] : []),
     'Покупець:', buyer,
     'Договір:', 'Договір',
     '№', 'Товари (роботи, послуги)', 'Кіл-сть', 'Од.', 'Ціна з', 'ПДВ', 'Сума з ПДВ',
