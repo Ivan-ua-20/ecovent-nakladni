@@ -1453,3 +1453,8 @@ body.pub-mode #auth { display: block; padding: 0; min-height: 100vh; background:
 .tt-foot { margin-right: auto; }
 .modal-foot:has(.tt-foot) { flex-wrap: wrap; }
 @media (max-width: 640px) { .tt-foot { flex-basis: 100%; } }
+
+/* Реклама: змінені ставки — зберігаються всі разом кнопкою «Зберегти всі зміни» */
+.ad-redit { width: 76px; padding: 5px 6px; text-align: right; border: 2px solid var(--accent); border-radius: 8px; background: #fffbea; font: inherit; }
+.ad-savebar { background: #0f5f57; }
+.ad-savebar .btn.primary { background: #fff; color: #0f5f57; border-color: #fff; font-weight: 600; }
