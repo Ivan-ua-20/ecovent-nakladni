@@ -80,7 +80,7 @@ const fetchFn = async (url, opts = {}) => {
     if (cid === '11') return ok({ advertisingCampaignItems: [], _meta: { pageCount: 1 } });
     return ok({ advertisingCampaignItems: [
       { id: 1, campaign_id: 10, item_id: 111, max_day_money: '6.50', status: 'active', stat: { clicks: 30, views: 600, money: '150.00', transactions: 3, cpo: '50.00', cpc: '5.00' }, is_editable: true,
-        item: { id: 111, name_ua: 'Пилосос білий', article: '71526 V200', price: '9499.00', price_old: '11100.00', photo_preview: 'https://x/1.jpg', url: 'https://rozetka.com.ua/111/p111', catalog_category: { name: 'Пилососи' }, stock_quantity: 100 }, rate: { min: '1.70', current: '6.50' } },
+        item: { id: 111, name_ua: 'Пилосос білий', article: '71526 V200', price: '9499.00', price_old: '11100.00', photo_preview: 'https://x/1.jpg', url: 'https://rozetka.com.ua/111/p111', catalog_category: { name: 'Пилососи' }, stock_quantity: 100, sell_status: 'available' }, rate: { min: '1.70', current: '6.50' } },
       { id: 2, campaign_id: 10, item_id: 222, max_day_money: '5.50', status: 'active', start_date: '2026-11-26 00:00:00', stat: { clicks: 20, views: 400, money: '100.00', transactions: 2, cpo: '50.00', cpc: '5.00' }, is_editable: true,
         item: { id: 222, name: 'Пилосос сірий', price: '9499.00' }, rate: { min: '1.70', current: '5.50' } }], _meta: { pageCount: 1 } });
   }
@@ -120,6 +120,7 @@ assert.deepEqual(r.j.campaigns[0].exhausted, { at: '2026-11-28T12:15:00.000Z', e
 NOW = Date.parse('2026-11-28T12:30:00Z');
 r = await req(`/api/mp/ads/campaigns/10?account=1&${P}`);
 assert.deepEqual(r.j.campaign.exhausted, { at: '2026-11-28T12:15:00.000Z', exact: true }, 'у кампанії — той самий час, не переписується');
+assert.deepEqual(r.j.items.map((x) => [x.id, x.stock, x.sell_status]), [[1, 100, 'available'], [2, null, '']], 'наявність товару — для підпису «В наявності / Немає»');
 globalThis.LEFT10 = '50'; r = await req(`/api/mp/ads/campaigns?account=1&${P}`);
 assert.equal(r.j.campaigns[0].exhausted, null, 'бюджет підняли — позначку знято');
 globalThis.LEFT10 = undefined; NOW = Date.parse('2026-11-28T10:00:00Z');
