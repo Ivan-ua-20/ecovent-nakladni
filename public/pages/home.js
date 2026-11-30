@@ -213,9 +213,10 @@ export function createHomePages(ctx = {}) {
       return exportActDocx(d, our, their);
     };
     $('#stDocx').onclick = async (e) => {
-      e.currentTarget.disabled = true;
+      const btn = e.currentTarget; // після await e.currentTarget уже null
+      btn.disabled = true;
       try { saveBlob(await docx(), safe(`${base}.docx`)); toast('Акт завантажено'); } catch (er) { toast(er.message, true); }
-      e.currentTarget.disabled = false;
+      btn.disabled = false;
     };
     $('#stZip').onclick = async (e) => {
       const btn = e.currentTarget; btn.disabled = true;
