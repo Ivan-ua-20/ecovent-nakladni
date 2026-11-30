@@ -21107,7 +21107,8 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const b = await c.req.json().catch(() => ({}));
     const acc = await accEdit(c, b);
     const campaign = Number(b.campaign) || 0;
-    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0))].slice(0, 30);
+    const rates = b.rates && typeof b.rates === "object" && !Array.isArray(b.rates) ? b.rates : null;
+    const ids = [...new Set((rates ? Object.keys(rates) : Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0))].slice(0, 30);
     if (!campaign || !ids.length) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0442\u043E\u0432\u0430\u0440\u0438 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457.");
     if (b.complete) {
       const camp2 = await get(c, acc, `raising-campaigns/${campaign}`);
@@ -21116,13 +21117,14 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       await audit(c, acc, campaign, `\u0440\u0435\u043A\u043B\u0430\u043C\u0430: \xAB${String(camp2.title || campaign).slice(0, 60)}\xBB \u2014 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E \u0440\u0435\u043A\u043B\u0430\u043C\u0443 \u0442\u043E\u0432\u0430\u0440\u0456\u0432: ${ids.length}`);
       return c.json({ ok: true, done: ids, failed: [], notes: [] });
     }
-    const mode = b.rate != null && b.rate !== "" ? "rate" : b.pct != null && b.pct !== "" ? "pct" : b.status ? "status" : "";
+    const mode = rates ? "rates" : b.rate != null && b.rate !== "" ? "rate" : b.pct != null && b.pct !== "" ? "pct" : b.status ? "status" : "";
     if (!mode) throw fail(400, "\u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043C\u0456\u043D\u0435\u043D\u043E.");
     if (mode === "status" && !["active", "paused"].includes(b.status)) throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0441\u0442\u0430\u0442\u0443\u0441.");
     const pct3 = mode === "pct" ? Number(String(b.pct).replace(",", ".")) : 0;
     if (mode === "pct" && !(pct3 >= -90 && pct3 <= 500 && pct3 !== 0)) throw fail(400, "\u0412\u0456\u0434\u0441\u043E\u0442\u043E\u043A \u2014 \u0432\u0456\u0434 \u221290 \u0434\u043E +500.");
     const rateAll = mode === "rate" ? money22(b.rate) : 0;
     if (mode === "rate" && !(rateAll > 0)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0441\u0442\u0430\u0432\u043A\u0443 \u0447\u0438\u0441\u043B\u043E\u043C, \u043D\u0430\u043F\u0440. 6.50.");
+    if (mode === "rates" && ids.some((id) => !(money22(rates[id]) > 0))) throw fail(400, "\u041A\u043E\u0436\u043D\u0430 \u0441\u0442\u0430\u0432\u043A\u0430 \u2014 \u0447\u0438\u0441\u043B\u043E \u0431\u0456\u043B\u044C\u0448\u0435 \u0437\u0430 0, \u043D\u0430\u043F\u0440. 6.50.");
     forget(acc, campaign);
     const [camp, items] = await Promise.all([get(c, acc, `raising-campaigns/${campaign}`), campaignItems(c, acc, campaign, "")]);
     const max = Number(camp.daily_budget) || 0;
@@ -21148,7 +21150,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
         next.status = AD_STATUS[b.status];
         what = b.status === "paused" ? "\u043F\u0440\u0438\u0437\u0443\u043F\u0438\u043D\u0435\u043D\u043E" : "\u0437\u0430\u043F\u0443\u0449\u0435\u043D\u043E";
       } else {
-        let rate = mode === "rate" ? rateAll : r23(cur * (1 + pct3 / 100));
+        let rate = mode === "rate" ? rateAll : mode === "rates" ? money22(rates[id]) : r23(cur * (1 + pct3 / 100));
         if (min && rate < min) {
           rate = min;
           notes.push(`${name}: \u043F\u0456\u0434\u043D\u044F\u0442\u043E \u0434\u043E \u043C\u0456\u043D\u0456\u043C\u0430\u043B\u044C\u043D\u043E\u0457 ${min}`);
