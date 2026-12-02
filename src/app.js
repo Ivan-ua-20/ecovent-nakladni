@@ -32,11 +32,31 @@ export function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infi
   // Ліміт зовнішніх запитів на одне звернення (Cloudflare: 50). Коли вичерпано — відповідаємо «триває»,
   // і браузер сам повторює запит; пошук продовжується з того місця, де зупинився.
   let usedSubrequests = 0;
-  const fetchFn = async (...args) => {
+  // LP-CRM блокує спільні IP-адреси (Cloudflare): запити до *.lp-crm.biz ідуть через наш проксі з власною IP
+  // (налаштування «Проксі для LP-CRM»: адреса + ключ; PHP-файл — public/lp-proxy.php). Не задано — напряму, як раніше.
+  // Налаштування кешуємо в пам'яті ізоляту на хвилину (один запит до бази).
+  const lpProxy = async () => {
+    const now = Date.now();
+    if (shared.lpProxy && now - shared.lpProxy.at < 60e3) return shared.lpProxy;
+    const rows = await db.all(`SELECT key, value FROM settings WHERE key IN ('lpcrm_proxy_url', 'lpcrm_proxy_key')`).catch(() => []);
+    const m = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    shared.lpProxy = { at: now, url: String(m.lpcrm_proxy_url || '').trim(), key: String(m.lpcrm_proxy_key || '') };
+    return shared.lpProxy;
+  };
+  const LP_RE = /^https:\/\/[a-z0-9-]+\.lp-crm\.biz\//i;
+  const fetchFn = async (input, init = {}) => {
     if (++usedSubrequests > maxSubrequests) {
       throw Object.assign(new Error('Обробка триває…'), { pending: true });
     }
-    return rawFetch(...args);
+    const url = typeof input === 'string' ? input : input?.url;
+    if (url && LP_RE.test(url)) {
+      const p = await lpProxy();
+      if (p.url && p.key) {
+        const ct = init.headers?.['Content-Type'] || init.headers?.['content-type'] || 'application/x-www-form-urlencoded';
+        return rawFetch(p.url, { method: 'POST', headers: { 'Content-Type': ct, 'X-Proxy-Key': p.key, 'X-Target': url }, body: init.body });
+      }
+    }
+    return rawFetch(input, init);
   };
 
   app.onError(async (err, c) => {

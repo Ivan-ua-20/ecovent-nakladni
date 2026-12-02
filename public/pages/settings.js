@@ -60,6 +60,15 @@ async function viewSettings() {
           <label class="f" style="max-width:300px"><span>Шукати замовлення «Прийнято» за ID серед останніх (днів)</span><input name="lpcrm_search_days" type="number" min="1" max="365" value="${esc(s.lpcrm_search_days || '30')}"></label>
           <label class="check"><input type="checkbox" name="checkbox_enabled" ${s.checkbox_enabled === '1' ? 'checked' : ''}> Автоматично шукати чек у Checkbox</label>
           <label class="f" style="max-width:260px"><span>Шукати чеки протягом (днів від дати замовлення)</span><input name="checkbox_search_days" type="number" min="1" max="60" value="${esc(s.checkbox_search_days || '7')}"></label>
+          <fieldset class="form-stack" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px">
+            <legend class="small"><b>Проксі для LP-CRM (власна IP-адреса)</b></legend>
+            <div class="small muted">LP-CRM блокує спільні IP-адреси Cloudflare. Запити до LP-CRM ідуть через файл <b>lp-proxy.php</b> на вашому хостингу
+              (adm.tools: піддомен, напр. <code>lp.ecovent-expert.com.ua</code>, з SSL). Поля порожні — запити йдуть напряму, як раніше.
+              <a href="/files/lp-proxy.php" download="lp-proxy.php">Завантажити lp-proxy.php</a> (інструкція всередині файлу).</div>
+            <label class="f"><span>Адреса проксі</span><input name="lpcrm_proxy_url" value="${esc(s.lpcrm_proxy_url || '')}" placeholder="https://lp.ecovent-expert.com.ua/lp-proxy.php"></label>
+            <label class="f"><span>Ключ проксі (такий самий, як у файлі lp-proxy.php)</span><div style="display:flex;gap:6px;flex-wrap:wrap"><input name="lpcrm_proxy_key" type="password" value="${esc(s.lpcrm_proxy_key || '')}" style="flex:1;min-width:220px" autocomplete="off"><button type="button" class="btn" id="sPxGen">Згенерувати</button><button type="button" class="btn" id="sPxTest">Перевірити зв'язок</button></div></label>
+            <div class="small" id="sPxOut" hidden></div>
+          </fieldset>
           <div class="btn-row"><button class="btn primary">Зберегти</button></div>
           <hr style="border:0;border-top:1px solid var(--line);width:100%">
           <label class="f"><span>Перевірка: номер замовлення</span><div style="display:flex;gap:6px;flex-wrap:wrap"><input id="sTestId" placeholder="Напр. 106897" style="max-width:180px"><button type="button" class="btn" id="sTest">Перевірити</button><button type="button" class="btn" id="sDiag">Діагностика API</button></div></label>
@@ -118,6 +127,29 @@ async function viewSettings() {
     out.textContent = 'Запит до LP-CRM…';
     try { out.textContent = JSON.stringify(await api('GET', `/api/lpcrm/raw/${encodeURIComponent(id)}`), null, 2); }
     catch (err) { out.textContent = err.message; }
+  };
+  // Проксі LP-CRM: згенерувати ключ (показуємо, щоб скопіювати в lp-proxy.php) і перевірити зв'язок
+  if ($('#sPxGen')) $('#sPxGen').onclick = async () => {
+    const b = new Uint8Array(24);
+    crypto.getRandomValues(b);
+    const key = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+    const inp = $('#sApi').lpcrm_proxy_key;
+    inp.value = key;
+    inp.type = 'text';
+    try { await navigator.clipboard.writeText(key); toast('Ключ згенеровано й скопійовано — вставте його у файл lp-proxy.php замість ВСТАВТЕ_КЛЮЧ, потім натисніть «Зберегти»'); }
+    catch { toast('Ключ згенеровано — скопіюйте його з поля у файл lp-proxy.php, потім натисніть «Зберегти»'); }
+  };
+  if ($('#sPxTest')) $('#sPxTest').onclick = async (e) => {
+    const out = $('#sPxOut');
+    out.hidden = false;
+    out.innerHTML = '<span class="spinner"></span> Перевіряю (спершу натисніть «Зберегти», якщо змінювали поля)…';
+    e.target.disabled = true;
+    try {
+      const r = await api('POST', '/api/lpcrm/proxy-test');
+      out.innerHTML = `${r.proxy ? (r.ip ? `<div>✅ Проксі працює, IP хостингу: <b>${esc(r.ip)}</b></div>` : `<div class="alert bad small">${esc(r.ip_error || 'Проксі не відповідає')}</div>`) : '<div class="muted">Проксі не задано — запити йдуть напряму.</div>'}
+        <div>${r.ok ? `✅ ${esc(r.lpcrm)}` : `❌ LP-CRM: ${esc(r.lpcrm)}${/403/.test(r.lpcrm) && r.ip ? '<br>LP-CRM блокує і цю IP-адресу — замовте «Виділений IP» для піддомену на хостингу й перевірте ще раз.' : ''}`}</div>`;
+    } catch (er) { out.textContent = er.message; }
+    e.target.disabled = false;
   };
   $('#sDiag').onclick = async () => {
     const id = $('#sTestId').value.trim();

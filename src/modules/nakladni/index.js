@@ -53,6 +53,34 @@ export function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {}, 
     return c.json({ text });
   });
 
+  // «Перевірити зв'язок»: IP, з якої проксі ходить в інтернет, і чи відповідає LP-CRM (статуси) через проксі.
+  app.post('/api/lpcrm/proxy-test', async (c) => {
+    need(c, 'api');
+    delete shared.lpProxy; // свіжі налаштування
+    const s = await settings();
+    const url = String(s.lpcrm_proxy_url || '').trim();
+    const out = { proxy: Boolean(url && s.lpcrm_proxy_key), ip: '', lpcrm: '', ok: false };
+    if (out.proxy) {
+      try {
+        const r = await fetchFn(url, { method: 'POST', headers: { 'X-Proxy-Key': s.lpcrm_proxy_key, 'X-Target': 'ip' } });
+        const t = await r.text();
+        let j = null; try { j = JSON.parse(t); } catch { /* не JSON */ }
+        if (r.status === 403) out.ip_error = 'Проксі не прийняв ключ — перевірте, що ключ у файлі lp-proxy.php і тут однаковий.';
+        else if (!r.ok || !j?.ip) out.ip_error = `Проксі не відповів як слід (HTTP ${r.status}): ${t.slice(0, 160)}`;
+        else out.ip = j.ip;
+      } catch (e) { if (e.pending) throw e; out.ip_error = `Не вдалося з'єднатися з проксі: ${e.message}`; }
+    }
+    try {
+      const map = await getStatuses(fetchFn, { subdomain: s.lpcrm_subdomain, key: s.lpcrm_key });
+      out.ok = true;
+      out.lpcrm = `LP-CRM відповідає: статусів ${Object.keys(map || {}).length}`;
+    } catch (e) {
+      if (e.pending) throw e;
+      out.lpcrm = String(e.message || e).slice(0, 300);
+    }
+    return c.json(out);
+  });
+
   app.get('/api/lpcrm/raw/:orderId', async (c) => {
     need(c, 'api');
     const s = await settings();
