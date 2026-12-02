@@ -24,7 +24,7 @@ const publicFop = (f) => {
   return out;
 };
 
-export function mountRefs(app, { db, fetchFn }) {
+export function mountRefs(app, { db, fetchFn, shared = {} }) {
   const settings = () => loadSettings(db);
 
   // ---------- Довідники ----------
@@ -55,7 +55,7 @@ export function mountRefs(app, { db, fetchFn }) {
       user: publicUser(user),
       // ключі Binotel не віддаємо в браузер (налаштовуються окремо: /api/tel/settings)
       settings: apiOk
-        ? { ...noTel(s), lpcrm_key: s.lpcrm_key ? MASK : '', lpcrm_in_key: s.lpcrm_in_key ? MASK : '', odb_key: s.odb_key ? MASK : '', tg_token: s.tg_token ? MASK : '', tg_secret: '' }
+        ? { ...noTel(s), lpcrm_key: s.lpcrm_key ? MASK : '', lpcrm_in_key: s.lpcrm_in_key ? MASK : '', lpcrm_proxy_key: s.lpcrm_proxy_key ? MASK : '', odb_key: s.odb_key ? MASK : '', tg_token: s.tg_token ? MASK : '', tg_secret: '' }
         : Object.fromEntries(Object.entries(noTel(s)).filter(([k]) => !k.startsWith('lpcrm_') && !k.startsWith('checkbox_') && !k.startsWith('odb_') && !k.startsWith('tg_')).concat([['lpcrm_key', s.lpcrm_key ? MASK : ''], ['lpcrm_subdomain', s.lpcrm_subdomain || '']])),
     });
   });
@@ -63,13 +63,17 @@ export function mountRefs(app, { db, fetchFn }) {
   app.put('/api/settings', async (c) => {
     need(c, 'refs.edit');
     const body = await c.req.json();
-    const apiKeys = ['lpcrm_subdomain', 'lpcrm_key', 'lpcrm_search_days', 'checkbox_enabled', 'checkbox_search_days', 'odb_key', 'odb_name'];
+    const apiKeys = ['lpcrm_subdomain', 'lpcrm_key', 'lpcrm_proxy_url', 'lpcrm_proxy_key', 'lpcrm_search_days', 'checkbox_enabled', 'checkbox_search_days', 'odb_key', 'odb_name'];
     const general = ['invoice_date_mode', 'default_fop_id', 'seller_note', 'retention_days', 'rahunok_next_number'];
     const allowed = can(c.get('user'), 'api') ? [...apiKeys, ...general] : general;
     if (body.rahunok_next_number !== undefined && !/^\d{1,12}$/.test(String(body.rahunok_next_number).trim())) throw fail(400, 'Номер рахунку — лише цифри.');
     if (body.retention_days !== undefined && !(Number(body.retention_days) >= 1)) throw fail(400, 'Строк зберігання — щонайменше 1 день.');
     // Піддомен підставляється в адресу LP-CRM: лише літери, цифри й дефіс (інакше ключ міг би піти на чужий сайт).
     if (body.lpcrm_subdomain !== undefined && !/^[a-z0-9-]{1,63}$/i.test(String(body.lpcrm_subdomain).trim())) throw fail(400, 'Піддомен LP-CRM — лише латинські літери, цифри й дефіс.');
+    // Проксі LP-CRM: лише https-адреса; ключ — довгий (його вписують і в PHP-файл на хостингу).
+    if (body.lpcrm_proxy_url !== undefined && String(body.lpcrm_proxy_url).trim() && !/^https:\/\/[^\s/?#]+\/\S*$/i.test(String(body.lpcrm_proxy_url).trim())) throw fail(400, 'Адреса проксі має починатися з https://, напр. https://lp.ecovent-expert.com.ua/lp-proxy.php');
+    if (body.lpcrm_proxy_key !== undefined && body.lpcrm_proxy_key !== MASK && String(body.lpcrm_proxy_key).trim() && String(body.lpcrm_proxy_key).trim().length < 24) throw fail(400, 'Ключ проксі — щонайменше 24 символи (натисніть «Згенерувати»).');
+    if (body.lpcrm_proxy_url !== undefined || body.lpcrm_proxy_key !== undefined) delete shared.lpProxy;
     for (const k of allowed) {
       if (body[k] === undefined || body[k] === MASK) continue;
       await db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [
