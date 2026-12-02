@@ -6,7 +6,7 @@
 // Як встановити (adm.tools):
 //   1. «Мої сайти» → біля ecovent-expert.com.ua «+ Додати піддомен» → lp. У налаштуваннях піддомену ввімкніть SSL (Let's Encrypt).
 //   2. «Файл-менеджер» → папка піддомену lp → завантажте цей файл (lp-proxy.php).
-//   3. Нижче замініть ВСТАВТЕ_КЛЮЧ на ключ, який згенерує портал («Налаштування» → «Проксі для LP-CRM» → «Згенерувати»).
+//   3. У рядку $KEY нижче замініть ВСТАВТЕ_КЛЮЧ (лише там, лапки залиште) на ключ, який згенерує портал («Налаштування» → «Проксі для LP-CRM» → «Згенерувати»).
 //      Ключ ніде не публікуйте й нікому не надсилайте.
 //   4. На порталі: адреса https://lp.ecovent-expert.com.ua/lp-proxy.php, той самий ключ → «Зберегти» → «Перевірити зв'язок».
 //
@@ -26,7 +26,8 @@ function fail_json($code, $msg) {
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') { http_response_code(404); exit; }
 $got = $_SERVER['HTTP_X_PROXY_KEY'] ?? '';
-if ($KEY === 'ВСТАВТЕ_КЛЮЧ' || strlen($KEY) < 24 || !is_string($got) || !hash_equals($KEY, $got)) fail_json(403, 'bad key');
+// Ключ не вписано (заглушка коротша за 24 байти) або не збігається — відмова.
+if (strlen($KEY) < 24 || !is_string($got) || !hash_equals($KEY, $got)) fail_json(403, 'bad key');
 if (!function_exists('curl_init')) fail_json(500, 'PHP curl недоступний на хостингу');
 
 $target = $_SERVER['HTTP_X_TARGET'] ?? '';
