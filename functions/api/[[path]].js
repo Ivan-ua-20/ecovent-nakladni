@@ -2568,7 +2568,7 @@ var publicFop = (f) => {
   out.has_checkbox = hasCheckbox(f);
   return out;
 };
-function mountRefs(app, { db, fetchFn }) {
+function mountRefs(app, { db, fetchFn, shared: shared2 = {} }) {
   const settings = () => loadSettings(db);
   app.get("/api/bootstrap", async (c) => {
     const user = c.get("user");
@@ -2595,18 +2595,21 @@ function mountRefs(app, { db, fetchFn }) {
       defaultWarning: DEFAULT_WARNING,
       user: publicUser(user),
       // ключі Binotel не віддаємо в браузер (налаштовуються окремо: /api/tel/settings)
-      settings: apiOk ? { ...noTel(s3), lpcrm_key: s3.lpcrm_key ? MASK : "", lpcrm_in_key: s3.lpcrm_in_key ? MASK : "", odb_key: s3.odb_key ? MASK : "", tg_token: s3.tg_token ? MASK : "", tg_secret: "" } : Object.fromEntries(Object.entries(noTel(s3)).filter(([k]) => !k.startsWith("lpcrm_") && !k.startsWith("checkbox_") && !k.startsWith("odb_") && !k.startsWith("tg_")).concat([["lpcrm_key", s3.lpcrm_key ? MASK : ""], ["lpcrm_subdomain", s3.lpcrm_subdomain || ""]]))
+      settings: apiOk ? { ...noTel(s3), lpcrm_key: s3.lpcrm_key ? MASK : "", lpcrm_in_key: s3.lpcrm_in_key ? MASK : "", lpcrm_proxy_key: s3.lpcrm_proxy_key ? MASK : "", odb_key: s3.odb_key ? MASK : "", tg_token: s3.tg_token ? MASK : "", tg_secret: "" } : Object.fromEntries(Object.entries(noTel(s3)).filter(([k]) => !k.startsWith("lpcrm_") && !k.startsWith("checkbox_") && !k.startsWith("odb_") && !k.startsWith("tg_")).concat([["lpcrm_key", s3.lpcrm_key ? MASK : ""], ["lpcrm_subdomain", s3.lpcrm_subdomain || ""]]))
     });
   });
   app.put("/api/settings", async (c) => {
     need(c, "refs.edit");
     const body = await c.req.json();
-    const apiKeys = ["lpcrm_subdomain", "lpcrm_key", "lpcrm_search_days", "checkbox_enabled", "checkbox_search_days", "odb_key", "odb_name"];
+    const apiKeys = ["lpcrm_subdomain", "lpcrm_key", "lpcrm_proxy_url", "lpcrm_proxy_key", "lpcrm_search_days", "checkbox_enabled", "checkbox_search_days", "odb_key", "odb_name"];
     const general = ["invoice_date_mode", "default_fop_id", "seller_note", "retention_days", "rahunok_next_number"];
     const allowed = can(c.get("user"), "api") ? [...apiKeys, ...general] : general;
     if (body.rahunok_next_number !== void 0 && !/^\d{1,12}$/.test(String(body.rahunok_next_number).trim())) throw fail(400, "\u041D\u043E\u043C\u0435\u0440 \u0440\u0430\u0445\u0443\u043D\u043A\u0443 \u2014 \u043B\u0438\u0448\u0435 \u0446\u0438\u0444\u0440\u0438.");
     if (body.retention_days !== void 0 && !(Number(body.retention_days) >= 1)) throw fail(400, "\u0421\u0442\u0440\u043E\u043A \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u043D\u043D\u044F \u2014 \u0449\u043E\u043D\u0430\u0439\u043C\u0435\u043D\u0448\u0435 1 \u0434\u0435\u043D\u044C.");
     if (body.lpcrm_subdomain !== void 0 && !/^[a-z0-9-]{1,63}$/i.test(String(body.lpcrm_subdomain).trim())) throw fail(400, "\u041F\u0456\u0434\u0434\u043E\u043C\u0435\u043D LP-CRM \u2014 \u043B\u0438\u0448\u0435 \u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438, \u0446\u0438\u0444\u0440\u0438 \u0439 \u0434\u0435\u0444\u0456\u0441.");
+    if (body.lpcrm_proxy_url !== void 0 && String(body.lpcrm_proxy_url).trim() && !/^https:\/\/[^\s/?#]+\/\S*$/i.test(String(body.lpcrm_proxy_url).trim())) throw fail(400, "\u0410\u0434\u0440\u0435\u0441\u0430 \u043F\u0440\u043E\u043A\u0441\u0456 \u043C\u0430\u0454 \u043F\u043E\u0447\u0438\u043D\u0430\u0442\u0438\u0441\u044F \u0437 https://, \u043D\u0430\u043F\u0440. https://lp.ecovent-expert.com.ua/lp-proxy.php");
+    if (body.lpcrm_proxy_key !== void 0 && body.lpcrm_proxy_key !== MASK && String(body.lpcrm_proxy_key).trim() && String(body.lpcrm_proxy_key).trim().length < 24) throw fail(400, "\u041A\u043B\u044E\u0447 \u043F\u0440\u043E\u043A\u0441\u0456 \u2014 \u0449\u043E\u043D\u0430\u0439\u043C\u0435\u043D\u0448\u0435 24 \u0441\u0438\u043C\u0432\u043E\u043B\u0438 (\u043D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C \xAB\u0417\u0433\u0435\u043D\u0435\u0440\u0443\u0432\u0430\u0442\u0438\xBB).");
+    if (body.lpcrm_proxy_url !== void 0 || body.lpcrm_proxy_key !== void 0) delete shared2.lpProxy;
     for (const k of allowed) {
       if (body[k] === void 0 || body[k] === MASK) continue;
       await db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [
@@ -3099,6 +3102,39 @@ function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {
     const s3 = await settings();
     const text = await diagnose(fetchFn, { subdomain: s3.lpcrm_subdomain, key: s3.lpcrm_key }, c.req.param("orderId"));
     return c.json({ text });
+  });
+  app.post("/api/lpcrm/proxy-test", async (c) => {
+    need(c, "api");
+    delete shared2.lpProxy;
+    const s3 = await settings();
+    const url = String(s3.lpcrm_proxy_url || "").trim();
+    const out = { proxy: Boolean(url && s3.lpcrm_proxy_key), ip: "", lpcrm: "", ok: false };
+    if (out.proxy) {
+      try {
+        const r = await fetchFn(url, { method: "POST", headers: { "X-Proxy-Key": s3.lpcrm_proxy_key, "X-Target": "ip" } });
+        const t = await r.text();
+        let j = null;
+        try {
+          j = JSON.parse(t);
+        } catch {
+        }
+        if (r.status === 403) out.ip_error = "\u041F\u0440\u043E\u043A\u0441\u0456 \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u0432 \u043A\u043B\u044E\u0447 \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435, \u0449\u043E \u043A\u043B\u044E\u0447 \u0443 \u0444\u0430\u0439\u043B\u0456 lp-proxy.php \u0456 \u0442\u0443\u0442 \u043E\u0434\u043D\u0430\u043A\u043E\u0432\u0438\u0439.";
+        else if (!r.ok || !j?.ip) out.ip_error = `\u041F\u0440\u043E\u043A\u0441\u0456 \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432 \u044F\u043A \u0441\u043B\u0456\u0434 (HTTP ${r.status}): ${t.slice(0, 160)}`;
+        else out.ip = j.ip;
+      } catch (e) {
+        if (e.pending) throw e;
+        out.ip_error = `\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437'\u0454\u0434\u043D\u0430\u0442\u0438\u0441\u044F \u0437 \u043F\u0440\u043E\u043A\u0441\u0456: ${e.message}`;
+      }
+    }
+    try {
+      const map = await getStatuses(fetchFn, { subdomain: s3.lpcrm_subdomain, key: s3.lpcrm_key });
+      out.ok = true;
+      out.lpcrm = `LP-CRM \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454: \u0441\u0442\u0430\u0442\u0443\u0441\u0456\u0432 ${Object.keys(map || {}).length}`;
+    } catch (e) {
+      if (e.pending) throw e;
+      out.lpcrm = String(e.message || e).slice(0, 300);
+    }
+    return c.json(out);
   });
   app.get("/api/lpcrm/raw/:orderId", async (c) => {
     need(c, "api");
@@ -24604,11 +24640,28 @@ function mountTelephony(app, { db, fetchFn, onCron = () => {
 function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, odbBase = ODB_BASE, shared: shared2 = {}, sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const app = new Hono3();
   let usedSubrequests = 0;
-  const fetchFn = async (...args) => {
+  const lpProxy = async () => {
+    const now = Date.now();
+    if (shared2.lpProxy && now - shared2.lpProxy.at < 6e4) return shared2.lpProxy;
+    const rows = await db.all(`SELECT key, value FROM settings WHERE key IN ('lpcrm_proxy_url', 'lpcrm_proxy_key')`).catch(() => []);
+    const m = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    shared2.lpProxy = { at: now, url: String(m.lpcrm_proxy_url || "").trim(), key: String(m.lpcrm_proxy_key || "") };
+    return shared2.lpProxy;
+  };
+  const LP_RE = /^https:\/\/[a-z0-9-]+\.lp-crm\.biz\//i;
+  const fetchFn = async (input, init = {}) => {
     if (++usedSubrequests > maxSubrequests) {
       throw Object.assign(new Error("\u041E\u0431\u0440\u043E\u0431\u043A\u0430 \u0442\u0440\u0438\u0432\u0430\u0454\u2026"), { pending: true });
     }
-    return rawFetch(...args);
+    const url = typeof input === "string" ? input : input?.url;
+    if (url && LP_RE.test(url)) {
+      const p = await lpProxy();
+      if (p.url && p.key) {
+        const ct = init.headers?.["Content-Type"] || init.headers?.["content-type"] || "application/x-www-form-urlencoded";
+        return rawFetch(p.url, { method: "POST", headers: { "Content-Type": ct, "X-Proxy-Key": p.key, "X-Target": url }, body: init.body });
+      }
+    }
+    return rawFetch(input, init);
   };
   app.onError(async (err2, c) => {
     if (err2.pending) return c.json({ pending: true, message: err2.message }, 202);
