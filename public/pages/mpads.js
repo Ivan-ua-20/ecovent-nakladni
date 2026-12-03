@@ -53,12 +53,14 @@ export function createMpAdsPage({ can = () => true } = {}) {
   const save = () => { try { localStorage.setItem('mpAds', JSON.stringify({ account: st.account, status: st.status })); } catch { /* */ } };
   const picked = new Set(); // обрані оголошення в кампанії
 
-  const presets = [['today', 'Сьогодні'], ['7', 'Тиждень'], ['30', '30 днів'], ['month', 'Цей місяць'], ['prev', 'Минулий місяць'], ['all', 'Весь час']];
+  const presets = [['today', 'Сьогодні'], ['7', 'Тиждень'], ['30', '30 днів'], ['month', 'Цей місяць'], ['prev', 'Минулий місяць'], ['ad', 'Період реклами'], ['all', 'Весь час']];
   const ALL_FROM = '2024-01-01'; // «Весь час»: з початку реклами (до старту кампанії витрат і замовлень з реклами немає)
   const rangeOf = (k) => {
     const t = kyivDay();
     if (k === 'today') return [t, t];
     if (k === 'all') return [ALL_FROM, t];
+    // «Період реклами»: від дня старту реклами (у кампанії — її старт; у списку — найраніший старт серед кампаній) до сьогодні
+    if (k === 'ad') return [st.adStart && st.adStart <= t ? st.adStart : ALL_FROM, t];
     if (k === 'month') return [`${t.slice(0, 7)}-01`, t];
     if (k === 'prev') { const to = addDays(`${t.slice(0, 7)}-01`, -1); return [`${to.slice(0, 7)}-01`, to]; }
     return [addDays(t, -(Number(k) - 1)), t];
@@ -73,13 +75,25 @@ export function createMpAdsPage({ can = () => true } = {}) {
         <select id="adAcc" aria-label="Магазин">${list.map((s) => `<option value="${s.id}" ${String(s.id) === String(st.account) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
         <label class="small">з <input type="date" id="adFrom" value="${esc(st.from)}"></label>
         <label class="small">по <input type="date" id="adTo" value="${esc(st.to)}"></label>
-        ${presets.map(([k, t]) => { const [f, to] = rangeOf(k); return `<button class="chip ${f === st.from && to === st.to ? 'on' : ''}" data-pr="${k}">${t}</button>`; }).join('')}
+        ${presets.map(([k, t]) => { const [f, to] = rangeOf(k); return `<button class="chip ${(k === 'ad' ? st.pr === 'ad' : st.pr !== 'ad' && f === st.from && to === st.to) ? 'on' : ''}" data-pr="${k}" ${k === 'ad' ? 'title="Від дня старту реклами до сьогодні"' : ''}>${t}</button>`; }).join('')}
       </div></div>`;
   const wireHead = (reload) => {
     $('#adAcc').onchange = (e) => { st.account = e.target.value; save(); reload(); };
-    $('#adFrom').onchange = (e) => { st.from = e.target.value; reload(); };
-    $('#adTo').onchange = (e) => { st.to = e.target.value; reload(); };
-    $$('[data-pr]').forEach((b) => (b.onclick = () => { [st.from, st.to] = rangeOf(b.dataset.pr); reload(); }));
+    $('#adFrom').onchange = (e) => { st.from = e.target.value; st.pr = ''; reload(); };
+    $('#adTo').onchange = (e) => { st.to = e.target.value; st.pr = ''; reload(); };
+    $$('[data-pr]').forEach((b) => (b.onclick = () => { st.pr = b.dataset.pr; [st.from, st.to] = rangeOf(b.dataset.pr); reload(); }));
+  };
+  // «Період реклами»: дата старту відома лише після завантаження — підставляємо її й перезавантажуємо один раз, якщо інша.
+  const adStartIs = (start, reload) => {
+    const d = String(start || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+    st.adStart = d;
+    if (st.pr !== 'ad') return false;
+    const [f, t] = rangeOf('ad');
+    if (f === st.from && t === st.to) return false;
+    [st.from, st.to] = [f, t];
+    reload();
+    return true;
   };
   const qs = (extra = {}) => new URLSearchParams({ account: st.account, from: st.from, to: st.to, status: st.status, ...extra });
   const note = (since) => (st.from === ALL_FROM ? '<div class="small muted ad-note"><b>Весь час</b>: витрати й замовлення з реклами — від старту кожної кампанії.</div>' : '') + noteP(since);
@@ -371,6 +385,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
     const my = ++gen;
     let d;
     try { d = await api('GET', `/api/mp/ads/campaigns?${qs()}`); } catch (e) { $('#adBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+    if (my === gen && adStartIs(d.campaigns.map((x) => String(x.start || '').slice(0, 10)).filter(Boolean).sort()[0], viewList)) return;
     if (my !== gen) return;
     const allBy = new Map();
     const allCell = (v) => (v ? (v.orders ? `<b class="nowrap">${uah(v.sum)}</b><div class="small muted nowrap">${n0(v.orders)} замовл.</div>` : '<span class="muted">0</span>') : '<span class="muted">—</span>');
@@ -463,6 +478,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
     let d;
     try { d = await api('GET', `/api/mp/ads/campaigns/${id}?${qs()}`); } catch (e) { $('#adBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div><a class="btn" href="#/mpads">← До кампаній</a>`; return; }
     if (my !== gen) return;
+    if (adStartIs(d.campaign.start, () => viewCampaign(id))) return;
     picked.clear();
     const k = d.campaign;
     // змінені, ще не збережені ставки: id оголошення → нова ставка; зберігаються всі разом кнопкою «Зберегти всі зміни»
