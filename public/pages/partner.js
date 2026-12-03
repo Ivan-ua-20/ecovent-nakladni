@@ -240,11 +240,13 @@ export function createPartnerPages(ctx = {}) {
       const { promo, products, wh } = await api('GET', `/api/b2b/p/promos/${id}/price-list`);
       if (!products.length) { toast('У цій акції немає товарів з вашого каталогу', true); return; }
       const period = `${dDay(promo.date_from)} – ${dDay(promo.date_to)}`;
+      const sale = products.some((p) => p.sale_price);
       const cols = [{ title: 'Товар', width: 60 }, { title: 'Артикул', width: 18 }, { title: 'Категорія', width: 26 }, { title: 'РРЦ, грн', width: 12, fmt: 'money' },
         { title: wh ? 'Звичайна ціна (відправка клієнтам), грн' : 'Звичайна ціна, грн', width: 16, fmt: 'money' },
         { title: wh ? 'Ціна на акції (відправка клієнтам), грн' : 'Ціна на акції, грн', width: 16, fmt: 'money' },
         { title: 'Вигода, грн', width: 12, fmt: 'money' }, { title: 'Знижка від РРЦ на акції', width: 14, fmt: 'pct' },
-        ...(wh ? [{ title: 'Звичайна ціна на ваш склад, грн', width: 16, fmt: 'money' }, { title: 'Ціна на акції на ваш склад, грн', width: 16, fmt: 'money' }] : [])];
+        ...(wh ? [{ title: 'Звичайна ціна на ваш склад, грн', width: 16, fmt: 'money' }, { title: 'Ціна на акції на ваш склад, грн', width: 16, fmt: 'money' }] : []),
+        ...(sale ? [{ title: 'Акційна роздрібна ціна, грн', width: 16, fmt: 'money' }] : [])];
       const groups = new Map();
       for (const p of products) { if (!groups.has(p.brand)) groups.set(p.brand, []); groups.get(p.brand).push(p); }
       const r2 = (n) => Math.round(Number(n) * 100) / 100;
@@ -252,7 +254,7 @@ export function createPartnerPages(ctx = {}) {
         name: brand, cols,
         rows: [...list].sort((a, b) => a.category.localeCompare(b.category, 'uk') || a.name.localeCompare(b.name, 'uk'))
           .map((p) => [p.name, p.article, p.category, Number(p.rrp), Number(p.price), Number(p.price_promo), r2(p.price - p.price_promo), r2(p.margin_promo),
-            ...(wh ? [Number(p.price_wh), Number(p.price_wh_promo)] : [])]),
+            ...(wh ? [Number(p.price_wh), Number(p.price_wh_promo)] : []), ...(sale ? [p.sale_price ? Number(p.sale_price) : ''] : [])]),
       }));
       const info = { name: 'Про акцію', cols: [{ title: 'Акція', width: 28 }, { title: promo.name, width: 70 }], rows: [
         ['Період', `${period} включно`], ['Товарів', String(products.length)],

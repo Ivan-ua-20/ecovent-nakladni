@@ -162,7 +162,7 @@ export async function marginRulesBlock(box, { partner = null, ro = false } = {})
 
 // ================================================================ Акції
 // Акція: назва, дати й «кому» — один раз; позиції — бренд / категорія цілком або група товарів, з однаковим % для всіх партнерів.
-const PST = { active: ['ok', 'діє'], planned: ['info', 'заплановано'], past: ['', 'минула'], stopped: ['bad', 'зупинено'] };
+const PST = { draft: ['warn', 'чернетка — не діє'], active: ['ok', 'діє'], planned: ['info', 'заплановано'], past: ['', 'минула'], stopped: ['bad', 'зупинено'] };
 const nWord = (n, one, few, many) => { const a = n % 10; const b = n % 100; return `${n} ${a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 10 || b >= 20) ? few : many}`; };
 const promoWhat = (p) => [p.brands ? nWord(p.brands, 'бренд', 'бренди', 'брендів') : '', p.categories ? nWord(p.categories, 'категорія', 'категорії', 'категорій') : '',
   p.products ? nWord(p.products, 'товар', 'товари', 'товарів') : ''].filter(Boolean).join(', ') || 'без позицій';
@@ -175,27 +175,30 @@ function toGroups(items) {
   const groups = [];
   for (const i of items) {
     if (i.level !== 'product') { groups.push({ level: i.level, ref_id: i.ref_id, name: i.ref_name, margin: i.margin, margin_wh: i.margin_wh ?? '' }); continue; }
-    const g = groups.find((x) => x.level === 'products' && x.brand === i.brand && x.margin === i.margin && (x.margin_wh ?? '') === (i.margin_wh ?? ''));
-    const p = { id: i.ref_id, name: i.ref_name, article: i.article || '' };
-    if (g) g.products.push(p); else groups.push({ level: 'products', brand: i.brand || 'Інші', products: [p], margin: i.margin, margin_wh: i.margin_wh ?? '' });
+    const mg = i.margin ?? '';
+    const g = groups.find((x) => x.level === 'products' && x.brand === i.brand && x.margin === mg && (x.margin_wh ?? '') === (i.margin_wh ?? ''));
+    const p = { id: i.ref_id, name: i.ref_name, article: i.article || '', sale: i.sale_price ?? '', rrp: i.rrp || 0 };
+    if (g) g.products.push(p); else groups.push({ level: 'products', brand: i.brand || 'Інші', products: [p], margin: mg, margin_wh: i.margin_wh ?? '' });
   }
   return groups;
 }
 const toItems = (groups) => groups.flatMap((g) => (g.level === 'products'
-  ? g.products.map((p) => ({ level: 'product', ref_id: p.id, margin: g.margin, margin_wh: g.margin_wh }))
+  ? g.products.map((p) => ({ level: 'product', ref_id: p.id, margin: g.margin, margin_wh: g.margin_wh, sale_price: p.sale ?? '' }))
   : [{ level: g.level, ref_id: g.ref_id, margin: g.margin, margin_wh: g.margin_wh }]));
-// Додати товари: у наявну групу того самого бренду без %, або нову; дублікати — пропускаються.
+// Додати товари: у наявну групу того самого бренду без %, або нову; дублікати — пропускаються
+// (але акційна ціна, якщо її вставили разом з артикулом, оновлюється).
 function addProducts(groups, list) {
-  const have = new Set(groups.filter((g) => g.level === 'products').flatMap((g) => g.products.map((p) => p.id)));
+  const mine = new Map(groups.filter((g) => g.level === 'products').flatMap((g) => g.products.map((p) => [p.id, p])));
+  const have = new Set(mine.keys());
   let n = 0;
   for (const p of list) {
-    if (have.has(p.id)) continue;
+    if (have.has(p.id)) { if (p.sale) mine.get(p.id).sale = p.sale; continue; }
     have.add(p.id);
     n++;
     const brand = p.brand || 'Інші';
     let g = groups.find((x) => x.level === 'products' && x.brand === brand && x.margin === '');
     if (!g) { g = { level: 'products', brand, products: [], margin: '', margin_wh: '' }; groups.push(g); }
-    g.products.push({ id: p.id, name: p.name, article: p.article || '' });
+    g.products.push({ id: p.id, name: p.name, article: p.article || '', sale: p.sale ?? '', rrp: p.rrp || 0 });
   }
   return n;
 }
@@ -241,13 +244,15 @@ async function promoModal(promo, { copy = false } = {}) {
     name: promo?.name || '', date_from: copy ? '' : promo?.date_from || '', date_to: copy ? '' : promo?.date_to || '',
     all: promo ? promo.all : true, partners: new Set(promo?.partners || []), fix: promo ? promo.fix_rrp : true,
     groups: promo ? toGroups(promo.items) : [], prev: null, showPrices: false, open: -1,
+    min: promo ? promo.min_margin ?? '' : 15, draft: !promo || copy || promo.status === 'draft',
   };
   return new Promise((resolve) => {
     const title = !promo ? 'Нова акція' : copy ? `Повторити: ${promo.name}` : ro ? promo.name : `Акція: ${promo.name}`;
     const md = modal(title, '<div id="prF" class="form-stack"></div>', {
       wide: true,
       footer: ro ? '<button class="btn" data-close>Закрити</button><button class="btn primary" data-repeat>Повторити з новими датами</button>'
-        : '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="prSave">Зберегти акцію</button>',
+        : st.draft ? '<button class="btn" data-close>Скасувати</button><button class="btn" id="prSave">Зберегти чернетку</button><button class="btn primary" id="prLaunch">Зберегти й запустити</button>'
+          : '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="prSave">Зберегти акцію</button>',
     });
     const f = $('#prF', md.el);
     const dis = ro ? 'disabled' : '';
@@ -262,11 +267,12 @@ async function promoModal(promo, { copy = false } = {}) {
         $$('[data-cov]', f).forEach((x) => { const g = st.groups[Number(x.dataset.cov)]; if (g) x.textContent = cov(g); });
       }, 400);
     };
-    const payload = () => ({ name: st.name, date_from: st.date_from, date_to: st.date_to, fix_rrp: st.fix, partners: st.all ? [] : [...st.partners], items: toItems(st.groups) });
+    const payload = () => ({ name: st.name, date_from: st.date_from, date_to: st.date_to, fix_rrp: st.fix, partners: st.all ? [] : [...st.partners], min_margin: st.min, draft: st.draft, items: toItems(st.groups) });
     // охоплення групи (скільки товарів отримає її %) — з перевірки
+    const saleCov = (g) => { const k = g.products.filter((p) => p.sale !== '' && p.sale != null).length; return `${nWord(g.products.length, 'товар', 'товари', 'товарів')}${k ? ` · акційна ціна в ${k}` : ''}`; };
     const cov = (g) => {
-      if (!st.prev?.coverage) return g.level === 'products' ? nWord(g.products.length, 'товар', 'товари', 'товарів') : '';
-      if (g.level === 'products') return nWord(g.products.length, 'товар', 'товари', 'товарів');
+      if (!st.prev?.coverage) return g.level === 'products' ? saleCov(g) : '';
+      if (g.level === 'products') return saleCov(g);
       const c = st.prev.coverage.find((x) => x.level === g.level && Number(x.ref_id) === Number(g.ref_id));
       return c ? nWord(c.n, 'товар', 'товари', 'товарів') : '';
     };
@@ -280,11 +286,16 @@ async function promoModal(promo, { copy = false } = {}) {
           <button type="button" class="chip ${st.all ? '' : 'on'}" data-who="some" ${dis}>Вибраним</button>
           <label class="check small" style="margin-left:auto" title="Відсоток рахується від РРЦ на початок акції, навіть якщо в LP-CRM на час акції поставлять нижчу ціну">
             <input type="checkbox" data-fix ${st.fix ? 'checked' : ''} ${dis}> РРЦ фіксується на день старту${st.date_from ? ` (${dDay(st.date_from)})` : ''}</label></div>
+        <label class="f" style="max-width:520px"><span>Мінімальна маржа партнера від акційної ціни, % <span class="muted">(для товарів з акційною ціною)</span></span>
+          <input data-min inputmode="decimal" value="${esc(st.min)}" placeholder="порожньо — без мінімуму" ${dis}></label>
+        <div class="small muted" style="margin-top:-6px">Якщо партнер купує дорожче, ніж «акційна ціна мінус цей %», знижку від РРЦ на товар піднімаємо до потрібної.
+          Акційну ціну вказують у списку товарів («список») або вставляють разом з артикулом: <code>артикул ⇥ ціна</code>.</div>
         <div class="nw-chk" ${st.all ? 'hidden' : ''}>${m.partners.map((p) => `<label class="chk-chip"><input type="checkbox" data-pid="${p.id}" ${st.partners.has(p.id) ? 'checked' : ''} ${dis}> ${esc(p.name)}</label>`).join('')}</div>`;
       $$('[data-k]', f).forEach((x) => (x.oninput = () => { st[x.dataset.k] = x.value; if (x.dataset.k !== 'name') { drawHeadFix(); preview(); } }));
       $$('[data-who]', f).forEach((b) => (b.onclick = () => { st.all = b.dataset.who === 'all'; drawHead(); preview(); }));
       $$('[data-pid]', f).forEach((x) => (x.onchange = () => { if (x.checked) st.partners.add(Number(x.dataset.pid)); else st.partners.delete(Number(x.dataset.pid)); preview(); }));
       $('[data-fix]', f).onchange = (e) => { st.fix = e.target.checked; preview(); };
+      $('[data-min]', f).oninput = (e) => { st.min = e.target.value.trim(); preview(); };
     };
     const drawHeadFix = () => { const l = $('[data-fix]', f)?.parentElement; if (l) l.lastChild.textContent = ` РРЦ фіксується на день старту${st.date_from ? ` (${dDay(st.date_from)})` : ''}`; };
     const drawItems = () => {
@@ -296,9 +307,12 @@ async function promoModal(promo, { copy = false } = {}) {
             <td class="r"><input class="pr-pct" inputmode="decimal" data-g="${i}" data-f="margin" value="${esc(g.margin)}" placeholder="%" ${dis}></td>
             <td class="r"><input class="pr-pct" inputmode="decimal" data-g="${i}" data-f="margin_wh" value="${esc(g.margin_wh ?? '')}" placeholder="та сама" ${dis}></td>
             ${ro ? '' : `<td class="r"><button type="button" class="btn sm danger" data-del="${i}" aria-label="Прибрати позицію">✕</button></td>`}</tr>
-            ${st.open === i ? `<tr><td colspan="5"><div class="pr-plist">${g.products.map((p, j) => `<span class="chk-chip">${esc(p.name)}${p.article ? ` <span class="muted small">${esc(p.article)}</span>` : ''}${ro ? '' : ` <button type="button" class="linkbtn" data-rm="${i}:${j}" aria-label="Прибрати товар">✕</button>`}</span>`).join('')}</div></td></tr>` : ''}`).join('')}
+            ${st.open === i ? `<tr><td colspan="5"><div class="pr-plist">${g.products.map((p, j) => `<span class="chk-chip">${esc(p.name)}${p.article ? ` <span class="muted small">${esc(p.article)}</span>` : ''}
+              <input class="pr-pct" inputmode="decimal" data-sp="${i}:${j}" value="${esc(p.sale ?? '')}" placeholder="акц. ціна" title="Акційна роздрібна ціна, грн" ${dis}>
+              ${ro ? '' : ` <button type="button" class="linkbtn" data-rm="${i}:${j}" aria-label="Прибрати товар">✕</button>`}</span>`).join('')}</div></td></tr>` : ''}`).join('')}
           </tbody></table>` : '<div class="small muted">Додайте бренди, категорії чи товари — кнопками вище.</div>'}`;
       $$('[data-f]', box).forEach((x) => (x.oninput = () => { st.groups[Number(x.dataset.g)][x.dataset.f] = x.value.trim(); preview(); }));
+      $$('[data-sp]', box).forEach((x) => (x.oninput = () => { const [gi, pi] = x.dataset.sp.split(':').map(Number); st.groups[gi].products[pi].sale = x.value.trim(); preview(); }));
       $$('[data-del]', box).forEach((b) => (b.onclick = () => { st.groups.splice(Number(b.dataset.del), 1); st.open = -1; drawItems(); preview(); }));
       $$('[data-open]', box).forEach((b) => (b.onclick = () => { st.open = st.open === Number(b.dataset.open) ? -1 : Number(b.dataset.open); drawItems(); }));
       $$('[data-rm]', box).forEach((b) => (b.onclick = () => {
@@ -339,13 +353,20 @@ async function promoModal(promo, { copy = false } = {}) {
       }
       ab.innerHTML = `<div class="pr-add"><div class="head-row" style="margin:0"><span class="small"><b>Вставити артикули</b> — стовпець з Excel чи Google Таблиці (або ID товарів LP-CRM)</span>
           <button type="button" class="btn sm" data-ax>Закрити</button></div>
-        <textarea data-at rows="5" class="mono" placeholder="WARMIX1500&#10;WARMIX2000&#10;…"></textarea>
+        <textarea data-at rows="5" class="mono" placeholder="WARMIX1500&#10;WARMIX2000&#10;…  або два стовпці: артикул ⇥ акційна ціна"></textarea>
         <div class="btn-row" style="flex-wrap:wrap;align-items:center"><button type="button" class="btn sm" data-af>Знайти</button><span data-ares class="small"></span><button type="button" class="btn sm primary" data-aok hidden></button></div></div>`;
       let found = [];
       $('[data-ax]', ab).onclick = () => { ab.innerHTML = ''; };
       $('[data-af]', ab).onclick = async () => {
-        const r = await api('POST', '/api/b2b/promos/resolve', { text: $('[data-at]', ab).value });
-        found = r.found;
+        // рядок «артикул ⇥ акційна ціна» (два стовпці з таблиці) — ціна йде в товар
+        const prices = new Map();
+        const codes = $('[data-at]', ab).value.split(/\r?\n/).map((line) => {
+          const cells = line.split(/\t|;/).map((x) => x.trim()).filter(Boolean);
+          if (cells.length > 1) { const n = Number(cells[cells.length - 1].replace(/\s/g, '').replace(',', '.')); if (n > 0) prices.set(cells[0].toLowerCase(), n); }
+          return cells[0] || '';
+        }).filter(Boolean);
+        const r = await api('POST', '/api/b2b/promos/resolve', { text: codes.join('\n') });
+        found = r.found.map((x) => ({ ...x, sale: prices.get(String(x.code || '').toLowerCase()) ?? '' }));
         $('[data-ares]', ab).innerHTML = `<span class="badge ok">знайдено ${r.found.length}</span>${r.missing.length ? ` <span class="badge bad">не знайдено ${r.missing.length}: ${esc(r.missing.slice(0, 12).join(', '))}${r.missing.length > 12 ? '…' : ''}</span>` : ''}`;
         const ok = $('[data-aok]', ab);
         ok.hidden = !found.length;
@@ -365,9 +386,10 @@ async function promoModal(promo, { copy = false } = {}) {
       box.innerHTML = `${p.errors.length ? `<div class="alert bad">${p.errors.map(esc).join('<br>')}</div>` : ''}
         ${p.warnings.length ? `<div class="alert warn"><b>Перевірка перед збереженням</b><br>${p.warnings.map(esc).join('<br>')}</div>` : !p.errors.length ? `<div class="small muted">✓ Перевірено: ${nWord(p.count, 'товар', 'товари', 'товарів')} в акції, ${nWord(p.partners ?? 0, 'партнер', 'партнери', 'партнерів')}.</div>` : ''}
         ${p.rows.length ? `<button type="button" class="btn sm" data-prices>${st.showPrices ? 'Сховати ціни' : 'Ціни для партнера під час акції'}</button>` : ''}
-        ${st.showPrices && p.rows.length ? `<div class="pr-prices"><table class="list"><thead><tr><th>Товар</th><th class="r">РРЦ зараз</th>${st.fix ? '<th class="r">РРЦ на старт</th>' : ''}<th class="r">%</th><th class="r">Дропшипінг</th><th class="r">B2B</th></tr></thead><tbody>
+        ${st.showPrices && p.rows.length ? `<div class="pr-prices"><table class="list"><thead><tr><th>Товар</th><th class="r">РРЦ зараз</th>${st.fix ? '<th class="r">РРЦ на старт</th>' : ''}<th class="r">Акційна ціна</th><th class="r">%</th><th class="r">Дропшипінг</th><th class="r">B2B</th><th class="r" title="Скільки партнер заробляє, продаючи за акційною ціною (за акційним %; якщо його звичайна маржа вища — більше)">Маржа від акц. ціни</th></tr></thead><tbody>
           ${p.rows.map((r) => `<tr><td>${esc(r.name)}${r.article ? ` <span class="muted small">${esc(r.article)}</span>` : ''}</td><td class="r">${uah(r.rrp)}</td>${st.fix ? `<td class="r">${uah(r.rrp_start)}</td>` : ''}
-            <td class="r">${r.margin ?? '—'}</td><td class="r"><b>${r.price != null ? uah(r.price) : '—'}</b></td><td class="r">${r.price_wh != null ? uah(r.price_wh) : '—'}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+            <td class="r">${r.sale_price ? uah(r.sale_price) : '—'}</td><td class="r">${r.margin ?? '—'}</td><td class="r"><b>${r.price != null ? uah(r.price) : '—'}</b></td><td class="r">${r.price_wh != null ? uah(r.price_wh) : '—'}</td>
+            <td class="r">${r.sale_margin != null ? `<span class="${r.sale_margin < (Number(st.min) || 0) - 0.01 ? 'badge bad' : ''}">${r.sale_margin} %</span>` : '—'}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
       const pb = $('[data-prices]', box);
       if (pb) pb.onclick = () => { st.showPrices = !st.showPrices; drawCheck(); };
     };
@@ -387,18 +409,29 @@ async function promoModal(promo, { copy = false } = {}) {
     const rep = $('[data-repeat]', md.el);
     if (rep) rep.onclick = async () => { done = true; md.close(); resolve(await promoModal(promo, { copy: true })); };
     const save = $('#prSave', md.el);
-    if (save) save.onclick = async (e) => {
+    const launch = $('#prLaunch', md.el);
+    const doSave = async (e, go) => {
       if (!st.name.trim()) { toast('Вкажіть назву акції', true); return; }
       if (!st.date_from || !st.date_to) { toast('Вкажіть дати «з» і «по»', true); return; }
       if (!st.all && !st.partners.size) { toast('Оберіть хоча б одного партнера або «Усім»', true); return; }
       if (!st.groups.length) { toast('Додайте в акцію бренд, категорію чи товари', true); return; }
-      const empty = st.groups.find((g) => g.margin === '');
+      const empty = st.groups.find((g) => g.margin === '' && !(g.level === 'products' && g.products.every((p) => p.sale !== '' && p.sale != null)));
       if (empty) { toast(`Вкажіть % для «${empty.level === 'products' ? `товари ${empty.brand}` : empty.name}»`, true); return; }
       const btn0 = e.currentTarget; btn0.disabled = true;
       try {
-        if (promo && !copy) await api('PUT', `/api/b2b/promos/${promo.id}`, payload()); else await api('POST', '/api/b2b/promos', payload());
-        done = true; md.close(); toast('Акцію збережено — ціни партнерів оновлено'); resolve(true);
+        let id = promo && !copy ? promo.id : 0;
+        if (id) await api('PUT', `/api/b2b/promos/${id}`, payload()); else id = (await api('POST', '/api/b2b/promos', payload())).id;
+        if (go && st.draft) await api('POST', `/api/b2b/promos/${id}/launch`, {});
+        done = true; md.close();
+        toast(!st.draft ? 'Акцію збережено — ціни партнерів оновлено' : go ? 'Акцію запущено — ціни партнерів оновлено' : 'Чернетку збережено — акція ще не діє');
+        resolve(true);
       } catch (er) { toast(er.message, true); btn0.disabled = false; }
+    };
+    if (save) save.onclick = (e) => doSave(e, false);
+    if (launch) launch.onclick = async (e) => {
+      const b0 = e.currentTarget;
+      if (!(await confirmDanger('Запустити акцію?', `«${st.name || 'без назви'}», ${st.all ? 'усім партнерам' : `${st.partners.size} партнерам`}. З дати «з» партнери купуватимуть за акційними цінами.`, 'Запустити'))) return;
+      doSave({ currentTarget: b0 }, true);
     };
   });
 }
@@ -412,6 +445,7 @@ async function promosBlock(box, { partner = null, ro = false } = {}) {
         <div class="small muted">${dDay(p.date_from)} – ${dDay(p.date_to)} · ${p.all ? 'усім партнерам' : esc(p.partner_names.join(', '))} · ${promoWhat(p)}${p.fix_rrp ? '' : ' · від поточної РРЦ'}</div></div>
       ${partner ? '' : `<div class="btn-row">${['past', 'stopped'].includes(p.status) ? `<button type="button" class="btn sm" data-pv="${p.id}">Переглянути</button>` : `<button type="button" class="btn sm" data-po="${p.id}" ${ro ? 'disabled' : ''}>Відкрити</button>`}
         <button type="button" class="btn sm" data-pc="${p.id}" title="Повторити з новими датами" ${ro ? 'disabled' : ''}>Повторити</button>
+        ${p.status === 'draft' ? `<button type="button" class="btn sm primary" data-pl="${p.id}" ${ro ? 'disabled' : ''}>▶ Запустити</button>` : ''}
         ${p.status === 'active' ? `<button type="button" class="btn sm" data-ps="${p.id}" ${ro ? 'disabled' : ''}>Зупинити</button>` : ''}
         ${p.status !== 'active' ? `<button type="button" class="btn sm danger" data-pd="${p.id}" aria-label="Видалити акцію" ${ro ? 'disabled' : ''}>✕</button>` : ''}</div>`}
     </div>`).join('') : `<div class="small muted">${partner ? 'Акцій для цього партнера немає.' : 'Акцій ще немає. «+ Нова акція» — назва, дати й товари з однаковою маржею для всіх партнерів.'}</div>`;
@@ -420,6 +454,12 @@ async function promosBlock(box, { partner = null, ro = false } = {}) {
   $$('[data-po]', box).forEach((b) => (b.onclick = async () => { if (await open(b.dataset.po)) redraw(); }));
   $$('[data-pv]', box).forEach((b) => (b.onclick = async () => { if (await open(b.dataset.pv)) redraw(); }));
   $$('[data-pc]', box).forEach((b) => (b.onclick = async () => { if (await open(b.dataset.pc, true)) redraw(); }));
+  $$('[data-pl]', box).forEach((b) => (b.onclick = async () => {
+    const p = promos.find((x) => String(x.id) === b.dataset.pl);
+    if (!(await confirmDanger(`Запустити акцію «${p.name}»?`, `${dDay(p.date_from)} – ${dDay(p.date_to)}, ${p.all ? 'усім партнерам' : esc(p.partner_names.join(', '))}, ${promoWhat(p)}. Відсотки перерахуються від РРЦ на зараз.`, 'Запустити'))) return;
+    b.disabled = true;
+    try { await api('POST', `/api/b2b/promos/${p.id}/launch`, {}); toast('Акцію запущено — ціни партнерів оновлено'); redraw(); } catch (er) { toast(er.message, true); b.disabled = false; }
+  }));
   $$('[data-ps]', box).forEach((b) => (b.onclick = async () => {
     const p = promos.find((x) => String(x.id) === b.dataset.ps);
     if (!(await confirmDanger(`Зупинити акцію «${p.name}»?`, 'З сьогодні партнери знову купуватимуть за звичайною маржею. Акція лишиться в історії — її можна повторити.', 'Зупинити'))) return;
