@@ -53,12 +53,14 @@ export function createMpAdsPage({ can = () => true } = {}) {
   const save = () => { try { localStorage.setItem('mpAds', JSON.stringify({ account: st.account, status: st.status })); } catch { /* */ } };
   const picked = new Set(); // обрані оголошення в кампанії
 
-  const presets = [['today', 'Сьогодні'], ['7', 'Тиждень'], ['30', '30 днів'], ['month', 'Цей місяць'], ['prev', 'Минулий місяць'], ['all', 'Весь час']];
+  const presets = [['today', 'Сьогодні'], ['7', 'Тиждень'], ['30', '30 днів'], ['month', 'Цей місяць'], ['prev', 'Минулий місяць'], ['ad', 'Період реклами'], ['all', 'Весь час']];
   const ALL_FROM = '2024-01-01'; // «Весь час»: з початку реклами (до старту кампанії витрат і замовлень з реклами немає)
   const rangeOf = (k) => {
     const t = kyivDay();
     if (k === 'today') return [t, t];
     if (k === 'all') return [ALL_FROM, t];
+    // «Період реклами»: від дня старту реклами (у кампанії — її старт; у списку — найраніший старт серед кампаній) до сьогодні
+    if (k === 'ad') return [st.adStart && st.adStart <= t ? st.adStart : ALL_FROM, t];
     if (k === 'month') return [`${t.slice(0, 7)}-01`, t];
     if (k === 'prev') { const to = addDays(`${t.slice(0, 7)}-01`, -1); return [`${to.slice(0, 7)}-01`, to]; }
     return [addDays(t, -(Number(k) - 1)), t];
@@ -73,13 +75,25 @@ export function createMpAdsPage({ can = () => true } = {}) {
         <select id="adAcc" aria-label="Магазин">${list.map((s) => `<option value="${s.id}" ${String(s.id) === String(st.account) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
         <label class="small">з <input type="date" id="adFrom" value="${esc(st.from)}"></label>
         <label class="small">по <input type="date" id="adTo" value="${esc(st.to)}"></label>
-        ${presets.map(([k, t]) => { const [f, to] = rangeOf(k); return `<button class="chip ${f === st.from && to === st.to ? 'on' : ''}" data-pr="${k}">${t}</button>`; }).join('')}
+        ${presets.map(([k, t]) => { const [f, to] = rangeOf(k); return `<button class="chip ${(k === 'ad' ? st.pr === 'ad' : st.pr !== 'ad' && f === st.from && to === st.to) ? 'on' : ''}" data-pr="${k}" ${k === 'ad' ? 'title="Від дня старту реклами до сьогодні"' : ''}>${t}</button>`; }).join('')}
       </div></div>`;
   const wireHead = (reload) => {
     $('#adAcc').onchange = (e) => { st.account = e.target.value; save(); reload(); };
-    $('#adFrom').onchange = (e) => { st.from = e.target.value; reload(); };
-    $('#adTo').onchange = (e) => { st.to = e.target.value; reload(); };
-    $$('[data-pr]').forEach((b) => (b.onclick = () => { [st.from, st.to] = rangeOf(b.dataset.pr); reload(); }));
+    $('#adFrom').onchange = (e) => { st.from = e.target.value; st.pr = ''; reload(); };
+    $('#adTo').onchange = (e) => { st.to = e.target.value; st.pr = ''; reload(); };
+    $$('[data-pr]').forEach((b) => (b.onclick = () => { st.pr = b.dataset.pr; [st.from, st.to] = rangeOf(b.dataset.pr); reload(); }));
+  };
+  // «Період реклами»: дата старту відома лише після завантаження — підставляємо її й перезавантажуємо один раз, якщо інша.
+  const adStartIs = (start, reload) => {
+    const d = String(start || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+    st.adStart = d;
+    if (st.pr !== 'ad') return false;
+    const [f, t] = rangeOf('ad');
+    if (f === st.from && t === st.to) return false;
+    [st.from, st.to] = [f, t];
+    reload();
+    return true;
   };
   const qs = (extra = {}) => new URLSearchParams({ account: st.account, from: st.from, to: st.to, status: st.status, ...extra });
   const note = (since) => (st.from === ALL_FROM ? '<div class="small muted ad-note"><b>Весь час</b>: витрати й замовлення з реклами — від старту кожної кампанії.</div>' : '') + noteP(since);
@@ -371,6 +385,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
     const my = ++gen;
     let d;
     try { d = await api('GET', `/api/mp/ads/campaigns?${qs()}`); } catch (e) { $('#adBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+    if (my === gen && adStartIs(d.campaigns.map((x) => String(x.start || '').slice(0, 10)).filter(Boolean).sort()[0], viewList)) return;
     if (my !== gen) return;
     const allBy = new Map();
     const allCell = (v) => (v ? (v.orders ? `<b class="nowrap">${uah(v.sum)}</b><div class="small muted nowrap">${n0(v.orders)} замовл.</div>` : '<span class="muted">0</span>') : '<span class="muted">—</span>');
@@ -442,7 +457,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
     for (let i = 0; i < ids.length; i += 6) {
       const part = ids.slice(i, i + 6);
       try {
-        const r = await api('GET', `/api/mp/ads/campaign-orders?${qs({ ids: part.join(',') })}`);
+        const r = await api('GET', `/api/mp/ads/campaign-orders?${qs({ ids: part.join(','), starts: part.map((id) => `${id}:${String(d.campaigns.find((x) => x.id === id)?.start || '').slice(0, 10)}`).join(',') })}`);
         for (const id of part) {
           allBy.set(id, r.campaigns[id]);
           const el = $(`[data-all="${id}"]`);
@@ -463,6 +478,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
     let d;
     try { d = await api('GET', `/api/mp/ads/campaigns/${id}?${qs()}`); } catch (e) { $('#adBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div><a class="btn" href="#/mpads">← До кампаній</a>`; return; }
     if (my !== gen) return;
+    if (adStartIs(d.campaign.start, () => viewCampaign(id))) return;
     picked.clear();
     const k = d.campaign;
     // змінені, ще не збережені ставки: id оголошення → нова ставка; зберігаються всі разом кнопкою «Зберегти всі зміни»
@@ -518,7 +534,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
         if (x.period.ad_orders > 0) {
           if (drr <= 5) return ['ok', 'Окупається — можна +10 %', `ДРР ${pct(drr)}: витрати набагато менші за продажі — можна підняти ставку, щоб отримати більше показів`];
           if (drr <= 10) return ['ok', 'Окупається', `ДРР ${pct(drr)} — до 10 %`];
-          const all = x.period.sum > 0 ? (x.spend.period / x.period.sum) * 100 : null; // ДРР від усіх замовлень товару
+          const all = x.period.p_sum > 0 ? (x.spend.period / x.period.p_sum) * 100 : null; // ДРР від усіх замовлень товару за період
           if (all != null && all <= 10) return ['warn', `Стежити — від усіх ${pct(all)}`, `ДРР з реклами ${pct(drr)}, але від усіх замовлень товару за період — ${pct(all)}: реклама, ймовірно, допомагає й іншим продажам`];
           if (drr <= 20) return ['warn', 'ДРР 10–20 % — стежити', `ДРР ${pct(drr)}`];
           return ['bad', 'Дорого — знизити ставку', `ДРР ${pct(drr)} — понад 20 %`];
@@ -555,8 +571,9 @@ export function createMpAdsPage({ can = () => true } = {}) {
       const revAll = uniq.filter((x) => x.reviews);
       const revN = revAll.reduce((t, x) => t + x.reviews.all, 0);
       const revAvg = revN ? revAll.reduce((t, x) => t + (x.reviews.avg || 0) * x.reviews.all, 0) / revAll.reduce((t, x) => t + (x.reviews.avg ? x.reviews.all : 0), 0) : null;
-      const ordN = sumU((x) => x.period.orders);
-      const ordS = sumU((x) => x.period.sum);
+      // «Усі замовлення за період» — від дати «з» (p_*), а не «від старту реклами» (orders/sum — окрема колонка)
+      const ordN = sumU((x) => x.period.p_orders);
+      const ordS = sumU((x) => x.period.p_sum);
       const drrAll = k.spend.period != null && ordS > 0 ? (k.spend.period / ordS) * 100 : null;
       const dSum = (key) => ({ orders: sumU((x) => x.days?.[key]?.orders), sum: sumU((x) => x.days?.[key]?.sum) });
       const totCell = (x) => (x.total === undefined ? '<span class="spinner" title="Рахую замовлення за весь час…"></span>' : x.total === null ? '<span class="muted">—</span>' : ordCell(x.total.orders, x.total.sum));
@@ -571,7 +588,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           <div class="mp-box ad-perbox"><div class="mp-cap">Витрати за період</div><b>${k.spend.period == null ? '—' : uah(k.spend.period)}</b><div class="small muted">сьогодні ${k.spend.today == null ? '—' : uah(k.spend.today)} · вчора ${yCell(k)}</div></div>
           <div class="mp-box ad-perbox"><div class="mp-cap">З реклами за період</div><b>${n0(adN)} · ${uah(adS)}</b>${notSale(d.ad_not_sale) || '<div class="small muted">лише продажі</div>'}</div>
           <div class="mp-box ad-perbox" title="ДРР — частка рекламних витрат у продажах: витрати за період ÷ сума всіх замовлень товарів за період × 100 %. Дрібно — від замовлень, які Розетка зарахувала рекламі. До 10 % — добре, 10–20 % — стежити, понад 20 % — дорого."><div class="mp-cap">ДРР ⓘ</div><b class="${drrCls(drrP)}">${pct(drrP)}</b><div class="small muted">${k.spend.period != null && pS > 0 ? `${uah(k.spend.period)} ÷ ${uah(pS)}` : 'витрати ÷ усі замовлення'} · з реклами ${pct(drrC)}</div></div>
-          <div class="mp-box ad-perbox" title="Усі наші замовлення товарів кампанії за період (від старту реклами кожного товару): виконані, у дорозі, в обробці — не лише ті, що Розетка зарахувала рекламі. ДРР від усіх = витрати ÷ сума всіх замовлень."><div class="mp-cap">Усі замовлення за період</div><b>${n0(ordN)} · ${uah(ordS)}</b><div class="small muted">ДРР від усіх: <span class="${drrCls(drrAll)}">${pct(drrAll)}</span>${ordN ? ` · з реклами ${Math.round((adN / ordN) * 100)} %` : ''}</div></div>
+          <div class="mp-box ad-perbox" title="Усі наші замовлення товарів кампанії за обраний період: виконані, у дорозі, в обробці — не лише ті, що Розетка зарахувала рекламі. ДРР від усіх = витрати ÷ сума всіх замовлень."><div class="mp-cap">Усі замовлення за період</div><b>${n0(ordN)} · ${uah(ordS)}</b><div class="small muted">ДРР від усіх: <span class="${drrCls(drrAll)}">${pct(drrAll)}</span>${ordN ? ` · з реклами ${Math.round((adN / ordN) * 100)} %` : ''}</div></div>
           <div class="mp-box ad-perbox"><div class="mp-cap">Ціна замовлення</div><b>${k.spend.period != null && adN > 0 ? uah(k.spend.period / adN) : '—'}</b><div class="small muted" title="Дані Розетки за весь час кампанії — з усіма статусами, разом зі скасованими й не забраними">Розетка за весь час: ${k.stat.orders} замовл. · CPO ${k.stat.orders ? uah(k.stat.cpo) : '—'}</div></div>
           <div class="mp-box"><div class="mp-cap">Кліки · CTR · CPC <span class="small">(весь час)</span></div><b>${n0(k.stat.clicks)} · ${ctr(k.stat)} · ${n2(k.stat.cpc)} ₴</b><div class="small muted">покази ${n0(k.stat.views)} · витрати ${uah(k.stat.money)}</div></div>
           <div class="mp-box" title="Відгуки на картках товарів Розетки за весь час"><div class="mp-cap">Відгуки</div><b>${items.some((x) => x.reviews === undefined) ? '<span class="spinner"></span>' : `${n0(revN)}${revAvg ? ` · ★ ${nf.format(Math.round(revAvg * 10) / 10)}` : ''}`}</b><div class="small muted">${revAll.filter((x) => !x.reviews.all).length} ${tw(revAll.filter((x) => !x.reviews.all).length)} без відгуків</div></div>
