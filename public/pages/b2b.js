@@ -1375,11 +1375,12 @@ export function createB2bPages(ctx = {}) {
   }
   function wireRestock(o, re) {
     $('#rsGo') && ($('#rsGo').onclick = async (e) => {
+      const btn = e.currentTarget; // після await (діалог підтвердження) e.currentTarget уже null
       const items = $$('[data-rsq]').map((x) => ({ product_id: Number(x.dataset.rsq), qty: Number(x.value) || 0 }));
       const n = items.reduce((t, x) => t + x.qty, 0);
       if (!n) { toast('Вкажіть, скільки одиниць повертаємо (або «Не повертати»).', true); return; }
       if (!(await confirmDanger(`Повернути ${n} шт. у закупівлю ${o.supply_number}?`, 'Переконайтесь, що товар фізично на нашому складі. Партнер отримає повідомлення в Telegram і зможе знову відправити ці одиниці з закупівлі.', 'Повернути в закупівлю'))) return;
-      e.currentTarget.disabled = true;
+      btn.disabled = true;
       try { await api('POST', `/api/b2b/clients/${o.id}/restock`, { items, note: $('#rsNote')?.value || '' }); toast('Товар повернуто в закупівлю — партнеру надіслано повідомлення'); re(); }
       catch (er) { toast(er.message, true); re(); }
     });

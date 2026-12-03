@@ -89,11 +89,11 @@ async function ruleModal(rule, { partnerId = null, repeat = false } = {}) {
         partners: whoV === 'all' ? [] : whoV === 'one' ? [partnerId] : $$('[data-pid]', f).filter((x) => x.checked).map((x) => Number(x.dataset.pid)),
       };
       if (whoV === 'some' && !body.partners.length) { toast('Оберіть хоча б одного партнера або «Усім»', true); return; }
-      e.currentTarget.disabled = true;
+      const btn0 = e.currentTarget; btn0.disabled = true;
       try {
         if (rule && !repeat) await api('PUT', `/api/b2b/margin-rules/${rule.id}`, body); else await api('POST', '/api/b2b/margin-rules', body);
         done = true; md.close(); toast('Правило збережено — ціни партнерів оновлено'); resolve(true);
-      } catch (er) { toast(er.message, true); e.currentTarget.disabled = false; }
+      } catch (er) { toast(er.message, true); btn0.disabled = false; }
     };
   });
 }
@@ -394,11 +394,11 @@ async function promoModal(promo, { copy = false } = {}) {
       if (!st.groups.length) { toast('Додайте в акцію бренд, категорію чи товари', true); return; }
       const empty = st.groups.find((g) => g.margin === '');
       if (empty) { toast(`Вкажіть % для «${empty.level === 'products' ? `товари ${empty.brand}` : empty.name}»`, true); return; }
-      e.currentTarget.disabled = true;
+      const btn0 = e.currentTarget; btn0.disabled = true;
       try {
         if (promo && !copy) await api('PUT', `/api/b2b/promos/${promo.id}`, payload()); else await api('POST', '/api/b2b/promos', payload());
         done = true; md.close(); toast('Акцію збережено — ціни партнерів оновлено'); resolve(true);
-      } catch (er) { toast(er.message, true); e.currentTarget.disabled = false; }
+      } catch (er) { toast(er.message, true); btn0.disabled = false; }
     };
   });
 }
