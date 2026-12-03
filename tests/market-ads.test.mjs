@@ -110,7 +110,9 @@ assert.equal(r.j.history_since, '2026-11-20');
 assert.equal(r.j.campaigns[1].spend.period, null, 'немає знімка на початок періоду — невідомо');
 assert.ok(await db.get(`SELECT 1 FROM mp_ads_snap WHERE account_id = 1 AND kind = 'c' AND ref_id = 10 AND day = '2026-11-28'`), 'знімок за сьогодні');
 r = await req(`/api/mp/ads/campaign-orders?account=1&${P}&ids=10,11`);
-assert.deepEqual(r.j.campaigns, { 10: { orders: 2, sum: 350 }, 11: { orders: 0, sum: 0 } }, 'усі замовлення товарів кампанії за період (кожне один раз), без скасованих і старих');
+assert.deepEqual(r.j.campaigns, { 10: { orders: 2, sum: 350 }, 11: { orders: 0, sum: 0 } }, 'без дати старту кампанії — товар без своєї дати рахується з «з»');
+r = await req(`/api/mp/ads/campaign-orders?account=1&${P}&ids=10,11&starts=10:2026-09-22,11:2026-09-22`);
+assert.deepEqual(r.j.campaigns, { 10: { orders: 3, sum: 450 }, 11: { orders: 0, sum: 0 } }, 'від старту реклами (22.09), не від «з»: і замовлення 10.11; кожне один раз, без скасованих');
 
 // бюджет на день вичерпано: час першого знімка з залишком ≤ 0 (точно — бачили перехід з > 0)
 assert.equal(k.exhausted, null);
@@ -148,14 +150,15 @@ r = await req(`/api/mp/ads/campaigns/10?account=1&${P}`);
 assert.equal(r.status, 200, JSON.stringify(r.j));
 const [a, b] = r.j.items;
 assert.deepEqual([a.name, a.rate, a.rate_min, a.price, a.price_old, a.stat.clicks], ['Пилосос білий', 6.5, 1.7, 9499, 11100, 30]);
-assert.deepEqual(a.period, { ad_orders: 1, ad_sum: 200, orders: 2, qty: 3, sum: 300, p_orders: 2, p_sum: 300 });
+assert.deepEqual(a.period, { ad_orders: 1, ad_sum: 200, orders: 3, qty: 4, sum: 400, p_orders: 2, p_sum: 300 },
+  'від старту реклами (кампанія — з 22.09, у товару своєї дати немає) — і замовлення 10.11, хоч період з 20.11; за період — лише з 20.11');
 assert.deepEqual([r.j.items[1].period.orders, r.j.items[1].period.p_orders, r.j.items[1].period.p_sum], [1, 2, 100], 'за період — від початку періоду (24.11), від старту реклами — з 26.11');
 assert.deepEqual(r.j.ad_not_sale, { orders: 2, sum: 1887 }, 'у кампанії — не продажі з реклами окремо');
 // перший знімок товарів сьогодні зроблено вдень (неповний) — точні витрати кампанії за сьогодні (600 − 120,5 = 479,5)
 // розподілено між товарами: від першого знімка ще 0, тож пропорційно до витрат за весь час (150 : 100)
 assert.deepEqual(a.spend, { today: 287.7, today_from: '2026-11-28T12:30:00.000Z', today_est: true, period: 110, period_clicks: 25, yesterday: 360, yesterday_est: true }, 'оголошення: сьогодні — розподіл витрат кампанії, за період — різниця знімків');
 assert.deepEqual([b.spend.today, b.spend.today_est, b.spend.period, b.spend.yesterday], [191.8, true, 100, 120], 'реклама товару почалась у межах періоду — витрати за період = за весь час');
-assert.deepEqual([a.since, b.since], ['2026-11-20', '2026-11-26'], 'замовлення товару — від старту його реклами (або від початку періоду)');
+assert.deepEqual([a.since, b.since], ['2026-09-22', '2026-11-26'], 'замовлення товару — від старту його реклами (немає дати — від старту кампанії), не від дати «з»');
 assert.deepEqual([a.days, b.days.d3], [{ today: { orders: 0, sum: 0 }, yesterday: { orders: 0, sum: 0 }, d3: { orders: 1, sum: 100 } }, { orders: 1, sum: 50 }],
   'по днях: сьогодні (28.11), вчора, 3 дні (26–28.11) — лише продажі');
 // усі наші замовлення товару за весь час (лише продажі): 111 — o1, o2, o3(скас.), o4(10.11), o5(не оплатив) → o1, o2, o4; 222 — o2, o6

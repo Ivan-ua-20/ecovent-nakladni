@@ -117,12 +117,16 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     );
     return rows.map((r) => ({ order: String(r.ord), item: String(r.item), day: String(r.day), qty: Number(r.qty) || 1, sum: Number(r.sum) || 0 }));
   }
-  // Початок підрахунку замовлень товару: пізніша з дат — початок періоду або старт реклами товару (до реклами не рахуємо).
-  const sinceOf = (per, start) => { const d = String(start || '').slice(0, 10); return DAY_RE.test(d) && d > per.from ? d : per.from; };
+  // «Від старту реклами»: з дня старту реклами товару (немає дати — старту кампанії) до кінця обраного періоду —
+  // НЕ залежить від дати «з» (інакше на «Тижні» це було б те саме, що «за період»). Старт пізніше за «по» — з «по».
+  const sinceOf = (per, start, fallback = '') => {
+    const d = [start, fallback].map((x) => String(x || '').slice(0, 10)).find((x) => DAY_RE.test(x)) || per.from;
+    return d > per.to ? per.to : d;
+  };
   // Товар → з якої дати рахувати (той самий товар у кампанії двічі — раніша дата).
-  const sinceMap = (per, items) => {
+  const sinceMap = (per, items, fallback = '') => {
     const m = new Map();
-    for (const x of items) { const k = String(x.item_id); const d = sinceOf(per, x.start_date); if (!m.has(k) || d < m.get(k)) m.set(k, d); }
+    for (const x of items) { const k = String(x.item_id); const d = sinceOf(per, x.start_date, fallback); if (!m.has(k) || d < m.get(k)) m.set(k, d); }
     return m;
   };
   // Наші замовлення по товарах, кожен — від своєї дати: item → { orders, qty, sum }.
@@ -514,8 +518,10 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     const ids = String(c.req.query('ids') || '').split(',').map(Number).filter((x) => x > 0).slice(0, 6);
     const items = await Promise.all(ids.map((id) => campaignItems(c, acc, id, st).catch(() => null)));
     // Один прохід по замовленнях для всіх кампаній запиту (раніше — окремий на кожну) + кеш на 5 хв.
-    // Кожен товар — від дати старту його реклами (або від початку періоду, якщо реклама почалась раніше).
-    const sinces = ids.map((_, i) => (items[i] ? sinceMap(per, items[i]) : null));
+    // Кожен товар — від дати старту його реклами (незалежно від дати «з»), до кінця періоду.
+    // дата старту кожної кампанії — від сторінки (starts=10:2026-09-22,…), для товарів без власної дати старту
+    const starts = new Map(String(c.req.query('starts') || '').split(',').map((x) => x.split(':')).filter(([k, d]) => Number(k) > 0 && DAY_RE.test(d || '')).map(([k, d]) => [Number(k), d]));
+    const sinces = ids.map((id, i) => (items[i] ? sinceMap(per, items[i], starts.get(id) || '') : null));
     const p = { ...per, from: sinces.flatMap((m) => (m ? [...m.values()] : [])).sort()[0] || per.from };
     const sets = sinces.map((m) => (m ? [...m.keys()] : null));
     const cache = (shared.adsOrdersCache ||= new Map());
@@ -681,7 +687,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     ]);
     const perO = clampFrom(per, [camp.start_date, ...items.map((x) => x.start_date)]);
     const { ok: ao, badList: adBadList } = await saleOnly(acc, await adOrders(c, acc, perO).catch((e) => ({ error: e.message })));
-    const since = sinceMap(per, items);
+    const since = sinceMap(per, items, camp.start_date);
     // Один запит за весь обраний період: «від старту реклами» (кожен товар — від своєї дати) і «за період» (від початку періоду).
     // «Весь час» — від старту кампанії (perO), як і решта колонок.
     const pFrom = [perO.from, ...since.values()].sort()[0];
@@ -737,7 +743,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
           id: x.id, item_id: item, name: it.name_ua || it.name || `Товар ${item}`, article: it.article || '', price: num(it.price), price_old: num(it.price_old), photo: it.photo_preview || '',
           url: it.url || '', category: it.catalog_category?.name || '', stock: it.stock_quantity ?? null, sell_status: String(it.sell_status || ''), sold: it.sold ?? null,
           rate: num(x.rate?.current ?? x.max_day_money), rate_min: num(x.rate?.min), status: x.status, start: x.start_date, end: x.end_date, editable: Boolean(x.is_editable),
-          stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat), x.start_date), since: sinceOf(per, x.start_date), rate_hist: rh.get(Number(x.id)) || [], hidden: hidden.has(Number(x.id)), days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
+          stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat), x.start_date), since: sinceOf(per, x.start_date, camp.start_date), rate_hist: rh.get(Number(x.id)) || [], hidden: hidden.has(Number(x.id)), days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0, p_orders: inPer.get(item)?.orders || 0, p_sum: inPer.get(item)?.sum || 0 },
         };
       }), campSpend.today), ybI, campSpend.yesterday),

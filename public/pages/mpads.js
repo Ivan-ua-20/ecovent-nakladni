@@ -442,7 +442,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
     for (let i = 0; i < ids.length; i += 6) {
       const part = ids.slice(i, i + 6);
       try {
-        const r = await api('GET', `/api/mp/ads/campaign-orders?${qs({ ids: part.join(',') })}`);
+        const r = await api('GET', `/api/mp/ads/campaign-orders?${qs({ ids: part.join(','), starts: part.map((id) => `${id}:${String(d.campaigns.find((x) => x.id === id)?.start || '').slice(0, 10)}`).join(',') })}`);
         for (const id of part) {
           allBy.set(id, r.campaigns[id]);
           const el = $(`[data-all="${id}"]`);
