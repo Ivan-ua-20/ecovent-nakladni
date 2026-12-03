@@ -367,4 +367,19 @@ assert.equal(r.j.campaign.spend.today, 150, 'кампанія: 600 − 450');
 assert.deepEqual(r.j.items.map((x) => [x.spend.today, x.spend.today_est]), [[90, true], [60, true]], 'товари 150 + 100 → під кампанію 150, пропорційно');
 globalThis.LEFT10 = undefined;
 
+// ---------- після півночі Розетка ще не обнулила залишок: «бюджет − залишок» — вчорашні витрати, «сьогодні» — зі знімка
+await db.run(`DELETE FROM mp_ads_snap WHERE kind = 'c' AND ref_id = 10 AND day IN ('2026-11-27', '2026-11-28')`);
+await db.run(`INSERT INTO mp_ads_snap (account_id, kind, ref_id, day, campaign_id, money, clicks, views, orders, at, last_money, last_left, last_at, last_budget) VALUES
+  (1, 'c', 10, '2026-11-27', NULL, 0, 0, 0, 0, '2026-11-26T22:05:00Z', 245, 120.5, '2026-11-27T21:50:00Z', 600),
+  (1, 'c', 10, '2026-11-28', NULL, 249, 0, 0, 0, '2026-11-27T22:03:00Z', 249, 120.5, '2026-11-27T22:03:00Z', 600)`);
+NOW = Date.parse('2026-11-27T22:08:00Z'); // 00:08 за Києвом, 28.11
+r = await req(`/api/mp/ads/campaigns?account=1&from=2026-11-28&to=2026-11-28`);
+assert.deepEqual([r.j.campaigns[0].spend.today, r.j.campaigns[0].spend.yesterday], [1, 479.5], 'залишок ще вчорашній (120,5): сьогодні — зі знімка (250 − 249), вчора — 600 − 120,5');
+r = await req(`/api/mp/ads/campaigns/10?account=1&from=2026-11-28&to=2026-11-28`);
+assert.equal(r.j.campaign.spend.today, 1, 'на сторінці кампанії так само');
+globalThis.LEFT10 = '590'; // Розетка обнулила: залишок більший за вчорашній — знову «бюджет − залишок»
+r = await req(`/api/mp/ads/campaigns?account=1&from=2026-11-28&to=2026-11-28`);
+assert.equal(r.j.campaigns[0].spend.today, 10);
+globalThis.LEFT10 = undefined; NOW = Date.parse('2026-11-28T10:00:00Z');
+
 console.log('OK — маркетплейси: реклама Розетки (перегляд, витрати за день/період, керування, групові зміни)');

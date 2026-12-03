@@ -297,6 +297,15 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     if (o.t && early(o.y)) return r2(Math.max(0, num(o.t.money) - num(o.y.money)));
     return null;
   }
+  // Витрати кампанії за сьогодні: точно — бюджет на день − залишок (активна кампанія). Але після півночі Розетка ще якийсь час
+  // не обнуляє залишок (і навіть далі зменшує його вчорашніми кліками): тоді «бюджет − залишок» — це вчорашні витрати.
+  // Ознаки: залишок не більший за вчорашній останній, а знімок від початку дня показує набагато менше → беремо знімок.
+  function campToday({ active, budget, left, snapToday, y }) {
+    if (left == null || !active) return { v: snapToday, exact: false };
+    const v = r2(Math.max(0, budget - left));
+    const stale = y?.last_left != null && left <= Number(y.last_left) + 0.01 && snapToday != null && snapToday + 5 < v * 0.5;
+    return stale ? { v: snapToday, exact: false, stale: true } : { v, exact: true };
+  }
   function itemsYesterday(list, by, campY) {
     let need = false;
     for (const x of list) {
@@ -507,7 +516,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
         const budget = num(x.daily_budget);
         const left = x.current_limit_budget != null ? num(x.current_limit_budget) : null;
         // витрати сьогодні в кампанії — точно з Розетки: бюджет на день − залишок на сьогодні (активна кампанія)
-        const todaySpend = left != null && x.status === 'active' ? r2(Math.max(0, budget - left)) : sp.today;
+        const todaySpend = campToday({ active: x.status === 'active', budget, left, snapToday: sp.today, y: yb.get(Number(x.id))?.y }).v;
         const adSum = r2(byCamp.get(x.id)?.sum || 0);
         const periodSpend = per.from === today && per.to >= today && todaySpend != null ? todaySpend : sp.period;
         return {
@@ -729,7 +738,8 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     const spC = spendOf(sc, id, campStat, camp.start_date);
     const ybC = await yestRows(acc, 'c', [id]).catch(() => new Map());
     const ybI = await yestRows(acc, 'i', items.map((x) => x.id)).catch(() => new Map());
-    const campSpend = { today: left != null && camp.status === 'active' ? r2(Math.max(0, num(camp.daily_budget) - left)) : spC.today, yesterday: campYesterday(ybC.get(id), num(camp.daily_budget)), period: spC.period };
+    const ct = campToday({ active: camp.status === 'active', budget: num(camp.daily_budget), left, snapToday: spC.today, y: ybC.get(id)?.y });
+    const campSpend = { today: ct.v, yesterday: campYesterday(ybC.get(id), num(camp.daily_budget)), period: spC.period };
     if (campSpend.period == null) {
       const past = await pastSpend((p) => get(c, acc, p), acc.id, per, { campaign: id }).catch((e) => { if (e.pending) throw e; return null; });
       campSpend.period = withToday(past, campSpend.today, per, campStat.money);
@@ -756,7 +766,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
           stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat), x.start_date), since: sinceOf(per, x.start_date, camp.start_date), rate_hist: rh.get(Number(x.id)) || [], hidden: hidden.has(Number(x.id)), days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0, p_orders: inPer.get(item)?.orders || 0, p_sum: inPer.get(item)?.sum || 0 },
         };
-      }), campSpend.today, left != null && camp.status === 'active'), ybI, campSpend.yesterday),
+      }), campSpend.today, ct.exact), ybI, campSpend.yesterday),
     });
   });
 
