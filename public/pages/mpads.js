@@ -487,14 +487,14 @@ export function createMpAdsPage({ can = () => true } = {}) {
             <label><input type="radio" name="rz" value="" ${anyActive ? '' : 'checked'}> Нічого не змінювати</label></fieldset>` : ''}</form>`,
       { footer: '<button class="btn" data-close>Скасувати</button><button class="btn danger solid" id="adHGo">Прибрати</button>' });
       $('#adHGo', m.el).onclick = async (e) => {
-        e.currentTarget.disabled = true;
+        const btn0 = e.currentTarget; btn0.disabled = true;
         const rz = $('#adHF', m.el).rz?.value ?? '';
         try {
           const r = await api('POST', '/api/mp/ads/hide', { account: st.account, campaign: k.id, ids: list.map((x) => x.id), rozetka: rz });
           m.close();
           toast(`Прибрано: ${r.done.length}${r.failed.length ? `, не вдалося: ${r.failed.length}` : ''}`, Boolean(r.failed.length));
           picked.clear(); again();
-        } catch (er) { toast(er.message, true); e.currentTarget.disabled = false; }
+        } catch (er) { toast(er.message, true); btn0.disabled = false; }
       };
     };
     const draw = () => {
