@@ -5138,10 +5138,10 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
   });
   app.put("/api/an/products", async (c) => {
     const list = await c.req.json();
-    const norm = (x) => x === "" || x == null ? null : parseInt(x, 10);
+    const norm2 = (x) => x === "" || x == null ? null : parseInt(x, 10);
     const st = (Array.isArray(list) ? list : []).filter((r) => parseInt(r.id, 10)).map((r) => [
       `UPDATE an_products SET brand_manual = ?, cat_manual = ?, seen = 1 WHERE product_id = ?`,
-      [norm(r.brand_manual), norm(r.cat_manual), parseInt(r.id, 10)]
+      [norm2(r.brand_manual), norm2(r.cat_manual), parseInt(r.id, 10)]
     ]);
     await db.batch(st);
     const changed = await rebrand(db);
@@ -11519,7 +11519,7 @@ function mountB2bEdits(app, { db, orders, hooks, myPartner, partnerPrice: partne
     if (o.status === "cancelled") throw fail(400, "\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E.");
     const cur = await db.all(`SELECT product_id, name, article, qty, price, rrp FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [o.id]);
     const extraOk = !["draft", "open"].includes(o.status);
-    const money4 = (v, what2) => {
+    const money5 = (v, what2) => {
       const raw2 = v === void 0 || v === null ? "" : String(v).replace(/\s/g, "").replace(",", ".");
       const x = raw2 === "" ? null : round2(Number(raw2));
       if (x !== null && !(x >= 0 && x < 1e8)) throw fail(400, `${what2} \u2014 \u0447\u0438\u0441\u043B\u043E \u0432\u0456\u0434 0.`);
@@ -11532,8 +11532,8 @@ function mountB2bEdits(app, { db, orders, hooks, myPartner, partnerPrice: partne
       const qty = Number(it.qty);
       if (!id) continue;
       if (!Number.isInteger(qty) || qty < 0 || qty > 1e5) throw fail(400, "\u041A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u2014 \u0446\u0456\u043B\u0435 \u0447\u0438\u0441\u043B\u043E \u0432\u0456\u0434 0.");
-      const price = money4(it.price, "\u0426\u0456\u043D\u0430");
-      const rrp = money4(it.rrp, "\u0420\u0420\u0426");
+      const price = money5(it.price, "\u0426\u0456\u043D\u0430");
+      const rrp = money5(it.rrp, "\u0420\u0420\u0426");
       let idx = null;
       if (it.line !== void 0 && it.line !== null && it.line !== "" && !it.extra) {
         idx = Number(it.line);
@@ -13915,6 +13915,7 @@ var callOf = (x) => ({
   status: String(x.StatusDescription || x.Status || "").trim().slice(0, 60),
   created: String(x.DateTime || "").trim().slice(0, 30)
 });
+var CLOSED_CALL = /викон|відмін|скасов|done|rejection|cancel/i;
 async function npCourierCalls(fetchFn, apiKey, ttn) {
   let list = await npCall(fetchFn, apiKey, "CarCallGeneral", "getAvailableOrdersList", { Number: String(ttn) });
   let source = "available";
@@ -13922,7 +13923,7 @@ async function npCourierCalls(fetchFn, apiKey, ttn) {
     list = await npCall(fetchFn, apiKey, "CarCallGeneral", "getOrdersListCourierCall", { Page: 1, Limit: 20 });
     source = "all";
   }
-  return { source, calls: list.map(callOf).filter((x) => x.number) };
+  return { source, calls: list.map(callOf).filter((x) => x.number && !CLOSED_CALL.test(x.status)) };
 }
 async function npAddToCourierCall(fetchFn, apiKey, number, ttns) {
   return (await npCall(fetchFn, apiKey, "CarCallGeneral", "insertDocuments", { Number: String(number), LinkedDocuments: ttns.map(String) }))[0] || {};
@@ -13947,33 +13948,38 @@ var DOC_FIELDS = [
   "RecipientAddress",
   "ContactRecipient",
   "RecipientsPhone",
-  "OptionsSeat",
-  "BackwardDeliveryData",
   "AfterpaymentOnGoodsCost",
   "InfoRegClientBarcodes",
   "AdditionalInformation",
-  "PreferredDeliveryDate",
   "TimeInterval",
-  "NewAddress",
-  "RecipientType",
-  "RecipientName",
-  "RecipientCityName",
-  "RecipientArea",
-  "RecipientAreaRegions",
-  "RecipientAddressName",
-  "RecipientHouse",
-  "RecipientFlat",
-  "SenderWarehouseIndex",
-  "RecipientWarehouseIndex"
+  "DeliveryByHand",
+  "SaturdayDelivery"
 ];
+var SEAT_FIELDS = ["volumetricVolume", "volumetricWidth", "volumetricLength", "volumetricHeight", "weight"];
+var emptyVal = (v) => v === void 0 || v === null || v === "" || Array.isArray(v) && !v.length || /^0001-01-01/.test(String(v));
+var money2 = (v) => Number(String(v ?? "").replace(",", ".")) || 0;
 function npUpdateProps(doc, dateTime) {
   const out = { Ref: doc.Ref, DateTime: dateTime };
   for (const k of DOC_FIELDS) {
     const v = doc[k];
-    if (v === void 0 || v === null || v === "" || Array.isArray(v) && !v.length) continue;
+    if (emptyVal(v)) continue;
+    if (k === "AfterpaymentOnGoodsCost" && !money2(v)) continue;
+    if ((k === "DeliveryByHand" || k === "SaturdayDelivery") && !Number(v)) continue;
     out[k] = v;
   }
+  if (!emptyVal(doc.PreferredDeliveryDate)) out.PreferredDeliveryDate = doc.PreferredDeliveryDate;
+  if (Array.isArray(doc.OptionsSeat) && doc.OptionsSeat.length) {
+    out.OptionsSeat = doc.OptionsSeat.map((x) => Object.fromEntries(SEAT_FIELDS.filter((k) => !emptyVal(x?.[k])).map((k) => [k, x[k]])));
+  }
+  if (money2(doc.BackwardDeliverySum) || money2(doc.BackwardDeliveryMoney)) {
+    out.BackwardDeliveryData = [{ PayerType: "Recipient", CargoType: doc.BackwardDeliveryCargoType || "Money", RedeliveryString: String(money2(doc.BackwardDeliverySum) || money2(doc.BackwardDeliveryMoney)) }];
+  }
   return out;
+}
+var KEEP = ["Cost", "Weight", "SeatsAmount", "PayerType", "PaymentMethod", "RecipientsPhone", "RecipientAddress", "CityRecipient", "AfterpaymentOnGoodsCost", "BackwardDeliverySum", "ServiceType"];
+var norm = (k, v) => ["Cost", "Weight", "AfterpaymentOnGoodsCost", "BackwardDeliverySum", "SeatsAmount"].includes(k) ? money2(v) : String(v ?? "").trim();
+function npDocDiff(a, b) {
+  return KEEP.filter((k) => norm(k, a[k]) !== norm(k, b[k])).map((k) => `${k}: ${a[k] ?? "\u2014"} \u2192 ${b[k] ?? "\u2014"}`);
 }
 async function npSetSendDate(fetchFn, apiKey, doc, dateTime) {
   return (await npCall(fetchFn, apiKey, "InternetDocument", "update", npUpdateProps(doc, dateTime)))[0] || {};
@@ -14720,8 +14726,8 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     const q = (d) => db.all(`SELECT c.product_id, c.name, c.article, c.rrp, c.brand_id, COALESCE(a.cat_manual, a.category_id, 0) AS cat, ${PM_COLS}
       FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN} LEFT JOIN an_products a ON a.product_id = c.product_id
       WHERE m.partner_id = ? AND c.hidden = 0 AND c.rrp > 0 AND c.product_id IN (SELECT value FROM json_each(?)) ORDER BY c.name`, [d, p.id, ids]);
-    const [now, norm, brands, cats] = await Promise.all([q(promo.at), q("0000-00-00"), brandNames(), catNames()]);
-    const nm = new Map(norm.map((r) => [r.product_id, r]));
+    const [now, norm2, brands, cats] = await Promise.all([q(promo.at), q("0000-00-00"), brandNames(), catNames()]);
+    const nm = new Map(norm2.map((r) => [r.product_id, r]));
     return now.map((r) => {
       const n = nm.get(r.product_id) || r;
       return {
@@ -14816,9 +14822,9 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     const higher = [];
     if (rows.length) {
       for (const p of partners.slice(0, 30)) {
-        const norm = await db.all(`SELECT c.product_id, ${PM_COLS} FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN}
+        const norm2 = await db.all(`SELECT c.product_id, ${PM_COLS} FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN}
           WHERE m.partner_id = ? AND c.hidden = 0 AND c.rrp > 0 AND c.product_id IN (SELECT value FROM json_each(?))`, ["0000-00-00", p.id, J2(rows.map((r) => r.product_id))]);
-        const n = norm.filter((r) => {
+        const n = norm2.filter((r) => {
           const it = itemFor(items, byId.get(r.product_id));
           return it && Number(r.margin) > Number(it.margin);
         }).length;
@@ -16303,6 +16309,7 @@ function mountMarking(app, { db, fetchFn, onCleanup }) {
     await db.run(`INSERT INTO np_docs (ttn, account_id, day, service) VALUES (?, ?, ?, ?) ON CONFLICT(ttn) DO UPDATE SET account_id = excluded.account_id,
       service = CASE WHEN excluded.service != '' THEN excluded.service ELSE np_docs.service END`, [ttn, a.id, kyivDay(), service]);
     if (!isDoorPickup(service)) return c.json({ found: true, door: false, accountId: a.id, service });
+    const inCall = String(doc.PickupNumber || "").trim();
     const out = {
       found: true,
       door: true,
@@ -16312,7 +16319,7 @@ function mountMarking(app, { db, fetchFn, onCleanup }) {
       service,
       date: dayOfDoc(doc),
       today: kyivDay(),
-      already: known?.pickup_call ? { call: known.pickup_call, date: known.pickup_date } : null,
+      already: inCall || known?.pickup_call ? { call: inCall || known.pickup_call, date: known?.pickup_date || "" } : null,
       calls: [],
       source: "",
       calls_error: ""
@@ -16348,6 +16355,12 @@ function mountMarking(app, { db, fetchFn, onCleanup }) {
       } catch (e) {
         if (e.pending) throw e;
         throw fail(400, `\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u0434\u0430\u0442\u0443 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0438 \u0432 \u0422\u0422\u041D: ${e.message.replace(/^Нова пошта: /, "")}. \u041C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u043D\u0435 \u0434\u0440\u0443\u043A\u0443\u0454\u043C\u043E.`);
+      }
+      const after = await npDocByNumber(fetchFn, a.api_key, ttn);
+      const diff = after ? npDocDiff(doc, after) : ["\u0422\u0422\u041D \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u043F\u0456\u0441\u043B\u044F \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F"];
+      if (diff.length) {
+        await logAudit(db, { user: c.get("user"), kind: "np", refId: ttn, action: `\u0430\u0434\u0440\u0435\u0441\u043D\u0438\u0439 \u0437\u0430\u0431\u0456\u0440: \u043F\u0456\u0441\u043B\u044F \u0437\u043C\u0456\u043D\u0438 \u0434\u0430\u0442\u0438 \u0422\u0422\u041D ${ttn} \u0437\u043C\u0456\u043D\u0438\u043B\u0438\u0441\u044C \u043F\u043E\u043B\u044F \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438`, changes: diff.map((x) => ({ field: x.split(":")[0], from: "", to: x })) });
+        throw fail(400, `\u0414\u0430\u0442\u0443 \u0437\u043C\u0456\u043D\u0435\u043D\u043E, \u0430\u043B\u0435 \u0432 \u0422\u0422\u041D ${ttn} \u0437\u043C\u0456\u043D\u0438\u043B\u0438\u0441\u044C \u0456\u043D\u0448\u0456 \u043F\u043E\u043B\u044F (${diff.join("; ")}). \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0422\u0422\u041D \u0443 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456 \u041D\u041F. \u041C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u043D\u0435 \u0434\u0440\u0443\u043A\u0443\u0454\u043C\u043E.`);
       }
     }
     let res;
@@ -18707,10 +18720,10 @@ function mountOdb(app, { db, fetchFn, services = {}, base: base2 = ODB_BASE, not
     const empty = await db.all(`SELECT id, iban, code, alias FROM odb_accounts WHERE name = ''`);
     if (!empty.length) return;
     const known = await db.all(`SELECT full_name, short_name, ipn, iban FROM inv_fops UNION ALL SELECT full_name, short_name, ipn, iban FROM fops`);
-    const norm = (x) => String(x || "").replace(/\s/g, "").toUpperCase();
+    const norm2 = (x) => String(x || "").replace(/\s/g, "").toUpperCase();
     const st = [];
     for (const a of empty) {
-      const f = known.find((k) => norm(k.iban) === a.iban) || (a.code ? known.find((k) => String(k.ipn || "").trim() === a.code) : null);
+      const f = known.find((k) => norm2(k.iban) === a.iban) || (a.code ? known.find((k) => String(k.ipn || "").trim() === a.code) : null);
       let base3 = a.alias || (f ? (f.full_name || f.short_name || "").trim() : "");
       if (f && !/^(ФОП|ТОВ|ПП)(\s|$)/i.test(base3) && kindOf2(a.code) === "fop") base3 = `\u0424\u041E\u041F ${base3}`;
       if (!base3) continue;
@@ -19401,7 +19414,7 @@ var fmtAt = (s3) => {
   const v = String(s3 || "");
   return v.length >= 16 ? `${v.slice(8, 10)}.${v.slice(5, 7)}.${v.slice(0, 4)} ${v.slice(11, 19)}` : v;
 };
-var money2 = (n) => `${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString("uk-UA").replace(/ /g, " ")} \u0433\u0440\u043D`;
+var money3 = (n) => `${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString("uk-UA").replace(/ /g, " ")} \u0433\u0440\u043D`;
 var DELIVERY_NAMES = { np: "\u041D\u043E\u0432\u0430 \u043F\u043E\u0448\u0442\u0430", rd: "ROZETKA Delivery", ukr: "\u0423\u043A\u0440\u043F\u043E\u0448\u0442\u0430", me: "Meest" };
 function deliveryKey(delivery) {
   const s3 = String(delivery || "");
@@ -19420,18 +19433,18 @@ function crmPayment(o, { info = null, accountPaid = false, by = "" } = {}) {
   const paid = Boolean(o.paid) || /^оплачен/i.test(status);
   const how = [type, method && method !== type ? method : ""].filter(Boolean).join(", ") || "\u0441\u043F\u043E\u0441\u0456\u0431 \u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E";
   if (code === "no_cash" || !code && NOCASH_RE.test(type)) {
-    return accountPaid ? { payment: "1", cod: false, account: true, text: `\u0411\u0435\u0437\u0433\u043E\u0442\u0456\u0432\u043A\u043E\u0432\u0438\u0439 \u0440\u043E\u0437\u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043D\u0430 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043F\u0440\u043E\u0434\u0430\u0432\u0446\u044F (${how}), ${money2(o.total)} \u2014 \u043E\u043F\u043B\u0430\u0442\u0443 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432(\u043B\u0430) ${by || "\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440"}` } : { payment: "2", cod: false, account: true, text: `\u0411\u0435\u0437\u0433\u043E\u0442\u0456\u0432\u043A\u043E\u0432\u0438\u0439 \u0440\u043E\u0437\u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043D\u0430 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043F\u0440\u043E\u0434\u0430\u0432\u0446\u044F (${how}), ${money2(o.total)} \u2014 \u043E\u043F\u043B\u0430\u0442\u0443 \u0449\u0435 \u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E` };
+    return accountPaid ? { payment: "1", cod: false, account: true, text: `\u0411\u0435\u0437\u0433\u043E\u0442\u0456\u0432\u043A\u043E\u0432\u0438\u0439 \u0440\u043E\u0437\u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043D\u0430 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043F\u0440\u043E\u0434\u0430\u0432\u0446\u044F (${how}), ${money3(o.total)} \u2014 \u043E\u043F\u043B\u0430\u0442\u0443 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432(\u043B\u0430) ${by || "\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440"}` } : { payment: "2", cod: false, account: true, text: `\u0411\u0435\u0437\u0433\u043E\u0442\u0456\u0432\u043A\u043E\u0432\u0438\u0439 \u0440\u043E\u0437\u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043D\u0430 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043F\u0440\u043E\u0434\u0430\u0432\u0446\u044F (${how}), ${money3(o.total)} \u2014 \u043E\u043F\u043B\u0430\u0442\u0443 \u0449\u0435 \u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E` };
   }
   if (!paid && (code === "cash" || !code && COD_RE.test(type))) {
     const [payment, via] = COD_BY[deliveryKey(o.delivery)] || COD_BY.rd;
-    return { payment, cod: true, account: false, text: `\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 (\u043D\u0430\u043B\u043E\u0436\u043A\u0430) ${money2(o.total)} \u2014 \u043E\u043F\u043B\u0430\u0442\u0430 \u043F\u0440\u0438 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u0456, ${via}. \u0421\u043F\u043E\u0441\u0456\u0431 \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456: ${how}${status ? `, ${status}` : ""}` };
+    return { payment, cod: true, account: false, text: `\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 (\u043D\u0430\u043B\u043E\u0436\u043A\u0430) ${money3(o.total)} \u2014 \u043E\u043F\u043B\u0430\u0442\u0430 \u043F\u0440\u0438 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u0456, ${via}. \u0421\u043F\u043E\u0441\u0456\u0431 \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456: ${how}${status ? `, ${status}` : ""}` };
   }
   const when = paid && info?.paid_at ? ` ${fmtAt(info.paid_at)}` : "";
   return {
     payment: "14",
     cod: false,
     account: false,
-    text: `${paid ? `\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456${when}` : "\u041E\u043F\u043B\u0430\u0442\u0430 \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456, \u0449\u0435 \u043D\u0435 \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u043E"} (RozetkaPay): ${how}, ${money2(o.total)}, \u0441\u0442\u0430\u0442\u0443\u0441 \u043E\u043F\u043B\u0430\u0442\u0438: ${status || (paid ? "\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E" : "\u043D\u0435\u043C\u0430\u0454")}`
+    text: `${paid ? `\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456${when}` : "\u041E\u043F\u043B\u0430\u0442\u0430 \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456, \u0449\u0435 \u043D\u0435 \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u043E"} (RozetkaPay): ${how}, ${money3(o.total)}, \u0441\u0442\u0430\u0442\u0443\u0441 \u043E\u043F\u043B\u0430\u0442\u0438: ${status || (paid ? "\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E" : "\u043D\u0435\u043C\u0430\u0454")}`
   };
 }
 function payInfoOf(raw2) {
@@ -20731,7 +20744,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     if (from > end) return { money: 0, clicks: 0 };
     if ((Date.parse(end) - Date.parse(from)) / 864e5 >= 6 * 90) throw new Error("\u0417\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 \u043F\u0435\u0440\u0456\u043E\u0434 \u0434\u043B\u044F \u0433\u0440\u0430\u0444\u0456\u043A\u0430 \u0420\u043E\u0437\u0435\u0442\u043A\u0438.");
     return cached(`pg|${accId}|${campaign}|${goods}|${from}|${end}`, async () => {
-      let money4 = 0;
+      let money5 = 0;
       let clicks = 0;
       for (let a = from; a <= end; ) {
         const b = addDays6(a, 89) < end ? addDays6(a, 89) : end;
@@ -20740,11 +20753,11 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
         if (goods) q.set("goods_id", String(goods));
         const g = await call2(`promo-analytics/widgets/date-for-graph?${q}`);
         if (!Array.isArray(g?.money)) throw new Error("\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u043D\u0435 \u0432\u0456\u0434\u0434\u0430\u043B\u0430 \u0432\u0438\u0442\u0440\u0430\u0442\u0438 \u043F\u043E \u0434\u043D\u044F\u0445.");
-        money4 += g.money.reduce((t, x) => t + money22(x?.sum || 0), 0);
+        money5 += g.money.reduce((t, x) => t + money22(x?.sum || 0), 0);
         clicks += (Array.isArray(g.clicks) ? g.clicks : []).reduce((t, x) => t + (Number(x?.sum) || 0), 0);
         a = nextDay2(b);
       }
-      return { money: r23(money4), clicks };
+      return { money: r23(money5), clicks };
     }, PAST_TTL);
   }
   function withToday(past, todaySpend, per, allTime) {
@@ -22095,7 +22108,7 @@ var kyivDT = (v) => {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(d);
 };
 var kyivDTms = (ms) => kyivDT(new Date(ms));
-var money3 = (v) => {
+var money4 = (v) => {
   if (typeof v === "number") return v;
   const n = Number(String(v ?? "").replace(/[^\d,.-]/g, "").replace(",", "."));
   return Number.isFinite(n) ? n : 0;
@@ -22141,16 +22154,16 @@ var ROW = {
     status_group: Number(o.status_group) || 0,
     customer: o.user_title?.full_name || rzRecipient(o) || "",
     phone: String(o.user_phone || o.delivery?.recipient_phone || ""),
-    total: money3(o.cost ?? o.amount),
+    total: money4(o.cost ?? o.amount),
     delivery: String(o.delivery?.delivery_service_name || o.delivery_service?.name || ""),
     ttn: String(o.ttn || o.delivery?.ttn || ""),
     items: (o.purchases || []).map((p) => ({
       id: String(p.item_id || p.item?.id || ""),
       name: String(p.item_name || p.item?.name || ""),
       qty: Number(p.quantity) || 1,
-      price: money3(p.price),
+      price: money4(p.price),
       // фактична ціна з промо / знижкою Розетки (price — звичайна; її бере LP-CRM)
-      ...p.price_with_discount != null && money3(p.price_with_discount) !== money3(p.price) ? { paid: money3(p.price_with_discount) } : {},
+      ...p.price_with_discount != null && money4(p.price_with_discount) !== money4(p.price) ? { paid: money4(p.price_with_discount) } : {},
       ...p.item?.article ? { article: String(p.item.article).trim().slice(0, 120) } : {},
       ...p.item?.price_offer_id ? { offer: String(p.item.price_offer_id) } : {},
       ...p.item?.photo_preview ? { photo: String(p.item.photo_preview).slice(0, 300) } : {}
@@ -22171,10 +22184,10 @@ var ROW = {
     status_name: String(o.status_name || o.status || ""),
     customer: fio(o.client_last_name, o.client_first_name, o.client_second_name),
     phone: String(o.phone || ""),
-    total: money3(o.full_price ?? o.price),
+    total: money4(o.full_price ?? o.price),
     delivery: String(o.delivery_option?.name || ""),
     ttn: String(o.delivery_provider_data?.declaration_number || ""),
-    items: (o.products || []).map((p) => ({ name: String(p.name || p.name_multilang?.uk || ""), qty: Number(p.quantity) || 1, price: money3(p.price) })),
+    items: (o.products || []).map((p) => ({ name: String(p.name || p.name_multilang?.uk || ""), qty: Number(p.quantity) || 1, price: money4(p.price) })),
     goods: (o.products || []).map((p) => ({ id: String(p.id || p.external_id || p.sku || ""), name: String(p.name || p.name_multilang?.uk || ""), article: String(p.sku || p.external_id || ""), offer: String(p.id || ""), photo: String(p.image || p.main_image || ""), url: String(p.url || ""), category: "" }))
   }),
   epc: (o) => ({
@@ -22186,10 +22199,10 @@ var ROW = {
     status_name: EPC_STATUS[o.statusCode] || String(o.statusCode || ""),
     customer: fio(o.address?.lastName, o.address?.firstName, o.address?.patronymic),
     phone: String(o.address?.phone || ""),
-    total: money3(o.subtotal),
+    total: money4(o.subtotal),
     delivery: EPC_DELIVERY[o.address?.shipment?.provider] || String(o.address?.shipment?.provider || ""),
     ttn: String(o.address?.shipment?.number || ""),
-    items: (o.items || []).map((p) => ({ name: String(p.title || ""), qty: Number(p.quantity) || 1, price: money3(p.price) })),
+    items: (o.items || []).map((p) => ({ name: String(p.title || ""), qty: Number(p.quantity) || 1, price: money4(p.price) })),
     goods: (o.items || []).map((p) => ({ id: String(p.id || p.offerId || p.sku || ""), name: String(p.title || ""), article: String(p.sku || p.vendorCode || p.article || ""), offer: String(p.offerId || ""), photo: "", url: "", category: "" }))
   })
 };
