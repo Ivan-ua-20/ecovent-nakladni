@@ -356,4 +356,15 @@ NOW = Date.parse('2026-11-28T21:40:00Z'); await runCron(); // 23:40 за Киє�
 NOW = Date.parse('2026-11-28T21:43:00Z'); await runCron();
 assert.equal((await c10()).last_at, '2026-11-28T21:43:00.000Z', 'після 23:30 — щоразу (залишок на кінець дня для «вчора»)');
 globalThis.LEFT10 = undefined;
+// ---------- «сьогодні»: товари пораховано зі знімків (рано, повні), але їх сума більша за точні витрати кампанії
+// (бюджет − залишок) — Розетка дописала в лічильник товару вчорашні кліки після півночі → вирівнюємо під кампанію (≈)
+await db.run(`DELETE FROM mp_ads_snap WHERE day = '2026-11-28'`);
+await db.run(`INSERT INTO mp_ads_snap (account_id, kind, ref_id, day, campaign_id, money, clicks, views, orders, at) VALUES
+  (1, 'i', 1, '2026-11-28', 10, 0, 0, 0, 0, '2026-11-27T22:10:00Z'), (1, 'i', 2, '2026-11-28', 10, 0, 0, 0, 0, '2026-11-27T22:10:00Z')`);
+globalThis.LEFT10 = '450'; NOW = Date.parse('2026-11-28T10:00:00Z');
+r = await req(`/api/mp/ads/campaigns/10?account=1&from=2026-11-28&to=2026-11-28`);
+assert.equal(r.j.campaign.spend.today, 150, 'кампанія: 600 − 450');
+assert.deepEqual(r.j.items.map((x) => [x.spend.today, x.spend.today_est]), [[90, true], [60, true]], 'товари 150 + 100 → під кампанію 150, пропорційно');
+globalThis.LEFT10 = undefined;
+
 console.log('OK — маркетплейси: реклама Розетки (перегляд, витрати за день/період, керування, групові зміни)');
