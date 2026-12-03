@@ -725,6 +725,37 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     const supplies = [...map.values()].filter((s) => s.id === o.supply_id || s.items.some((i) => i.left > 0));
     return c.json({ supplies, catalog: await hooks.partnerCatalog(o.partner_id) });
   });
+  // Перенести замовлення клієнта в іншу закупівлю того ж партнера: лише закупівля-джерело, без зміни товарів, цін і LP-CRM
+  // (на відміну від «Змінити», замовлення в CRM не анулюється). У новій закупівлі має вистачати залишку на всі товари.
+  app.put('/api/b2b/clients/:id/supply', async (c) => {
+    need(c, 'b2b.admin');
+    const o = await orderOf(c.req.param('id'));
+    if (o.kind !== 'client') throw fail(404, 'Замовлення не знайдено.');
+    if (o.status === 'cancelled') throw fail(400, 'Замовлення скасовано.');
+    if (o.restock_state === 'done') throw fail(400, 'Товар цього замовлення вже повернуто в закупівлю — спершу скасуйте повернення, потім переносьте.');
+    const to = parseInt((await c.req.json().catch(() => ({}))).supply_id, 10) || 0;
+    if (!to) throw fail(400, 'Оберіть закупівлю.');
+    if (to === o.supply_id) throw fail(400, 'Замовлення вже в цій закупівлі.');
+    const cur = await supplyOf(o.supply_id);
+    if (cur?.status === 'draft') throw fail(400, 'Замовлення в чернетці закупівлі — оберіть закупівлю через «Змінити».');
+    const s = await db.get(`SELECT id, status, partner_id FROM b2b_orders WHERE id = ? AND kind = 'supply'`, [to]);
+    if (!s || s.partner_id !== o.partner_id) throw fail(404, 'Закупівлю не знайдено (має бути закупівля цього ж партнера).');
+    if (['cancelled', 'open', 'draft', 'confirm'].includes(s.status)) throw fail(400, `У закупівлю ${orderNo(to)} перенести не можна: вона ${ORDER_STATUS[s.status] || s.status}.`);
+    const items = await orderItems(o.id);
+    const left = new Map((await supplyLeft(to, o.id)).map((r) => [r.product_id, r.left]));
+    const need2 = new Map();
+    for (const i of items) need2.set(i.product_id, { name: i.name, n: (need2.get(i.product_id)?.n || 0) + i.qty });
+    const short = [...need2].filter(([id, x]) => x.n > Math.max(0, left.get(id) ?? 0)).map(([id, x]) => `«${x.name}» — потрібно ${x.n}, залишок ${Math.max(0, left.get(id) ?? 0)}`);
+    if (short.length) throw fail(400, `У закупівлі ${orderNo(to)} бракує товару: ${short.join('; ')}. Оберіть іншу закупівлю або змініть замовлення через «Змінити».`);
+    await db.run(`UPDATE b2b_orders SET supply_id = ?, updated_at = ? WHERE id = ?`, [to, nowIso(), o.id]);
+    const from = o.supply_id ? orderNo(o.supply_id) : 'без закупівлі';
+    await log(o.id, c.get('user'), `перенесено в закупівлю ${orderNo(to)} (було: ${from}): ${itemsTxt(items)}`);
+    if (o.supply_id) await log(o.supply_id, c.get('user'), `замовлення клієнта ${orderNo(o.id)} (${o.client_name || 'клієнт'}) перенесено в закупівлю ${orderNo(to)}: ${itemsTxt(items)}`);
+    await log(to, c.get('user'), `сюди перенесено замовлення клієнта ${orderNo(o.id)} (${o.client_name || 'клієнт'}) із ${from}: ${itemsTxt(items)}`);
+    if (cur?.status === 'open') await rebuildOpen(cur.id);
+    return c.json({ ok: true, supply_id: to, number: orderNo(to) });
+  });
+
   // Знімок «як було» (для підтвердження / відхилення партнером) і опис змін.
   const snapOf = async (o) => ({
     supply_id: o.supply_id, client_name: o.client_name, client_phone: o.client_phone, ttn: o.ttn || '', comment: o.comment || '', total: o.total,
