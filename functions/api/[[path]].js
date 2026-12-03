@@ -9449,6 +9449,34 @@ ${link(c, `b2bclients/${o.id}`)}`);
     const supplies = [...map.values()].filter((s3) => s3.id === o.supply_id || s3.items.some((i) => i.left > 0));
     return c.json({ supplies, catalog: await hooks.partnerCatalog(o.partner_id) });
   });
+  app.put("/api/b2b/clients/:id/supply", async (c) => {
+    need(c, "b2b.admin");
+    const o = await orderOf(c.req.param("id"));
+    if (o.kind !== "client") throw fail(404, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
+    if (o.status === "cancelled") throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E.");
+    if (o.restock_state === "done") throw fail(400, "\u0422\u043E\u0432\u0430\u0440 \u0446\u044C\u043E\u0433\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0436\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u2014 \u0441\u043F\u0435\u0440\u0448\u0443 \u0441\u043A\u0430\u0441\u0443\u0439\u0442\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F, \u043F\u043E\u0442\u0456\u043C \u043F\u0435\u0440\u0435\u043D\u043E\u0441\u044C\u0442\u0435.");
+    const to = parseInt((await c.req.json().catch(() => ({}))).supply_id, 10) || 0;
+    if (!to) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E.");
+    if (to === o.supply_id) throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0436\u0435 \u0432 \u0446\u0456\u0439 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456.");
+    const cur = await supplyOf(o.supply_id);
+    if (cur?.status === "draft") throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432 \u0447\u0435\u0440\u043D\u0435\u0442\u0446\u0456 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 \u2014 \u043E\u0431\u0435\u0440\u0456\u0442\u044C \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u0447\u0435\u0440\u0435\u0437 \xAB\u0417\u043C\u0456\u043D\u0438\u0442\u0438\xBB.");
+    const s3 = await db.get(`SELECT id, status, partner_id FROM b2b_orders WHERE id = ? AND kind = 'supply'`, [to]);
+    if (!s3 || s3.partner_id !== o.partner_id) throw fail(404, "\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E (\u043C\u0430\u0454 \u0431\u0443\u0442\u0438 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F \u0446\u044C\u043E\u0433\u043E \u0436 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430).");
+    if (["cancelled", "open", "draft", "confirm"].includes(s3.status)) throw fail(400, `\u0423 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(to)} \u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0442\u0438 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430: \u0432\u043E\u043D\u0430 ${ORDER_STATUS[s3.status] || s3.status}.`);
+    const items = await orderItems(o.id);
+    const left = new Map((await supplyLeft(to, o.id)).map((r) => [r.product_id, r.left]));
+    const need2 = /* @__PURE__ */ new Map();
+    for (const i of items) need2.set(i.product_id, { name: i.name, n: (need2.get(i.product_id)?.n || 0) + i.qty });
+    const short = [...need2].filter(([id, x]) => x.n > Math.max(0, left.get(id) ?? 0)).map(([id, x]) => `\xAB${x.name}\xBB \u2014 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u043E ${x.n}, \u0437\u0430\u043B\u0438\u0448\u043E\u043A ${Math.max(0, left.get(id) ?? 0)}`);
+    if (short.length) throw fail(400, `\u0423 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(to)} \u0431\u0440\u0430\u043A\u0443\u0454 \u0442\u043E\u0432\u0430\u0440\u0443: ${short.join("; ")}. \u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0456\u043D\u0448\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u0430\u0431\u043E \u0437\u043C\u0456\u043D\u0456\u0442\u044C \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0447\u0435\u0440\u0435\u0437 \xAB\u0417\u043C\u0456\u043D\u0438\u0442\u0438\xBB.`);
+    await db.run(`UPDATE b2b_orders SET supply_id = ?, updated_at = ? WHERE id = ?`, [to, nowIso(), o.id]);
+    const from = o.supply_id ? orderNo(o.supply_id) : "\u0431\u0435\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456";
+    await log(o.id, c.get("user"), `\u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0435\u043D\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(to)} (\u0431\u0443\u043B\u043E: ${from}): ${itemsTxt(items)}`);
+    if (o.supply_id) await log(o.supply_id, c.get("user"), `\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} (${o.client_name || "\u043A\u043B\u0456\u0454\u043D\u0442"}) \u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0435\u043D\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(to)}: ${itemsTxt(items)}`);
+    await log(to, c.get("user"), `\u0441\u044E\u0434\u0438 \u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0435\u043D\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} (${o.client_name || "\u043A\u043B\u0456\u0454\u043D\u0442"}) \u0456\u0437 ${from}: ${itemsTxt(items)}`);
+    if (cur?.status === "open") await rebuildOpen(cur.id);
+    return c.json({ ok: true, supply_id: to, number: orderNo(to) });
+  });
   const snapOf = async (o) => ({
     supply_id: o.supply_id,
     client_name: o.client_name,
