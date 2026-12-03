@@ -1431,7 +1431,7 @@ export function createB2bPages(ctx = {}) {
                 ${o.ttn && o.np_meta && o.status === 'new' ? '<button class="btn danger" id="clTtnDel">Видалити ТТН</button>' : ''}</div>` : ''}`
     : `<div>ТТН партнера: ${o.ttn ? `<b>${esc(o.ttn)}</b>` : '<span class="muted">не вказано</span>'}</div>`}
             ${o.ttn ? trackBtn() : ''}
-            <div>${o.no_supply ? supplyMark(o) : `Із закупівлі <a href="#/b2borders/${o.supply_id}">${esc(o.supply_number)}</a>`}</div>
+            <div>${o.no_supply ? supplyMark(o) : `Із закупівлі <a href="#/b2borders/${o.supply_id}">${esc(o.supply_number)}</a>`}${!closed && !ro() && !o.draft_supply && o.restock_state !== 'done' ? ' <button class="btn small" id="clMove" type="button">↔ Перенести в іншу закупівлю</button>' : ''}</div>
           </div>
         </div>
         <div class="form-stack">
@@ -1523,6 +1523,7 @@ export function createB2bPages(ctx = {}) {
       try { await api('DELETE', `/api/b2b/orders/${o.id}`); toast('Замовлення перенесено в кошик'); location.hash = '#/b2bclients'; } catch (er) { toast(er.message, true); }
     };
     $('#clEdit') && ($('#clEdit').onclick = () => editClient(o, items));
+    $('#clMove') && ($('#clMove').onclick = () => moveClient(o, items));
     if ($('#clClaim')) $('#clClaim').onclick = () => ctx.openClaimForm(o.id, { admin: true }).catch((e) => toast(e.message, true));
     wireTracking(`/api/b2b/clients/${o.id}/tracking?return=1`, 'ret');
     $('#retUndo') && ($('#retUndo').onclick = async () => {
@@ -1667,6 +1668,32 @@ export function createB2bPages(ctx = {}) {
         viewOrder(o.id);
       } catch (er) { toast(er.message, true); e.target.closest('button').disabled = false; }
     };
+  }
+
+  // Перенести замовлення клієнта в іншу закупівлю партнера: товари, ціни й LP-CRM не змінюються; показуємо, де вистачає залишку.
+  async function moveClient(o, items) {
+    const opt = await api('GET', `/api/b2b/clients/${o.id}/edit-options`);
+    const want = new Map();
+    for (const i of items) want.set(i.product_id, (want.get(i.product_id) || 0) + i.qty);
+    const list = opt.supplies.filter((s) => s.id !== o.supply_id).map((s) => {
+      const short = [...want].filter(([id, n]) => n > Math.max(0, s.items.find((x) => x.product_id === id)?.left ?? 0)).length;
+      return { ...s, ok: !short };
+    });
+    const m = modal(`Перенести ${o.number} в іншу закупівлю`, list.length ? `<form id="mvF" class="form-stack">
+        <div class="small muted">Зараз: ${o.no_supply ? 'без закупівлі' : `закупівля <b>${esc(o.supply_number)}</b>`}. Товари, ціни й замовлення в LP-CRM не змінюються — змінюється лише закупівля, з якої йде товар.</div>
+        <div class="small">${items.map((i) => `${esc(i.name)} × ${i.qty}`).join('<br>')}</div>
+        <fieldset class="form-stack" style="border:0;padding:0;margin:0">${list.map((s, k) => `<label><input type="radio" name="sid" value="${s.id}" ${s.ok ? '' : 'disabled'} ${s.ok && !list.slice(0, k).some((x) => x.ok) ? 'checked' : ''}>
+          <b>${esc(s.number)}</b> · ${esc(s.status_name)} ${s.ok ? '<span class="badge ok">товару вистачає</span>' : '<span class="badge bad">бракує товару</span>'}</label>`).join('')}</fieldset>
+      </form>` : '<div class="muted">У партнера немає інших закупівель із залишком товару.</div>',
+    { footer: `<button class="btn" data-close>Скасувати</button>${list.some((s) => s.ok) ? '<button class="btn primary" id="mvGo">Перенести</button>' : ''}` });
+    $('#mvGo', m.el) && ($('#mvGo', m.el).onclick = async (e) => {
+      const btn = e.currentTarget;
+      const sid = $('#mvF', m.el).querySelector('[name=sid]:checked')?.value;
+      if (!sid) { toast('Оберіть закупівлю', true); return; }
+      btn.disabled = true;
+      try { const r = await api('PUT', `/api/b2b/clients/${o.id}/supply`, { supply_id: Number(sid) }); m.close(); toast(`Перенесено в закупівлю ${r.number}`); viewClient(o.id); }
+      catch (er) { toast(er.message, true); btn.disabled = false; }
+    });
   }
 
   // Замовлення клієнта: клієнт, телефон, ТТН, коментар, закупівля-джерело, товари — у будь-якому статусі, крім скасованого.

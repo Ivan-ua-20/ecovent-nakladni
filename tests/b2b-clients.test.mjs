@@ -315,4 +315,21 @@ assert.equal(await status(() => req('GET', '/api/b2b/clients', null, A)), 403, '
   assert.deepEqual([dl.rows.map((r) => r.id), dl.counts.done], [[u1.id], 1]);
 }
 
+// перенести замовлення клієнта в іншу закупівлю: лише закупівля, LP-CRM і товари без змін; перевірка залишку
+{
+  const s3 = await req('POST', '/api/b2b/p/orders', { entity_id: ea.id, items: [{ product_id: 12, qty: 1 }] }, A);
+  const s4 = await req('POST', '/api/b2b/p/orders', { entity_id: ea.id, items: [{ product_id: 11, qty: 1 }] }, A);
+  await db.run(`UPDATE b2b_orders SET status = 'paid' WHERE id IN (?, ?)`, [s3.id, s4.id]);
+  const before = (await req('GET', `/api/b2b/orders/${c3.id}`)).order;
+  assert.match(await errOf(() => req('PUT', `/api/b2b/clients/${c3.id}/supply`, { supply_id: s4.id })), /бракує товару: «Товар 12» — потрібно 1, залишок 0/);
+  const r = await req('PUT', `/api/b2b/clients/${c3.id}/supply`, { supply_id: s3.id });
+  assert.equal(r.supply_id, s3.id);
+  const after = await req('GET', `/api/b2b/orders/${c3.id}`);
+  assert.deepEqual([after.order.supply_id, after.order.crm_id, after.order.status, after.order.total], [s3.id, before.crm_id, before.status, before.total]);
+  assert.ok(after.history.some((h) => h.action.includes(`перенесено в закупівлю B2B-${s3.id} (було: B2B-${sup2.id})`)));
+  assert.match(await errOf(() => req('PUT', `/api/b2b/clients/${c3.id}/supply`, { supply_id: s3.id })), /вже в цій закупівлі/);
+  assert.equal(await status(() => req('PUT', `/api/b2b/clients/${c3.id}/supply`, { supply_id: s3.id }, A)), 403, 'партнер не переносить');
+  await req('PUT', `/api/b2b/clients/${c3.id}/supply`, { supply_id: sup2.id });
+}
+
 console.log('OK — B2B: замовлення клієнтів, залишок закупівлі, маркування, LP-CRM (вимкнено / вручну / addNewOrder), оплата');
