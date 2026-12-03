@@ -13899,6 +13899,85 @@ async function npTracking(fetchFn, apiKey, ttn, phone = "") {
   };
 }
 var isDoorPickup = (service) => /^Doors/i.test(String(service || ""));
+async function npDocByNumber(fetchFn, apiKey, ttn) {
+  const list = await npCall(fetchFn, apiKey, "InternetDocument", "getEWTemplateList", { IntDocNumber: String(ttn) }).catch((e) => {
+    if (e.pending) throw e;
+    return [];
+  });
+  return list.find((d) => String(d.IntDocNumber || d.Number || "") === String(ttn)) || null;
+}
+var callOf = (x) => ({
+  number: String(x.Number || x.Barcode || "").trim(),
+  ref: String(x.Ref || "").trim(),
+  date: String(x.PreferredDeliveryDate || "").trim().slice(0, 30),
+  interval: String(x.TimeIntervalDescription || "").trim().slice(0, 40),
+  address: String(x.SenderAddressDescription || "").trim().slice(0, 200),
+  status: String(x.StatusDescription || x.Status || "").trim().slice(0, 60),
+  created: String(x.DateTime || "").trim().slice(0, 30)
+});
+async function npCourierCalls(fetchFn, apiKey, ttn) {
+  let list = await npCall(fetchFn, apiKey, "CarCallGeneral", "getAvailableOrdersList", { Number: String(ttn) });
+  let source = "available";
+  if (!list.length) {
+    list = await npCall(fetchFn, apiKey, "CarCallGeneral", "getOrdersListCourierCall", { Page: 1, Limit: 20 });
+    source = "all";
+  }
+  return { source, calls: list.map(callOf).filter((x) => x.number) };
+}
+async function npAddToCourierCall(fetchFn, apiKey, number, ttns) {
+  return (await npCall(fetchFn, apiKey, "CarCallGeneral", "insertDocuments", { Number: String(number), LinkedDocuments: ttns.map(String) }))[0] || {};
+}
+var DOC_FIELDS = [
+  "PayerType",
+  "PaymentMethod",
+  "CargoType",
+  "Weight",
+  "ServiceType",
+  "SeatsAmount",
+  "Description",
+  "Cost",
+  "VolumeGeneral",
+  "CitySender",
+  "Sender",
+  "SenderAddress",
+  "ContactSender",
+  "SendersPhone",
+  "CityRecipient",
+  "Recipient",
+  "RecipientAddress",
+  "ContactRecipient",
+  "RecipientsPhone",
+  "OptionsSeat",
+  "BackwardDeliveryData",
+  "AfterpaymentOnGoodsCost",
+  "InfoRegClientBarcodes",
+  "AdditionalInformation",
+  "PreferredDeliveryDate",
+  "TimeInterval",
+  "NewAddress",
+  "RecipientType",
+  "RecipientName",
+  "RecipientCityName",
+  "RecipientArea",
+  "RecipientAreaRegions",
+  "RecipientAddressName",
+  "RecipientHouse",
+  "RecipientFlat",
+  "SenderWarehouseIndex",
+  "RecipientWarehouseIndex"
+];
+function npUpdateProps(doc, dateTime) {
+  const out = { Ref: doc.Ref, DateTime: dateTime };
+  for (const k of DOC_FIELDS) {
+    const v = doc[k];
+    if (v === void 0 || v === null || v === "" || Array.isArray(v) && !v.length) continue;
+    out[k] = v;
+  }
+  return out;
+}
+async function npSetSendDate(fetchFn, apiKey, doc, dateTime) {
+  return (await npCall(fetchFn, apiKey, "InternetDocument", "update", npUpdateProps(doc, dateTime)))[0] || {};
+}
 async function npMarkingPdf(fetchFn, apiKey, ttn) {
   const res = await fetchFn(`${NP_PRINT}/orders[]/${encodeURIComponent(ttn)}/type/pdf/apiKey/${encodeURIComponent(apiKey)}`);
   if (!res.ok) return null;
@@ -16196,6 +16275,108 @@ function mountMarking(app, { db, fetchFn, onCleanup }) {
       });
     }
     throw fail(404, `\u0422\u0422\u041D ${ttn} \u043D\u0435\u043C\u0430\u0454 \u0432 \u0436\u043E\u0434\u043D\u043E\u043C\u0443 \u0437 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0445 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456\u0432 \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 (\u0430\u0431\u043E \u0457\u0457 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E).`);
+  });
+  async function docOf(ttn, wanted) {
+    const accounts = await activeAccounts();
+    if (!accounts.length) throw fail(400, "\u041A\u0430\u0431\u0456\u043D\u0435\u0442\u0438 \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 \u0449\u0435 \u043D\u0435 \u0434\u043E\u0434\u0430\u043D\u043E: \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u0414\u043E\u0441\u0442\u0430\u0432\u043A\u0430: \u041D\u041F, \u0420\u043E\u0437\u0435\u0442\u043A\u0430, Prom, \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\xBB.");
+    const known = await db.get(`SELECT account_id, pickup_call, pickup_date FROM np_docs WHERE ttn = ?`, [ttn]);
+    const first = Number(wanted) || known?.account_id;
+    for (const a of [...accounts.filter((x) => x.id === first), ...accounts.filter((x) => x.id !== first)]) {
+      const doc = await npDocByNumber(fetchFn, a.api_key, ttn);
+      if (doc) return { a, doc, known };
+    }
+    return { a: null, doc: null, known };
+  }
+  const ttnOf2 = (v) => {
+    const t = String(v || "").replace(/\D/g, "");
+    if (!/^\d{10,20}$/.test(t)) throw fail(400, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u043D\u043E\u043C\u0435\u0440 \u0422\u0422\u041D.");
+    return t;
+  };
+  const dayOfDoc = (doc) => npDateIso(doc.DateTime || doc.DateTimeSend || "").slice(0, 10);
+  app.post("/api/np/pickup/prepare", async (c) => {
+    need(c, "docs.view");
+    const b = await c.req.json().catch(() => ({}));
+    const ttn = ttnOf2(b.ttn);
+    const { a, doc, known } = await docOf(ttn, b.account);
+    if (!doc) return c.json({ found: false, door: false });
+    const service = String(doc.ServiceType || "").trim().slice(0, 40);
+    await db.run(`INSERT INTO np_docs (ttn, account_id, day, service) VALUES (?, ?, ?, ?) ON CONFLICT(ttn) DO UPDATE SET account_id = excluded.account_id,
+      service = CASE WHEN excluded.service != '' THEN excluded.service ELSE np_docs.service END`, [ttn, a.id, kyivDay(), service]);
+    if (!isDoorPickup(service)) return c.json({ found: true, door: false, accountId: a.id, service });
+    const out = {
+      found: true,
+      door: true,
+      accountId: a.id,
+      accountName: a.name,
+      ttn,
+      service,
+      date: dayOfDoc(doc),
+      today: kyivDay(),
+      already: known?.pickup_call ? { call: known.pickup_call, date: known.pickup_date } : null,
+      calls: [],
+      source: "",
+      calls_error: ""
+    };
+    try {
+      Object.assign(out, await npCourierCalls(fetchFn, a.api_key, ttn));
+    } catch (e) {
+      if (e.pending) throw e;
+      out.calls_error = e.message;
+    }
+    return c.json(out);
+  });
+  app.post("/api/np/pickup/apply", async (c) => {
+    need(c, "docs.view");
+    const b = await c.req.json().catch(() => ({}));
+    const ttn = ttnOf2(b.ttn);
+    const date = String(b.date || "");
+    const today3 = kyivDay();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0434\u0430\u0442\u0443 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0438.");
+    if (date < today3) throw fail(400, "\u0414\u0430\u0442\u0430 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0438 \u043D\u0435 \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u0432 \u043C\u0438\u043D\u0443\u043B\u043E\u043C\u0443.");
+    if (date > addDays4(today3, 30)) throw fail(400, "\u0414\u0430\u0442\u0430 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0438 \u2014 \u043D\u0435 \u0434\u0430\u043B\u0456 \u043D\u0456\u0436 \u0437\u0430 30 \u0434\u043D\u0456\u0432.");
+    const call2 = String(b.call || "").replace(/\s/g, "");
+    if (!/^[\d-]{6,24}$/.test(call2)) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0437\u0430\u044F\u0432\u043A\u0443 \u043D\u0430 \u0432\u0438\u043A\u043B\u0438\u043A \u043A\u0443\u0440'\u0454\u0440\u0430 \u0430\u0431\u043E \u0432\u043F\u0438\u0448\u0456\u0442\u044C \u0457\u0457 \u043D\u043E\u043C\u0435\u0440 (\u043D\u0430\u043F\u0440. 102-92353804).");
+    const { a, doc } = await docOf(ttn, b.account);
+    if (!doc) throw fail(404, `\u0422\u0422\u041D ${ttn} \u043D\u0435\u043C\u0430\u0454 \u0432 \u0436\u043E\u0434\u043D\u043E\u043C\u0443 \u0437 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0445 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456\u0432 \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438.`);
+    if (!isDoorPickup(doc.ServiceType)) throw fail(400, "\u0426\u0435 \u0422\u0422\u041D \u0437 \u0432\u0456\u0434\u0434\u0456\u043B\u0435\u043D\u043D\u044F \u2014 \u0434\u0430\u0442\u0430 \u0439 \u0432\u0438\u043A\u043B\u0438\u043A \u043A\u0443\u0440'\u0454\u0440\u0430 \u043D\u0435 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0456.");
+    const was = dayOfDoc(doc);
+    let dateChanged = false;
+    if (was !== date) {
+      try {
+        await npSetSendDate(fetchFn, a.api_key, doc, date.split("-").reverse().join("."));
+        dateChanged = true;
+      } catch (e) {
+        if (e.pending) throw e;
+        throw fail(400, `\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u0434\u0430\u0442\u0443 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0438 \u0432 \u0422\u0422\u041D: ${e.message.replace(/^Нова пошта: /, "")}. \u041C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u043D\u0435 \u0434\u0440\u0443\u043A\u0443\u0454\u043C\u043E.`);
+      }
+    }
+    let res;
+    try {
+      res = await npAddToCourierCall(fetchFn, a.api_key, call2, [ttn]);
+    } catch (e) {
+      if (e.pending) throw e;
+      throw fail(400, `${dateChanged ? "\u0414\u0430\u0442\u0443 \u0437\u043C\u0456\u043D\u0435\u043D\u043E, \u0430\u043B\u0435 " : ""}\u0422\u0422\u041D \u043D\u0435 \u0434\u043E\u0434\u0430\u043D\u043E \u0434\u043E \u0437\u0430\u044F\u0432\u043A\u0438 ${call2}: ${e.message.replace(/^Нова пошта: /, "")}. \u041C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u043D\u0435 \u0434\u0440\u0443\u043A\u0443\u0454\u043C\u043E.`);
+    }
+    await db.run(`UPDATE np_docs SET pickup_call = ?, pickup_date = ? WHERE ttn = ?`, [call2, date, ttn]);
+    await logAudit(db, {
+      user: c.get("user"),
+      kind: "np",
+      refId: ttn,
+      action: `\u0430\u0434\u0440\u0435\u0441\u043D\u0438\u0439 \u0437\u0430\u0431\u0456\u0440: \u0422\u0422\u041D ${ttn} \u2192 \u0437\u0430\u044F\u0432\u043A\u0430 ${call2}, \u0434\u0430\u0442\u0430 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0438 ${date}`,
+      changes: dateChanged ? [{ field: "DateTime", from: was, to: date }] : []
+    });
+    return c.json({ ok: true, dateChanged, call: call2, res });
+  });
+  app.get("/api/np/pickup/raw/:ttn", async (c) => {
+    need(c, "api");
+    const ttn = ttnOf2(c.req.param("ttn"));
+    const { a, doc } = await docOf(ttn, c.req.query("account"));
+    if (!doc) return c.json({ found: false });
+    const calls = await npCourierCalls(fetchFn, a.api_key, ttn).catch((e) => {
+      if (e.pending) throw e;
+      return { error: e.message };
+    });
+    return c.json({ found: true, account: a.name, doc, calls });
   });
   const RZ_TOKEN_MS = 20 * 60 * 60 * 1e3;
   const publicRz = (a) => ({
@@ -26128,7 +26309,7 @@ var schema11 = {
 // src/modules/marking/schema.js
 var schema12 = {
   name: "marking",
-  version: 6,
+  version: 7,
   tables: [
     // Кабінети НП (ФОП або ТОВ): ключ API бачить лише сервер.
     `CREATE TABLE IF NOT EXISTS np_accounts (
@@ -26218,7 +26399,10 @@ var schema12 = {
   ],
   columns: [
     // Тип доставки ТТН (DoorsWarehouse — адресний забір кур'єром тощо).
-    ["np_docs", "service", "TEXT DEFAULT ''"]
+    ["np_docs", "service", "TEXT DEFAULT ''"],
+    // Адресний забір: до якої заявки на виклик кур'єра додано ТТН (номер «102-…») і з якою датою відправки.
+    ["np_docs", "pickup_call", "TEXT DEFAULT ''"],
+    ["np_docs", "pickup_date", "TEXT DEFAULT ''"]
   ]
 };
 
