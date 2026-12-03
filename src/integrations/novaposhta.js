@@ -92,6 +92,8 @@ const callOf = (x) => ({
   address: String(x.SenderAddressDescription || '').trim().slice(0, 200), status: String(x.StatusDescription || x.Status || '').trim().slice(0, 60),
   created: String(x.DateTime || '').trim().slice(0, 30),
 });
+// Виконані й відмінені заявки не пропонуємо (до них ТТН уже не додати).
+const CLOSED_CALL = /викон|відмін|скасов|done|rejection|cancel/i;
 export async function npCourierCalls(fetchFn, apiKey, ttn) {
   let list = await npCall(fetchFn, apiKey, 'CarCallGeneral', 'getAvailableOrdersList', { Number: String(ttn) });
   let source = 'available';
@@ -99,7 +101,7 @@ export async function npCourierCalls(fetchFn, apiKey, ttn) {
     list = await npCall(fetchFn, apiKey, 'CarCallGeneral', 'getOrdersListCourierCall', { Page: 1, Limit: 20 });
     source = 'all';
   }
-  return { source, calls: list.map(callOf).filter((x) => x.number) };
+  return { source, calls: list.map(callOf).filter((x) => x.number && !CLOSED_CALL.test(x.status)) };
 }
 // Додати ТТН до заявки на виклик кур'єра (номер заявки «102-…»).
 export async function npAddToCourierCall(fetchFn, apiKey, number, ttns) {
@@ -108,17 +110,34 @@ export async function npAddToCourierCall(fetchFn, apiKey, number, ttns) {
 // Дата відправки ТТН (дд.мм.рррр): InternetDocument.update з усіма полями ТТН (як при редагуванні в кабінеті).
 const DOC_FIELDS = ['PayerType', 'PaymentMethod', 'CargoType', 'Weight', 'ServiceType', 'SeatsAmount', 'Description', 'Cost', 'VolumeGeneral',
   'CitySender', 'Sender', 'SenderAddress', 'ContactSender', 'SendersPhone', 'CityRecipient', 'Recipient', 'RecipientAddress', 'ContactRecipient',
-  'RecipientsPhone', 'OptionsSeat', 'BackwardDeliveryData', 'AfterpaymentOnGoodsCost', 'InfoRegClientBarcodes', 'AdditionalInformation',
-  'PreferredDeliveryDate', 'TimeInterval', 'NewAddress', 'RecipientType', 'RecipientName', 'RecipientCityName', 'RecipientArea', 'RecipientAreaRegions',
-  'RecipientAddressName', 'RecipientHouse', 'RecipientFlat', 'SenderWarehouseIndex', 'RecipientWarehouseIndex'];
+  'RecipientsPhone', 'AfterpaymentOnGoodsCost', 'InfoRegClientBarcodes', 'AdditionalInformation', 'TimeInterval', 'DeliveryByHand', 'SaturdayDelivery'];
+const SEAT_FIELDS = ['volumetricVolume', 'volumetricWidth', 'volumetricLength', 'volumetricHeight', 'weight'];
+const emptyVal = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length) || /^0001-01-01/.test(String(v));
+const money = (v) => Number(String(v ?? '').replace(',', '.')) || 0;
 export function npUpdateProps(doc, dateTime) {
   const out = { Ref: doc.Ref, DateTime: dateTime };
   for (const k of DOC_FIELDS) {
     const v = doc[k];
-    if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue;
+    if (emptyVal(v)) continue;
+    if (k === 'AfterpaymentOnGoodsCost' && !money(v)) continue;
+    if ((k === 'DeliveryByHand' || k === 'SaturdayDelivery') && !Number(v)) continue;
     out[k] = v;
   }
+  if (!emptyVal(doc.PreferredDeliveryDate)) out.PreferredDeliveryDate = doc.PreferredDeliveryDate;
+  if (Array.isArray(doc.OptionsSeat) && doc.OptionsSeat.length) {
+    out.OptionsSeat = doc.OptionsSeat.map((x) => Object.fromEntries(SEAT_FIELDS.filter((k) => !emptyVal(x?.[k])).map((k) => [k, x[k]])));
+  }
+  // Накладений платіж (зворотна доставка грошей) — інакше після оновлення він би зник.
+  if (money(doc.BackwardDeliverySum) || money(doc.BackwardDeliveryMoney)) {
+    out.BackwardDeliveryData = [{ PayerType: 'Recipient', CargoType: doc.BackwardDeliveryCargoType || 'Money', RedeliveryString: String(money(doc.BackwardDeliverySum) || money(doc.BackwardDeliveryMoney)) }];
+  }
   return out;
+}
+// Поля, які після зміни дати мають лишитися такими самими (звіряємо, перечитавши ТТН).
+const KEEP = ['Cost', 'Weight', 'SeatsAmount', 'PayerType', 'PaymentMethod', 'RecipientsPhone', 'RecipientAddress', 'CityRecipient', 'AfterpaymentOnGoodsCost', 'BackwardDeliverySum', 'ServiceType'];
+const norm = (k, v) => (['Cost', 'Weight', 'AfterpaymentOnGoodsCost', 'BackwardDeliverySum', 'SeatsAmount'].includes(k) ? money(v) : String(v ?? '').trim());
+export function npDocDiff(a, b) {
+  return KEEP.filter((k) => norm(k, a[k]) !== norm(k, b[k])).map((k) => `${k}: ${a[k] ?? '—'} → ${b[k] ?? '—'}`);
 }
 export async function npSetSendDate(fetchFn, apiKey, doc, dateTime) {
   return (await npCall(fetchFn, apiKey, 'InternetDocument', 'update', npUpdateProps(doc, dateTime)))[0] || {};
