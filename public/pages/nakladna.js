@@ -425,7 +425,7 @@ function pickupDialog(pre0) {
           ${pre.calls_error ? `<div class="alert bad small">Список заявок не отримано: ${esc(pre.calls_error)}</div>` : ''}
           ${calls.length ? calls.map((x) => `<label style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="call" value="${esc(x.number)}" ${x.number === def ? 'checked' : ''}>
             <span><b>${esc(x.number)}</b> · ${esc(x.date)}${x.interval ? ` ${esc(x.interval)}` : ''}${x.status ? ` · ${esc(x.status)}` : ''}${x.address ? `<br><span class="small muted">${esc(x.address)}</span>` : ''}</span></label>`).join('')
-            : '<div class="small muted">Заявок, до яких можна додати цю ТТН, немає.</div>'}
+            : '<div class="alert warn small">Активних заявок на виклик кур’єра немає (виконані не показуємо). Створіть заявку в кабінеті НП і натисніть «Оновити список» — або впишіть її номер.</div>'}
           <label style="display:flex;gap:8px;align-items:center"><input type="radio" name="call" value="__own" ${calls.length ? '' : 'checked'}> Інша заявка, номер: <input name="own" placeholder="102-92353804" style="max-width:170px" inputmode="numeric"></label>
           <div class="btn-row"><a class="btn small" href="https://new.novaposhta.ua/" target="_blank" rel="noopener">＋ Створити заявку в кабінеті НП ↗</a><button type="button" class="btn small" id="pkReload">↻ Оновити список</button></div>
         </fieldset></form>`;

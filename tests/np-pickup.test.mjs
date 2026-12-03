@@ -27,10 +27,12 @@ const DOCS = {
 };
 const CALLS = [
   { Number: '102-92258191', Ref: 'c-old', PreferredDeliveryDate: npD(today), TimeIntervalDescription: '17:00-18:00', SenderAddressDescription: 'Чернівці, пров. Індустріальний 5А' },
+  { Number: '102-91000000', Ref: 'c-done', PreferredDeliveryDate: npD(today), StatusDescription: 'Виконано' },
   { Number: '102-92353804', Ref: 'c-new', PreferredDeliveryDate: npD(addDays(today, 1)), TimeIntervalDescription: '17:00-18:00', SenderAddressDescription: 'Чернівці, пров. Індустріальний 5А' },
 ];
 const log = [];
 let insertFail = '';
+let spoil = false; // НП «зіпсувала» ТТН при оновленні (інша сума)
 const fetchFn = async (url, opts = {}) => {
   assert.equal(url, 'https://api.novaposhta.ua/v2.0/json/');
   const b = JSON.parse(opts.body);
@@ -49,6 +51,7 @@ const fetchFn = async (url, opts = {}) => {
     assert.equal(p.RecipientsPhone, '380971079795');
     assert.ok(!('AdditionalInformation' in p) && !('OptionsSeat' in p), 'порожні поля не передаємо');
     DOCS[K2][DOOR].DateTime = p.DateTime;
+    if (spoil) DOCS[K2][DOOR].Cost = '1';
     return ok([{ Ref: p.Ref, IntDocNumber: DOOR }]);
   }
   if (b.modelName === 'CarCallGeneral' && b.calledMethod === 'getAvailableOrdersList') { assert.equal(b.methodProperties.Number, DOOR); return ok(CALLS); }
@@ -73,7 +76,11 @@ await req('POST', '/api/np/accounts', { api_key: K1 });
 await req('POST', '/api/np/accounts', { api_key: K2 });
 
 // поля для update: лише непорожні, Ref і нова дата
-assert.deepEqual(npUpdateProps({ Ref: 'r', Weight: '1', Description: '', OptionsSeat: [], Foo: 'x' }, '05.12.2026'), { Ref: 'r', DateTime: '05.12.2026', Weight: '1' });
+assert.deepEqual(npUpdateProps({ Ref: 'r', Weight: '1', Description: '', OptionsSeat: [], Foo: 'x', PreferredDeliveryDate: '0001-01-01 00:00:00', AfterpaymentOnGoodsCost: '0.00' }, '05.12.2026'),
+  { Ref: 'r', DateTime: '05.12.2026', Weight: '1' }, 'порожні, нульові й «0001-01-01» не передаємо');
+const cod = npUpdateProps({ Ref: 'r', BackwardDeliverySum: '4400', BackwardDeliveryCargoType: 'Money', OptionsSeat: [{ weight: '4', volumetricWidth: '31', cost: '0', packRef: null }] }, '05.12.2026');
+assert.deepEqual(cod.BackwardDeliveryData, [{ PayerType: 'Recipient', CargoType: 'Money', RedeliveryString: '4400' }], 'наложка зберігається');
+assert.deepEqual(cod.OptionsSeat, [{ weight: '4', volumetricWidth: '31' }]);
 
 // з відділення — нічого не потрібно
 let p = await req('POST', '/api/np/pickup/prepare', { ttn: WH });
@@ -82,7 +89,7 @@ assert.deepEqual([p.found, p.door], [true, false]);
 // адресний забір: кабінет знайдено (другий), заявки — доступні для ТТН
 log.length = 0;
 p = await req('POST', '/api/np/pickup/prepare', { ttn: DOOR });
-assert.deepEqual([p.door, p.date, p.today, p.source, p.calls.map((x) => x.number)], [true, today, today, 'available', ['102-92258191', '102-92353804']]);
+assert.deepEqual([p.door, p.date, p.today, p.source, p.calls.map((x) => x.number)], [true, today, today, 'available', ['102-92258191', '102-92353804']], 'виконані заявки не пропонуємо');
 assert.equal(p.calls[1].date, npD(addDays(today, 1)));
 assert.equal((await db.get(`SELECT account_id FROM np_docs WHERE ttn = ?`, [DOOR])).account_id, p.accountId, 'кабінет ТТН запам’ятовано');
 
@@ -113,6 +120,12 @@ assert.deepEqual(p.already, { call: '102-92353804', date: tomorrow });
 const r2 = await req('POST', '/api/np/pickup/apply', { ttn: DOOR, date: today, call: '102-92353804' });
 assert.equal(r2.dateChanged, true);
 assert.equal(DOCS[K2][DOOR].DateTime, npD(today));
+
+// НП змінила інші поля ТТН при оновленні — помилка, маркування не друкуємо, запис у журналі
+spoil = true;
+assert.match(await errOf(() => req('POST', '/api/np/pickup/apply', { ttn: DOOR, date: tomorrow, call: '102-92353804' })), /змінились інші поля \(Cost: 4400 → 1\)/);
+assert.ok(await db.get(`SELECT 1 FROM audit_log WHERE kind = 'np' AND action LIKE '%змінились поля%'`));
+spoil = false;
 
 // ТТН не з наших кабінетів
 assert.deepEqual(await req('POST', '/api/np/pickup/prepare', { ttn: '20450000000001' }), { found: false, door: false });

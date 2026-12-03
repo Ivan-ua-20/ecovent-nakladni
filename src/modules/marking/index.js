@@ -14,7 +14,7 @@
 // магазин ТТН запам'ятовується (rz_docs) — друк з першої спроби.
 import { MASK, fail, need, kyivDay } from '../../core/common.js';
 import { logAudit } from '../../core/requisites.js';
-import { npSender, npDocumentsPage, npMarkingPdf, npServiceType, npTracking, isDoorPickup, phone9, npDocByNumber, npCourierCalls, npAddToCourierCall, npSetSendDate, npDateIso } from '../../integrations/novaposhta.js';
+import { npSender, npDocumentsPage, npMarkingPdf, npServiceType, npTracking, isDoorPickup, phone9, npDocByNumber, npCourierCalls, npAddToCourierCall, npSetSendDate, npDocDiff, npDateIso } from '../../integrations/novaposhta.js';
 import { rzLogin, rzTtnPdf } from '../../integrations/rozetka.js';
 import { promOrders, promDelivery } from '../../integrations/prom.js';
 import { epcOrders, epcDelivery, epcLabelPdf, EPC_LABEL_PROVIDERS } from '../../integrations/epicentr.js';
@@ -247,8 +247,9 @@ export function mountMarking(app, { db, fetchFn, onCleanup }) {
     await db.run(`INSERT INTO np_docs (ttn, account_id, day, service) VALUES (?, ?, ?, ?) ON CONFLICT(ttn) DO UPDATE SET account_id = excluded.account_id,
       service = CASE WHEN excluded.service != '' THEN excluded.service ELSE np_docs.service END`, [ttn, a.id, kyivDay(), service]);
     if (!isDoorPickup(service)) return c.json({ found: true, door: false, accountId: a.id, service });
+    const inCall = String(doc.PickupNumber || '').trim();
     const out = { found: true, door: true, accountId: a.id, accountName: a.name, ttn, service, date: dayOfDoc(doc), today: kyivDay(),
-      already: known?.pickup_call ? { call: known.pickup_call, date: known.pickup_date } : null, calls: [], source: '', calls_error: '' };
+      already: inCall || known?.pickup_call ? { call: inCall || known.pickup_call, date: known?.pickup_date || '' } : null, calls: [], source: '', calls_error: '' };
     try { Object.assign(out, await npCourierCalls(fetchFn, a.api_key, ttn)); } catch (e) { if (e.pending) throw e; out.calls_error = e.message; }
     return c.json(out);
   });
@@ -272,6 +273,13 @@ export function mountMarking(app, { db, fetchFn, onCleanup }) {
     if (was !== date) {
       try { await npSetSendDate(fetchFn, a.api_key, doc, date.split('-').reverse().join('.')); dateChanged = true; }
       catch (e) { if (e.pending) throw e; throw fail(400, `Не вдалося змінити дату відправки в ТТН: ${e.message.replace(/^Нова пошта: /, '')}. Маркування не друкуємо.`); }
+      // Перечитуємо ТТН: дата нова, решта (сума, вага, наложка, отримувач) — без змін.
+      const after = await npDocByNumber(fetchFn, a.api_key, ttn);
+      const diff = after ? npDocDiff(doc, after) : ['ТТН не знайдено після оновлення'];
+      if (diff.length) {
+        await logAudit(db, { user: c.get('user'), kind: 'np', refId: ttn, action: `адресний забір: після зміни дати ТТН ${ttn} змінились поля — перевірити`, changes: diff.map((x) => ({ field: x.split(':')[0], from: '', to: x })) });
+        throw fail(400, `Дату змінено, але в ТТН ${ttn} змінились інші поля (${diff.join('; ')}). Перевірте ТТН у кабінеті НП. Маркування не друкуємо.`);
+      }
     }
     let res;
     try { res = await npAddToCourierCall(fetchFn, a.api_key, call, [ttn]); }
