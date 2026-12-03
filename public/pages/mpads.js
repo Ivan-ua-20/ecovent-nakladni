@@ -29,7 +29,7 @@ const exhTitle = (e) => (e?.at ? (e.exact ? 'Час, коли сервіс по�
 const todayCell = (x) => {
   const sp = x.spend || {};
   if (sp.today == null) return uahN(null);
-  if (sp.today_est) return `<span title="Оцінка: точні витрати кампанії за сьогодні (бюджет − залишок), розподілені між товарами пропорційно — знімки товарів сьогодні почались о ${sp.today_from ? hhmm(sp.today_from) : '—'}">≈ ${uah(sp.today)}</span>`;
+  if (sp.today_est) return `<span title="Оцінка: точні витрати кампанії за сьогодні (бюджет − залишок), розподілені між товарами пропорційно — ${sp.today_from ? `знімки товарів сьогодні почались о ${hhmm(sp.today_from)}` : 'Розетка дописує кліки в лічильник товару із запізненням, тож сума товарів не збігалася з витратами кампанії'}">≈ ${uah(sp.today)}</span>`;
   if (sp.today_from) return `<span title="Неповні: витрачене до ${hhmm(sp.today_from)} не враховано (перший знімок дня)">≥ ${uah(sp.today)}<div class="small muted">з ${hhmm(sp.today_from)}</div></span>`;
   return uah(sp.today);
 };
@@ -191,7 +191,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
     }
   }
   const yCell = (x) => (x.spend.yesterday == null ? (x.spend.ywait ? WAIT : uahN(null))
-    : x.spend.yesterday_est ? `<span title="Оцінка: витрати кампанії за вчора розподілено між товарами пропорційно (учорашні знімки товарів неповні)">≈ ${uah(x.spend.yesterday)}</span>` : uah(x.spend.yesterday));
+    : x.spend.yesterday_est ? `<span title="Оцінка: витрати кампанії за вчора розподілено між товарами пропорційно (знімки товарів неповні або Розетка дописала кліки із запізненням)">≈ ${uah(x.spend.yesterday)}</span>` : uah(x.spend.yesterday));
   const perCell = (x) => (x.spend.period == null && x.spend.wait ? WAIT : uahN(x.spend.period));
 
   // Вікно з одним числом (бюджет / ставка) + хто змінює в Розетці.

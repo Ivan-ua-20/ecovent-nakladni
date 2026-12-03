@@ -304,7 +304,14 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
       if (o?.y && o.t && early(o.y)) x.spend = { ...x.spend, yesterday: r2(Math.max(0, num(o.t.money) - num(o.y.money))) };
       else need = true;
     }
-    if (!need || campY == null) return list;
+    if (campY == null) return list;
+    // Усі товари пораховано зі знімків, але сума не збігається з витратами кампанії за вчора (Розетка дописує кліки
+    // в лічильник товару із запізненням) — вирівнюємо під витрати кампанії, пропорційно (≈).
+    if (!need) {
+      const got = list.reduce((t, x) => t + (x.spend.yesterday || 0), 0);
+      if (got > 0 && Math.abs(got - campY) > 0.5) for (const x of list) x.spend = { ...x.spend, yesterday: r2((campY * (x.spend.yesterday || 0)) / got), yesterday_est: true };
+      return list;
+    }
     const diff = (x) => { const o = by.get(Number(x.id)); return o?.y && o.t ? Math.max(0, num(o.t.money) - num(o.y.money)) : 0; };
     const seen = list.reduce((t, x) => t + diff(x), 0);
     const base = seen > 0 ? diff : (x) => x.stat.money || 0;
@@ -314,13 +321,16 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     return list;
   }
 
-  // Витрати товарів «сьогодні» неповні (знімки товарів почались пізно) — розподіляємо точні витрати кампанії за сьогодні
-  // (бюджет − залишок) між товарами: пропорційно до їхніх витрат від першого знімка, а якщо їх ще немає — до витрат за весь час.
-  function allocateToday(list, campToday) {
-    if (campToday == null || !list.some((x) => x.spend.today_from)) return list;
+  // Витрати товарів «сьогодні» мають у сумі дорівнювати точним витратам кампанії (бюджет − залишок, exact):
+  // знімки товарів почались пізно (неповні) або Розетка дописала в лічильник товару вчорашні кліки після півночі (більші).
+  // Розподіляємо витрати кампанії між товарами пропорційно до їхніх витрат від першого знімка (немає — до витрат за весь час).
+  function allocateToday(list, campToday, exact = false) {
+    if (campToday == null || !(exact || list.some((x) => x.spend.today_from))) return list;
     const seen = list.reduce((t, x) => t + (x.spend.today || 0), 0);
-    if (campToday <= seen + 0.01) return list;
-    const base = seen > 0 ? (x) => x.spend.today || 0 : (x) => x.stat.money || 0;
+    if (exact ? Math.abs(campToday - seen) <= 0.5 : campToday <= seen + 0.01) return list;
+    // товари ще нічого не витратили — пропорційно до витрат за весь час, лише між активними (призупиненим не нараховуємо)
+    const act = list.some((x) => x.status === 'active') ? (x) => x.status === 'active' : () => true;
+    const base = seen > 0 ? (x) => x.spend.today || 0 : (x) => (act(x) ? x.stat.money || 0 : 0);
     const total = list.reduce((t, x) => t + base(x), 0);
     if (!(total > 0)) return list;
     for (const x of list) x.spend = { ...x.spend, today: r2((campToday * base(x)) / total), today_est: true };
@@ -746,7 +756,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
           stat: statOf(x.stat), spend: spendOf(s, x.id, statOf(x.stat), x.start_date), since: sinceOf(per, x.start_date, camp.start_date), rate_hist: rh.get(Number(x.id)) || [], hidden: hidden.has(Number(x.id)), days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0, p_orders: inPer.get(item)?.orders || 0, p_sum: inPer.get(item)?.sum || 0 },
         };
-      }), campSpend.today), ybI, campSpend.yesterday),
+      }), campSpend.today, left != null && camp.status === 'active'), ybI, campSpend.yesterday),
     });
   });
 
