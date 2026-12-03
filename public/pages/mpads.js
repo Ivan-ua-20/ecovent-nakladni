@@ -518,7 +518,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
         if (x.period.ad_orders > 0) {
           if (drr <= 5) return ['ok', 'Окупається — можна +10 %', `ДРР ${pct(drr)}: витрати набагато менші за продажі — можна підняти ставку, щоб отримати більше показів`];
           if (drr <= 10) return ['ok', 'Окупається', `ДРР ${pct(drr)} — до 10 %`];
-          const all = x.period.sum > 0 ? (x.spend.period / x.period.sum) * 100 : null; // ДРР від усіх замовлень товару
+          const all = x.period.p_sum > 0 ? (x.spend.period / x.period.p_sum) * 100 : null; // ДРР від усіх замовлень товару за період
           if (all != null && all <= 10) return ['warn', `Стежити — від усіх ${pct(all)}`, `ДРР з реклами ${pct(drr)}, але від усіх замовлень товару за період — ${pct(all)}: реклама, ймовірно, допомагає й іншим продажам`];
           if (drr <= 20) return ['warn', 'ДРР 10–20 % — стежити', `ДРР ${pct(drr)}`];
           return ['bad', 'Дорого — знизити ставку', `ДРР ${pct(drr)} — понад 20 %`];
@@ -555,8 +555,9 @@ export function createMpAdsPage({ can = () => true } = {}) {
       const revAll = uniq.filter((x) => x.reviews);
       const revN = revAll.reduce((t, x) => t + x.reviews.all, 0);
       const revAvg = revN ? revAll.reduce((t, x) => t + (x.reviews.avg || 0) * x.reviews.all, 0) / revAll.reduce((t, x) => t + (x.reviews.avg ? x.reviews.all : 0), 0) : null;
-      const ordN = sumU((x) => x.period.orders);
-      const ordS = sumU((x) => x.period.sum);
+      // «Усі замовлення за період» — від дати «з» (p_*), а не «від старту реклами» (orders/sum — окрема колонка)
+      const ordN = sumU((x) => x.period.p_orders);
+      const ordS = sumU((x) => x.period.p_sum);
       const drrAll = k.spend.period != null && ordS > 0 ? (k.spend.period / ordS) * 100 : null;
       const dSum = (key) => ({ orders: sumU((x) => x.days?.[key]?.orders), sum: sumU((x) => x.days?.[key]?.sum) });
       const totCell = (x) => (x.total === undefined ? '<span class="spinner" title="Рахую замовлення за весь час…"></span>' : x.total === null ? '<span class="muted">—</span>' : ordCell(x.total.orders, x.total.sum));
@@ -571,7 +572,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           <div class="mp-box ad-perbox"><div class="mp-cap">Витрати за період</div><b>${k.spend.period == null ? '—' : uah(k.spend.period)}</b><div class="small muted">сьогодні ${k.spend.today == null ? '—' : uah(k.spend.today)} · вчора ${yCell(k)}</div></div>
           <div class="mp-box ad-perbox"><div class="mp-cap">З реклами за період</div><b>${n0(adN)} · ${uah(adS)}</b>${notSale(d.ad_not_sale) || '<div class="small muted">лише продажі</div>'}</div>
           <div class="mp-box ad-perbox" title="ДРР — частка рекламних витрат у продажах: витрати за період ÷ сума всіх замовлень товарів за період × 100 %. Дрібно — від замовлень, які Розетка зарахувала рекламі. До 10 % — добре, 10–20 % — стежити, понад 20 % — дорого."><div class="mp-cap">ДРР ⓘ</div><b class="${drrCls(drrP)}">${pct(drrP)}</b><div class="small muted">${k.spend.period != null && pS > 0 ? `${uah(k.spend.period)} ÷ ${uah(pS)}` : 'витрати ÷ усі замовлення'} · з реклами ${pct(drrC)}</div></div>
-          <div class="mp-box ad-perbox" title="Усі наші замовлення товарів кампанії за період (від старту реклами кожного товару): виконані, у дорозі, в обробці — не лише ті, що Розетка зарахувала рекламі. ДРР від усіх = витрати ÷ сума всіх замовлень."><div class="mp-cap">Усі замовлення за період</div><b>${n0(ordN)} · ${uah(ordS)}</b><div class="small muted">ДРР від усіх: <span class="${drrCls(drrAll)}">${pct(drrAll)}</span>${ordN ? ` · з реклами ${Math.round((adN / ordN) * 100)} %` : ''}</div></div>
+          <div class="mp-box ad-perbox" title="Усі наші замовлення товарів кампанії за обраний період: виконані, у дорозі, в обробці — не лише ті, що Розетка зарахувала рекламі. ДРР від усіх = витрати ÷ сума всіх замовлень."><div class="mp-cap">Усі замовлення за період</div><b>${n0(ordN)} · ${uah(ordS)}</b><div class="small muted">ДРР від усіх: <span class="${drrCls(drrAll)}">${pct(drrAll)}</span>${ordN ? ` · з реклами ${Math.round((adN / ordN) * 100)} %` : ''}</div></div>
           <div class="mp-box ad-perbox"><div class="mp-cap">Ціна замовлення</div><b>${k.spend.period != null && adN > 0 ? uah(k.spend.period / adN) : '—'}</b><div class="small muted" title="Дані Розетки за весь час кампанії — з усіма статусами, разом зі скасованими й не забраними">Розетка за весь час: ${k.stat.orders} замовл. · CPO ${k.stat.orders ? uah(k.stat.cpo) : '—'}</div></div>
           <div class="mp-box"><div class="mp-cap">Кліки · CTR · CPC <span class="small">(весь час)</span></div><b>${n0(k.stat.clicks)} · ${ctr(k.stat)} · ${n2(k.stat.cpc)} ₴</b><div class="small muted">покази ${n0(k.stat.views)} · витрати ${uah(k.stat.money)}</div></div>
           <div class="mp-box" title="Відгуки на картках товарів Розетки за весь час"><div class="mp-cap">Відгуки</div><b>${items.some((x) => x.reviews === undefined) ? '<span class="spinner"></span>' : `${n0(revN)}${revAvg ? ` · ★ ${nf.format(Math.round(revAvg * 10) / 10)}` : ''}`}</b><div class="small muted">${revAll.filter((x) => !x.reviews.all).length} ${tw(revAll.filter((x) => !x.reviews.all).length)} без відгуків</div></div>
