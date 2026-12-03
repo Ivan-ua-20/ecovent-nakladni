@@ -1226,7 +1226,7 @@ export function createB2bPages(ctx = {}) {
 
   // ---------------------------------------------------------------- замовлення клієнтів партнерів
   let clFilter = { view: '', partner: '', q: '', from: '', to: '', pay: '', crm_status: '' };
-  const VIEWS = { '': 'Усі', urgent: '🔥 Термінові', restock: '📦 Повернулись на склад', new: 'Нові', crm: 'Передані в CRM', returned: '↩️ Повернуто', nosupply: 'Без закупівлі', cancelled: 'Скасовані' };
+  const VIEWS = { '': 'Усі', urgent: '🔥 Термінові', restock: '📦 Повернулись на склад', new: 'Нові', crm: 'Передані в CRM', done: '✅ Завершені', returned: '↩️ Повернуто', nosupply: 'Без закупівлі', cancelled: 'Скасовані' };
   async function viewClients(id) {
     if (id === 'restock') { clFilter.view = 'restock'; location.hash = '#/b2bclients'; return; } // з «Потребує дій»
     if (id) return viewClient(id);
@@ -1249,7 +1249,7 @@ export function createB2bPages(ctx = {}) {
       ${rows.length ? `<table class="list"><thead><tr>${selHead()}<th>№</th><th>Партнер / клієнт</th><th class="r">Сума</th><th>Статус</th><th class="hide-m">Оплата</th><th>Статус LP-CRM</th></tr></thead><tbody>
         ${rows.map((o) => `<tr class="click ${o.pending ? 'row-info' : (o.no_supply || (o.np && !o.ttn)) && o.status !== 'cancelled' ? 'row-bad' : ''} ${urgentRow(o)}" data-o="${o.id}">
           ${selCell(o.id)}
-          <td><b>${esc(o.number)}</b>${o.urgent && o.status !== 'cancelled' ? `<div>${urgentBadge(o)}</div>` : ''}<div>${supplyMark(o)}</div>${o.pending ? '<div><span class="badge info">🔵 чекає підтвердження партнера</span></div>' : ''}<div class="small muted hide-m">${esc(fmtDateTime(o.created_at))}</div></td>
+          <td><b>${esc(o.number)}</b>${urgentBadge(o) ? `<div>${urgentBadge(o)}</div>` : ''}<div>${supplyMark(o)}</div>${o.pending ? '<div><span class="badge info">🔵 чекає підтвердження партнера</span></div>' : ''}<div class="small muted hide-m">${esc(fmtDateTime(o.created_at))}</div></td>
           <td>${esc(o.partner)}<div class="small">${esc(o.client_name)} · ${telLink(o.client_phone, phoneFmt(o.client_phone))}</div><div class="small muted">${o.ttn ? `ТТН ${esc(o.ttn)} · ` : ''}${o.labels ? `📎 маркування: ${o.labels}` : (o.status === 'new' ? '<span class="badge bad">без маркування</span>' : '')}${o.files > (o.labels || 0) ? ` · 📄 документів: ${o.files - (o.labels || 0)}` : ''}</div></td>
           <td class="r"><b>${uah(o.total)}</b></td>
           <td>${statusBadge(o)}</td>

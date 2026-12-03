@@ -9,8 +9,11 @@ export const statusBadge = (o) => `<span class="badge ${ST_CLS[o.status] || ''}"
 const PAY_CLS = { paid: 'ok', partial: 'info', unpaid: 'warn' };
 export const payBadge = (o) => (o.pay ? `<span class="badge ${PAY_CLS[o.pay] || ''}">${esc(o.pay_name || o.pay)}</span>` : '');
 // «Терміново» (замовлення клієнта партнера): яскрава позначка і рядок; urgentRow — клас рядка (поверх «без закупівлі»).
-export const urgentBadge = (o) => (o.urgent && o.status !== 'cancelled' ? '<span class="badge urgent">🔥 Терміново</span>' : '');
-export const urgentRow = (o) => (o.urgent && o.status !== 'cancelled' ? 'row-urgent' : '');
+// Завершене в LP-CRM уже не підсвічуємо як термінове.
+export const crmDone = (o) => o.status === 'crm' && /заверш|выполн|викон/i.test(o.crm_status || '');
+export const isUrgent = (o) => Boolean(o.urgent) && o.status !== 'cancelled' && !crmDone(o);
+export const urgentBadge = (o) => (isUrgent(o) ? '<span class="badge urgent">🔥 Терміново</span>' : '');
+export const urgentRow = (o) => (isUrgent(o) ? 'row-urgent' : '');
 export const supplyMark = (o) => (o.no_supply ? '<span class="badge bad">Без закупівлі</span>'
   : o.draft_supply ? `<span class="small muted">у чернетці ${esc(o.supply_number)}</span>` : `<span class="small muted">із ${esc(o.supply_number)}</span>`);
 // Статус замовлення в LP-CRM кольором: зелений — доставлено/виконано, червоний — повернення/відмова, синій — в дорозі.
