@@ -20813,7 +20813,12 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       if (o?.y && o.t && early(o.y)) x.spend = { ...x.spend, yesterday: r23(Math.max(0, num7(o.t.money) - num7(o.y.money))) };
       else need2 = true;
     }
-    if (!need2 || campY == null) return list;
+    if (campY == null) return list;
+    if (!need2) {
+      const got = list.reduce((t, x) => t + (x.spend.yesterday || 0), 0);
+      if (got > 0 && Math.abs(got - campY) > 0.5) for (const x of list) x.spend = { ...x.spend, yesterday: r23(campY * (x.spend.yesterday || 0) / got), yesterday_est: true };
+      return list;
+    }
     const diff = (x) => {
       const o = by.get(Number(x.id));
       return o?.y && o.t ? Math.max(0, num7(o.t.money) - num7(o.y.money)) : 0;
@@ -20825,11 +20830,12 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     for (const x of list) x.spend = { ...x.spend, yesterday: r23(campY * base2(x) / total), yesterday_est: true };
     return list;
   }
-  function allocateToday(list, campToday) {
-    if (campToday == null || !list.some((x) => x.spend.today_from)) return list;
+  function allocateToday(list, campToday, exact = false) {
+    if (campToday == null || !(exact || list.some((x) => x.spend.today_from))) return list;
     const seen = list.reduce((t, x) => t + (x.spend.today || 0), 0);
-    if (campToday <= seen + 0.01) return list;
-    const base2 = seen > 0 ? (x) => x.spend.today || 0 : (x) => x.stat.money || 0;
+    if (exact ? Math.abs(campToday - seen) <= 0.5 : campToday <= seen + 0.01) return list;
+    const act = list.some((x) => x.status === "active") ? (x) => x.status === "active" : () => true;
+    const base2 = seen > 0 ? (x) => x.spend.today || 0 : (x) => act(x) ? x.stat.money || 0 : 0;
     const total = list.reduce((t, x) => t + base2(x), 0);
     if (!(total > 0)) return list;
     for (const x of list) x.spend = { ...x.spend, today: r23(campToday * base2(x) / total), today_est: true };
@@ -21299,7 +21305,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
           period: { ad_orders: adBy.get(item)?.orders || 0, ad_sum: Math.round((adBy.get(item)?.sum || 0) * 100) / 100, orders: ours.get(item)?.orders || 0, qty: ours.get(item)?.qty || 0, sum: ours.get(item)?.sum || 0, p_orders: inPer.get(item)?.orders || 0, p_sum: inPer.get(item)?.sum || 0 }
         };
-      }), campSpend.today), ybI, campSpend.yesterday)
+      }), campSpend.today, left != null && camp.status === "active"), ybI, campSpend.yesterday)
     });
   });
   async function post(c, acc, path, body) {
