@@ -78,6 +78,52 @@ export async function npTracking(fetchFn, apiKey, ttn, phone = '') {
 // Адресний (кур'єрський) забір: відправлення забирає кур'єр НП з адреси відправника — тип доставки «Doors…».
 export const isDoorPickup = (service) => /^Doors/i.test(String(service || ''));
 
+// ---------------------------------------------------------------- адресний забір: дата відправки і виклик кур'єра
+// Методи — як у Бізнес-кабінеті НП (new.novaposhta.ua): CarCallGeneral.* і InternetDocument.getEWTemplateList / update.
+// ТТН кабінету за номером (усі поля, як для редагування). null — ТТН не з цього кабінету.
+export async function npDocByNumber(fetchFn, apiKey, ttn) {
+  const list = await npCall(fetchFn, apiKey, 'InternetDocument', 'getEWTemplateList', { IntDocNumber: String(ttn) }).catch((e) => { if (e.pending) throw e; return []; });
+  return list.find((d) => String(d.IntDocNumber || d.Number || '') === String(ttn)) || null;
+}
+// Заявки на виклик кур'єра, до яких можна додати цю ТТН (як у кабінеті «Додати до заявки»); порожньо — загальний список.
+const callOf = (x) => ({
+  number: String(x.Number || x.Barcode || '').trim(), ref: String(x.Ref || '').trim(),
+  date: String(x.PreferredDeliveryDate || '').trim().slice(0, 30), interval: String(x.TimeIntervalDescription || '').trim().slice(0, 40),
+  address: String(x.SenderAddressDescription || '').trim().slice(0, 200), status: String(x.StatusDescription || x.Status || '').trim().slice(0, 60),
+  created: String(x.DateTime || '').trim().slice(0, 30),
+});
+export async function npCourierCalls(fetchFn, apiKey, ttn) {
+  let list = await npCall(fetchFn, apiKey, 'CarCallGeneral', 'getAvailableOrdersList', { Number: String(ttn) });
+  let source = 'available';
+  if (!list.length) {
+    list = await npCall(fetchFn, apiKey, 'CarCallGeneral', 'getOrdersListCourierCall', { Page: 1, Limit: 20 });
+    source = 'all';
+  }
+  return { source, calls: list.map(callOf).filter((x) => x.number) };
+}
+// Додати ТТН до заявки на виклик кур'єра (номер заявки «102-…»).
+export async function npAddToCourierCall(fetchFn, apiKey, number, ttns) {
+  return (await npCall(fetchFn, apiKey, 'CarCallGeneral', 'insertDocuments', { Number: String(number), LinkedDocuments: ttns.map(String) }))[0] || {};
+}
+// Дата відправки ТТН (дд.мм.рррр): InternetDocument.update з усіма полями ТТН (як при редагуванні в кабінеті).
+const DOC_FIELDS = ['PayerType', 'PaymentMethod', 'CargoType', 'Weight', 'ServiceType', 'SeatsAmount', 'Description', 'Cost', 'VolumeGeneral',
+  'CitySender', 'Sender', 'SenderAddress', 'ContactSender', 'SendersPhone', 'CityRecipient', 'Recipient', 'RecipientAddress', 'ContactRecipient',
+  'RecipientsPhone', 'OptionsSeat', 'BackwardDeliveryData', 'AfterpaymentOnGoodsCost', 'InfoRegClientBarcodes', 'AdditionalInformation',
+  'PreferredDeliveryDate', 'TimeInterval', 'NewAddress', 'RecipientType', 'RecipientName', 'RecipientCityName', 'RecipientArea', 'RecipientAreaRegions',
+  'RecipientAddressName', 'RecipientHouse', 'RecipientFlat', 'SenderWarehouseIndex', 'RecipientWarehouseIndex'];
+export function npUpdateProps(doc, dateTime) {
+  const out = { Ref: doc.Ref, DateTime: dateTime };
+  for (const k of DOC_FIELDS) {
+    const v = doc[k];
+    if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue;
+    out[k] = v;
+  }
+  return out;
+}
+export async function npSetSendDate(fetchFn, apiKey, doc, dateTime) {
+  return (await npCall(fetchFn, apiKey, 'InternetDocument', 'update', npUpdateProps(doc, dateTime)))[0] || {};
+}
+
 // PDF маркування 100×100. Повертає байти PDF або null, якщо ТТН не з цього кабінету (НП віддає не PDF).
 export async function npMarkingPdf(fetchFn, apiKey, ttn) {
   const res = await fetchFn(`${NP_PRINT}/orders[]/${encodeURIComponent(ttn)}/type/pdf/apiKey/${encodeURIComponent(apiKey)}`);
