@@ -141,7 +141,7 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
   // ================================================================ Акції
   // Акція = назва, дати й «кому» один раз + позиції (бренд / категорія / товар) зі своїми відсотками.
   // Позиції зберігаються як правила b2b_margin_rules з promo_id — тож розрахунок цін той самий (PM_COLS).
-  const promoStatus = (p, t) => (p.stopped_at ? 'stopped' : p.date_to < t ? 'past' : p.date_from > t ? 'planned' : 'active');
+  const promoStatus = (p, t) => (p.draft ? 'draft' : p.stopped_at ? 'stopped' : p.date_to < t ? 'past' : p.date_from > t ? 'planned' : 'active');
   // 00:00 за Києвом у день d → ISO (UTC)
   const kyivStartIso = (d) => {
     const probe = new Date(`${d}T12:00:00Z`);
@@ -171,7 +171,7 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
   }
   // Зафіксувати РРЦ на старт для товарів акції, яка вже почалась (тих, яких ще немає в b2b_promo_rrp).
   async function snapshot(p) {
-    if (!p || !p.fix_rrp || p.stopped_at || p.deleted_at || p.date_from > kyivDay()) return 0;
+    if (!p || !p.fix_rrp || p.draft || p.stopped_at || p.deleted_at || p.date_from > kyivDay()) return 0;
     const items = await db.all(`SELECT level, ref_id FROM b2b_margin_rules WHERE promo_id = ? AND deleted_at = ''`, [p.id]);
     const have = new Set((await db.all(`SELECT product_id FROM b2b_promo_rrp WHERE promo_id = ?`, [p.id])).map((r) => r.product_id));
     const todo = (await covered(items)).filter((r) => r.rrp > 0 && !have.has(r.product_id));
@@ -184,7 +184,7 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
   }
   onCron('b2b-promos', 'B2B «Акції»: РРЦ на початок акцій', async () => {
     const t = kyivDay();
-    const list = await db.all(`SELECT * FROM b2b_promos WHERE deleted_at = '' AND stopped_at = '' AND fix_rrp = 1 AND date_from <= ? AND date_to >= ?`, [t, t]);
+    const list = await db.all(`SELECT * FROM b2b_promos WHERE deleted_at = '' AND stopped_at = '' AND draft = 0 AND fix_rrp = 1 AND date_from <= ? AND date_to >= ?`, [t, t]);
     let n = 0;
     for (const p of list) n += await snapshot(p);
     return { ok: true, promos: list.length, fixed: n };
@@ -212,6 +212,9 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
     const cats = await catNames();
     const prodIds = raw.filter((i) => i.level === 'product').map((i) => Number(i.ref_id));
     const prods = new Map(prodIds.length ? (await db.all(`SELECT product_id, name FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`, [J(prodIds)])).map((r) => [r.product_id, r.name]) : []);
+    const minRaw = String(b.min_margin ?? '').trim().replace(',', '.');
+    const minM = minRaw === '' ? null : Number(minRaw);
+    if (minM != null && (!Number.isFinite(minM) || minM < 0 || minM > 60)) throw fail(400, 'Мінімальна маржа партнера — від 0 до 60 % (або порожньо).');
     const seen = new Set();
     const items = [];
     for (const i of raw) {
@@ -223,29 +226,51 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
       const k = `${level}:${ref}`;
       if (seen.has(k)) throw fail(400, `«${nm}» додано в акцію двічі.`);
       seen.add(k);
-      items.push({ level, ref_id: ref, ref_name: nm, margin: pct(i.margin, nm), margin_wh: pct(i.margin_wh, `${nm} (B2B)`, true) });
+      // Акційна роздрібна ціна — лише для товару; з нею % можна не вказувати (діє звичайна маржа, піднята до мінімуму).
+      const sp = level === 'product' ? Number(String(i.sale_price ?? '').replace(',', '.').replace(/\s/g, '')) : 0;
+      if (level === 'product' && String(i.sale_price ?? '').trim() !== '' && !(sp > 0)) throw fail(400, `«${nm}»: акційна ціна — число більше 0.`);
+      const sale = sp > 0 ? Math.round(sp * 100) / 100 : null;
+      const set = pct(i.margin, nm, Boolean(sale));
+      const setWh = pct(i.margin_wh, `${nm} (B2B)`, true);
+      items.push({ level, ref_id: ref, ref_name: nm, margin: set ?? 0, margin_wh: setWh, margin_set: set, margin_wh_set: setWh, sale_price: sale, need: 0 });
+    }
+    // Мінімальна маржа партнера від акційної ціни: ціна партнера ≤ акційна × (1 − мін %) → потрібна знижка від РРЦ (на старт акції).
+    const withSale = items.filter((x) => x.sale_price);
+    if (minM && withSale.length) {
+      const rows = await covered(withSale);
+      const base = b.fix_rrp === false ? new Map(rows.map((r) => [r.product_id, r.rrp])) : await rrpAt(rows.filter((r) => r.rrp > 0), from);
+      for (const it of withSale) {
+        const rrp = Number(base.get(it.ref_id)) || 0;
+        if (!(rrp > 0)) continue;
+        const need = Math.ceil((100 - (it.sale_price * (100 - minM)) / rrp) * 100) / 100;
+        if (need > 90) throw fail(400, `«${it.ref_name}»: щоб партнер мав ${minM} % від акційної ціни ${it.sale_price} грн, знижка від РРЦ ${rrp} грн виходить ${need} % — перевірте ціну.`);
+        it.need = Math.max(0, need);
+        it.margin = Math.max(it.margin, it.need);
+        if (it.margin_wh != null) it.margin_wh = Math.max(it.margin_wh, it.need);
+      }
     }
     // перетин з іншими акціями на той самий бренд / категорію / товар
     for (const it of items) {
       try { await overlap({ ...it, date_from: from, date_to: to, partners }, 0, id || -1); } catch (e) { throw fail(400, `«${it.ref_name}»: ${e.message}`); }
     }
-    return { name, date_from: from, date_to: to, partners, fix_rrp: b.fix_rrp === false ? 0 : 1, items };
+    return { name, date_from: from, date_to: to, partners, fix_rrp: b.fix_rrp === false ? 0 : 1, draft: b.draft ? 1 : 0, min_margin: minM, items };
   }
   async function savePromo(c, id, f) {
     const who = userName(c);
     const now = nowIso();
     if (id) {
-      await db.run(`UPDATE b2b_promos SET name = ?, date_from = ?, date_to = ?, partners = ?, fix_rrp = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
-        [f.name, f.date_from, f.date_to, f.partners, f.fix_rrp, who, now, id]);
+      await db.run(`UPDATE b2b_promos SET name = ?, date_from = ?, date_to = ?, partners = ?, fix_rrp = ?, draft = ?, min_margin = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
+        [f.name, f.date_from, f.date_to, f.partners, f.fix_rrp, f.draft, f.min_margin, who, now, id]);
     } else {
-      id = (await db.run(`INSERT INTO b2b_promos (name, date_from, date_to, partners, fix_rrp, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [f.name, f.date_from, f.date_to, f.partners, f.fix_rrp, who, now])).lastId;
+      id = (await db.run(`INSERT INTO b2b_promos (name, date_from, date_to, partners, fix_rrp, draft, min_margin, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [f.name, f.date_from, f.date_to, f.partners, f.fix_rrp, f.draft, f.min_margin, who, now])).lastId;
     }
     // позиції перезаписуються цілком; знімок РРЦ — заново (дати чи фіксація могли змінитись; відновлюється з журналу цін)
     const st = [[`DELETE FROM b2b_margin_rules WHERE promo_id = ?`, [id]], [`DELETE FROM b2b_promo_rrp WHERE promo_id = ?`, [id]]];
     for (const it of f.items) {
-      st.push([`INSERT INTO b2b_margin_rules (name, level, ref_id, margin, margin_wh, date_from, date_to, partners, promo_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [f.name, it.level, it.ref_id, it.margin, it.margin_wh, f.date_from, f.date_to, f.partners, id, who, now]]);
+      st.push([`INSERT INTO b2b_margin_rules (name, level, ref_id, margin, margin_wh, date_from, date_to, partners, promo_id, sale_price, margin_set, margin_wh_set, created_by, created_at, deleted_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [f.name, it.level, it.ref_id, it.margin, it.margin_wh, f.date_from, f.date_to, f.partners, id, it.sale_price ?? null, it.margin_set ?? null, it.margin_wh_set ?? null, who, now, f.draft ? 'draft' : '']]);
     }
     for (let i = 0; i < st.length; i += 100) await db.batch(st.slice(i, i + 100));
     await snapshot(await db.get(`SELECT * FROM b2b_promos WHERE id = ?`, [id]));
@@ -270,25 +295,27 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
     const pn = new Map((await db.all(`SELECT id, name FROM b2b_partners`)).map((p) => [p.id, p.name]));
     return c.json({ today: t, promos: rows.map((p) => {
       const ids = parseIds(p.partners);
-      return { id: p.id, name: p.name, date_from: p.date_from, date_to: p.date_to, fix_rrp: Boolean(p.fix_rrp), status: promoStatus(p, t), stopped_at: p.stopped_at,
+      return { id: p.id, name: p.name, date_from: p.date_from, date_to: p.date_to, fix_rrp: Boolean(p.fix_rrp), status: promoStatus(p, t), stopped_at: p.stopped_at, min_margin: p.min_margin,
         all: !ids.length, partners: ids, partner_names: ids.map((x) => pn.get(x) || `#${x}`), brands: p.nb, categories: p.nc, products: p.np };
     }) });
   });
   app.get('/api/b2b/promos/:id{[0-9]+}', async (c) => {
     need(c, 'b2b.admin');
     const p = await promoOf(c.req.param('id'));
-    const rules = await db.all(`SELECT level, ref_id, margin, margin_wh FROM b2b_margin_rules WHERE promo_id = ? ORDER BY id`, [p.id]);
+    const rules = await db.all(`SELECT level, ref_id, margin, margin_wh, sale_price, margin_set, margin_wh_set FROM b2b_margin_rules WHERE promo_id = ? ORDER BY id`, [p.id]);
     const [brands, cats] = await Promise.all([brandNames(), catNames()]);
     const pIds = rules.filter((r) => r.level === 'product').map((r) => r.ref_id);
     const prods = new Map(pIds.length ? (await db.all(`SELECT product_id, name, article, rrp, brand_id FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`, [J(pIds)])).map((r) => [r.product_id, r]) : []);
     const ids = parseIds(p.partners);
     return c.json({
-      id: p.id, name: p.name, date_from: p.date_from, date_to: p.date_to, fix_rrp: Boolean(p.fix_rrp), partners: ids, all: !ids.length,
+      id: p.id, name: p.name, date_from: p.date_from, date_to: p.date_to, fix_rrp: Boolean(p.fix_rrp), partners: ids, all: !ids.length, min_margin: p.min_margin,
       status: promoStatus(p, kyivDay()), stopped_at: p.stopped_at,
       items: rules.map((r) => {
         const pr = prods.get(r.ref_id);
         return {
-          level: r.level, ref_id: r.ref_id, margin: r.margin, margin_wh: r.margin_wh,
+          // margin / margin_wh — як ввели (без підняття до мінімуму); margin_final — що діє
+          level: r.level, ref_id: r.ref_id, margin: r.sale_price ? r.margin_set : r.margin_set ?? r.margin, margin_wh: r.margin_set == null && !r.sale_price ? r.margin_wh : r.margin_wh_set,
+          margin_final: r.margin, sale_price: r.sale_price,
           ref_name: r.level === 'brand' ? brands.get(r.ref_id) || `Бренд ${r.ref_id}` : r.level === 'category' ? cats.get(r.ref_id) || `Категорія ${r.ref_id}` : pr?.name || `Товар ${r.ref_id}`,
           ...(r.level === 'product' ? { article: pr?.article || '', rrp: pr?.rrp || 0, brand_id: pr?.brand_id || 0, brand: brands.get(pr?.brand_id) || 'Інші' } : {}),
         };
@@ -305,8 +332,25 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
     const p = await promoOf(c.req.param('id'));
     if (p.stopped_at) throw fail(400, 'Акцію зупинено — створіть нову («Повторити»).');
     const f = await promoFields(await c.req.json().catch(() => ({})), p.id);
+    f.draft = p.draft ? 1 : 0;
     await savePromo(c, p.id, f);
     return c.json({ ok: true, id: p.id });
+  });
+  // Запустити чернетку: відсотки перераховуються від РРЦ на зараз (акційні ціни й мінімум — як збережено), позиції починають діяти.
+  app.post('/api/b2b/promos/:id{[0-9]+}/launch', async (c) => {
+    need(c, 'b2b.admin');
+    const p = await promoOf(c.req.param('id'));
+    if (!p.draft) throw fail(400, 'Акцію вже запущено.');
+    if (p.date_to < kyivDay()) throw fail(400, 'Дати акції вже минули — змініть дати й запустіть знову.');
+    const rules = await db.all(`SELECT level, ref_id, margin, margin_wh, sale_price, margin_set, margin_wh_set FROM b2b_margin_rules WHERE promo_id = ? ORDER BY id`, [p.id]);
+    const f = await promoFields({
+      name: p.name, date_from: p.date_from, date_to: p.date_to, partners: parseIds(p.partners), fix_rrp: Boolean(p.fix_rrp), min_margin: p.min_margin ?? '',
+      items: rules.map((r) => ({ level: r.level, ref_id: r.ref_id, sale_price: r.sale_price ?? '',
+        margin: r.sale_price ? r.margin_set ?? '' : r.margin_set ?? r.margin, margin_wh: r.margin_set == null && !r.sale_price ? r.margin_wh ?? '' : r.margin_wh_set ?? '' })),
+    }, p.id);
+    f.draft = 0;
+    await savePromo(c, p.id, f);
+    return c.json({ ok: true, id: p.id, items: f.items.length });
   });
   // Зупинити: позиції перестають діяти з сьогодні, акція лишається в історії.
   app.post('/api/b2b/promos/:id{[0-9]+}/stop', async (c) => {
@@ -334,13 +378,13 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
   // Чинні й заплановані акції, що діють для партнера, і скільки його товарів (відкриті бренди) у кожній.
   const partnerPromos = async (p) => {
     const t = kyivDay();
-    const rows = await db.all(`SELECT * FROM b2b_promos WHERE deleted_at = '' AND stopped_at = '' AND date_to >= ?
+    const rows = await db.all(`SELECT * FROM b2b_promos WHERE deleted_at = '' AND stopped_at = '' AND draft = 0 AND date_to >= ?
       AND (partners = '' OR EXISTS (SELECT 1 FROM json_each(partners) WHERE CAST(value AS INTEGER) = ?)) ORDER BY date_from, id`, [t, p.id]);
     return rows.map((x) => ({ ...x, status: promoStatus(x, t), at: x.date_from > t ? x.date_from : t }));
   };
   // Товари акції для партнера: звичайна ціна й ціна на акції (на перший день акції або сьогодні, якщо вже діє).
   async function promoPrices(p, promo) {
-    const items = await db.all(`SELECT level, ref_id, margin, margin_wh FROM b2b_margin_rules WHERE promo_id = ? AND deleted_at = ''`, [promo.id]);
+    const items = await db.all(`SELECT level, ref_id, margin, margin_wh, sale_price FROM b2b_margin_rules WHERE promo_id = ? AND deleted_at = ''`, [promo.id]);
     const cov = await covered(items);
     if (!cov.length) return [];
     const ids = J(cov.map((r) => r.product_id));
@@ -355,6 +399,7 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
         id: r.product_id, name: r.name, article: r.article || '', brand: brands.get(r.brand_id) || 'Інші', category: cats.get(r.cat) || 'Інше', rrp: r.rrp,
         price: partnerPrice(n.rrp, n.margin), price_promo: partnerPrice(r.rrp, r.margin), margin: n.margin, margin_promo: r.margin,
         price_wh: partnerPrice(n.rrp, n.margin_wh), price_wh_promo: partnerPrice(r.rrp, r.margin_wh),
+        sale_price: itemFor(items, r)?.sale_price || null,
       };
     });
   }
@@ -421,9 +466,14 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
     const from = f?.date_from || (/^\d{4}-\d{2}-\d{2}$/.test(String(b.date_from || '')) ? b.date_from : kyivDay());
     const fix = b.fix_rrp !== false;
     const base = fix ? await rrpAt(rows.filter((r) => r.rrp > 0), from) : new Map();
+    const base0 = (r) => base.get(r.product_id) || r.rrp;
     const warnings = [];
     const noRrp = rows.filter((r) => !(r.rrp > 0));
     if (noRrp.length) warnings.push(`Без РРЦ (знижка не діє): ${noRrp.length} — ${noRrp.slice(0, 5).map((r) => r.name).join(', ')}${noRrp.length > 5 ? '…' : ''}`);
+    const notLower = rows.filter((r) => { const it = itemFor(items, r); const base = fix ? base0(r) : r.rrp; return it?.sale_price && base > 0 && it.sale_price >= base; });
+    if (notLower.length) warnings.push(`Акційна ціна не нижча за РРЦ: ${notLower.length} — ${notLower.slice(0, 5).map((r) => r.name).join(', ')}${notLower.length > 5 ? '…' : ''}`);
+    const raised = rows.filter((r) => itemFor(items, r)?.need > (itemFor(items, r)?.margin_set ?? 0)).length;
+    if (raised && f?.min_margin) warnings.push(`Знижку піднято до мінімальної маржі ${f.min_margin} % від акційної ціни: ${raised} ${raised === 1 ? 'товар' : 'товарів'} (у колонці «%» — підсумок)`);
     // у кого звичайна маржа на товар вища за акційну — їм лишиться звичайна
     const ids = f ? parseIds(f.partners) : [];
     const partners = await db.all(`SELECT id, name FROM b2b_partners WHERE active = 1 AND COALESCE(deleted_at, '') = '' ${ids.length ? 'AND id IN (SELECT value FROM json_each(?))' : ''} ORDER BY name`, ids.length ? [J(ids)] : []);
@@ -447,6 +497,7 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
         return {
           id: r.product_id, name: r.name, article: r.article || '', rrp: r.rrp, rrp_start: rrp0, margin: it?.margin ?? null, margin_wh: it?.margin_wh ?? null,
           price: it ? partnerPrice(rrp0, it.margin) : null, price_wh: it ? partnerPrice(rrp0, it.margin_wh ?? it.margin) : null,
+          sale_price: it?.sale_price || null, sale_margin: it?.sale_price ? Math.round((1 - partnerPrice(rrp0, it.margin) / it.sale_price) * 10000) / 100 : null,
         };
       }),
     });

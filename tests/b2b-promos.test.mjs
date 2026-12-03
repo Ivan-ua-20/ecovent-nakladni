@@ -140,3 +140,46 @@ console.log('OK — B2B «Акції»: позиції, однаковий % д�
   assert.equal((await call('GET', `/api/b2b/p/promos/${bf.id}/price-list`, null, A)).status, 404, 'зупинена — ні');
   console.log('OK — B2B «Акції»: акційний прайс у кабінеті партнера');
 }
+
+// ---------- чернетка й мінімальна маржа партнера від акційної ціни ----------
+{
+  await db.run(`UPDATE b2b_catalog SET rrp = 10000 WHERE product_id IN (11, 12, 13)`);
+  await db.run(`DELETE FROM b2b_price_log`);
+  const body2 = {
+    name: 'Новий рік', date_from: shift(30), date_to: shift(40), draft: true, min_margin: 15,
+    items: [{ level: 'product', ref_id: 11, margin: '', sale_price: 9000 }, { level: 'product', ref_id: 12, margin: '', sale_price: '8000' }, { level: 'product', ref_id: 13, margin: 25, sale_price: 9500 }],
+  };
+  // без акційної ціни % обов'язковий
+  assert.match(await errOf(() => req('POST', '/api/b2b/promos', { ...body2, items: [{ level: 'product', ref_id: 11, margin: '' }] })), /знижка від РРЦ/);
+  const pv2 = await req('POST', '/api/b2b/promos/preview', body2);
+  assert.deepEqual(pv2.errors, []);
+  const row = (id) => pv2.rows.find((r) => r.id === id);
+  // РРЦ 10000; партнер має заробити ≥15% від акційної: 9000 × 0,85 = 7650 → знижка 23,5%; 8000 × 0,85 = 6800 → 32%; 9500 — 25% і так більше
+  assert.deepEqual([row(11).margin, row(11).price, row(11).sale_price, row(11).sale_margin], [23.5, 7650, 9000, 15]);
+  assert.deepEqual([row(12).margin, row(12).price, row(12).sale_margin], [32, 6800, 15]);
+  assert.deepEqual([row(13).margin, row(13).price, row(13).sale_margin], [25, 7500, 21.05]);
+  assert.match(pv2.warnings.join(' | '), /піднято до мінімальної маржі 15 % від акційної ціни: 2 товарів/);
+  const dr = await req('POST', '/api/b2b/promos', body2);
+  // чернетка не діє: правила неактивні, партнери її не бачать, перевірка ціни — звичайна
+  const lst = (await req('GET', '/api/b2b/promos')).promos.find((p) => p.id === dr.id);
+  assert.deepEqual([lst.status, lst.min_margin, lst.products], ['draft', 15, 3]);
+  assert.ok(!(await req('GET', '/api/b2b/p/promos', null, A)).promos.some((p) => p.id === dr.id), 'партнер чернетку не бачить');
+  let ck = await req('GET', `/api/b2b/margin-rules/check?partner=${pa.id}&product=11&date=${shift(31)}`);
+  assert.equal(ck.margin, 20, 'чернетка не змінює ціну');
+  const g = await req('GET', `/api/b2b/promos/${dr.id}`);
+  assert.deepEqual(g.items.map((i) => [i.ref_id, i.margin, i.margin_final, i.sale_price]), [[11, null, 23.5, 9000], [12, null, 32, 8000], [13, 25, 25, 9500]], 'у вікні — як ввели, підсумок окремо');
+  // зміна чернетки лишає її чернеткою
+  await req('PUT', `/api/b2b/promos/${dr.id}`, { ...body2, draft: false, name: 'Новий рік 2027' });
+  assert.equal((await req('GET', `/api/b2b/promos/${dr.id}`)).status, 'draft');
+  // запуск: відсотки від РРЦ на зараз (ціну підняли до 12000 → 9000 × 0,85 = 7650 = 36,25% від 12000)
+  await db.run(`UPDATE b2b_catalog SET rrp = 12000 WHERE product_id = 11`);
+  await req('POST', `/api/b2b/promos/${dr.id}/launch`, {});
+  assert.match(await errOf(() => req('POST', `/api/b2b/promos/${dr.id}/launch`, {})), /вже запущено/);
+  assert.equal((await req('GET', `/api/b2b/promos/${dr.id}`)).status, 'planned');
+  ck = await req('GET', `/api/b2b/margin-rules/check?partner=${pa.id}&product=11&date=${shift(31)}`);
+  assert.deepEqual([ck.margin, ck.price], [36.25, 7650], 'після запуску партнер платить 7650 — 15% від акційної 9000');
+  const pl2 = await req('GET', `/api/b2b/p/promos/${dr.id}/price-list`, null, A);
+  assert.equal(pl2.products.find((x) => x.id === 11).sale_price, 9000, 'партнер бачить акційну роздрібну ціну');
+  await db.run(`UPDATE b2b_catalog SET rrp = 10000 WHERE product_id = 11`);
+  console.log('OK — B2B «Акції»: чернетка, запуск, мінімальна маржа партнера від акційної ціни');
+}

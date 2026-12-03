@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'b2b',
-  version: 50,
+  version: 51,
   tables: [
   `CREATE TABLE IF NOT EXISTS b2b_partners (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -554,6 +554,14 @@ export const schema = {
     ['b2b_orders', 'ext_id', "TEXT DEFAULT ''"],
     // Позиція акції b2b_promos (0 — окреме правило).
     ['b2b_margin_rules', 'promo_id', 'INTEGER DEFAULT 0'],
+    // Чернетка акції (draft = 1): її позиції лежать з deleted_at = 'draft' і не діють, доки акцію не запустять.
+    // min_margin — мінімальна маржа партнера, % від акційної роздрібної ціни (sale_price позиції-товару):
+    // якщо звичайна знижка дає менше, відсоток позиції піднімається (margin — підсумковий, margin_set — як ввели).
+    ['b2b_promos', 'draft', 'INTEGER DEFAULT 0'],
+    ['b2b_promos', 'min_margin', 'REAL'],
+    ['b2b_margin_rules', 'sale_price', 'REAL'],
+    ['b2b_margin_rules', 'margin_set', 'REAL'],
+    ['b2b_margin_rules', 'margin_wh_set', 'REAL'],
   ],
   // Індекси на нові колонки — після ALTER TABLE (у старих базах колонок ще немає, коли створюються таблиці).
   async seed(db) {
