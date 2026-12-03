@@ -20586,15 +20586,15 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     );
     return rows.map((r) => ({ order: String(r.ord), item: String(r.item), day: String(r.day), qty: Number(r.qty) || 1, sum: Number(r.sum) || 0 }));
   }
-  const sinceOf = (per, start) => {
-    const d = String(start || "").slice(0, 10);
-    return DAY_RE.test(d) && d > per.from ? d : per.from;
+  const sinceOf = (per, start, fallback = "") => {
+    const d = [start, fallback].map((x) => String(x || "").slice(0, 10)).find((x) => DAY_RE.test(x)) || per.from;
+    return d > per.to ? per.to : d;
   };
-  const sinceMap = (per, items) => {
+  const sinceMap = (per, items, fallback = "") => {
     const m = /* @__PURE__ */ new Map();
     for (const x of items) {
       const k = String(x.item_id);
-      const d = sinceOf(per, x.start_date);
+      const d = sinceOf(per, x.start_date, fallback);
       if (!m.has(k) || d < m.get(k)) m.set(k, d);
     }
     return m;
@@ -21027,7 +21027,8 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const st = STATUS[c.req.query("status")] ?? "1";
     const ids = String(c.req.query("ids") || "").split(",").map(Number).filter((x) => x > 0).slice(0, 6);
     const items = await Promise.all(ids.map((id) => campaignItems(c, acc, id, st).catch(() => null)));
-    const sinces = ids.map((_, i) => items[i] ? sinceMap(per, items[i]) : null);
+    const starts = new Map(String(c.req.query("starts") || "").split(",").map((x) => x.split(":")).filter(([k, d]) => Number(k) > 0 && DAY_RE.test(d || "")).map(([k, d]) => [Number(k), d]));
+    const sinces = ids.map((id, i) => items[i] ? sinceMap(per, items[i], starts.get(id) || "") : null);
     const p = { ...per, from: sinces.flatMap((m) => m ? [...m.values()] : []).sort()[0] || per.from };
     const sets = sinces.map((m) => m ? [...m.keys()] : null);
     const cache2 = shared2.adsOrdersCache ||= /* @__PURE__ */ new Map();
@@ -21198,7 +21199,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     ]);
     const perO = clampFrom(per, [camp.start_date, ...items.map((x) => x.start_date)]);
     const { ok: ao, badList: adBadList } = await saleOnly(acc, await adOrders(c, acc, perO).catch((e) => ({ error: e.message })));
-    const since = sinceMap(per, items);
+    const since = sinceMap(per, items, camp.start_date);
     const pFrom = [perO.from, ...since.values()].sort()[0];
     const pLines = since.size ? await ourOrderLines(acc, { from: pFrom, to: per.to }, [...since.keys()]) : [];
     const ours = ordersBySince(pLines, since);
@@ -21292,7 +21293,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           editable: Boolean(x.is_editable),
           stat: statOf(x.stat),
           spend: spendOf(s3, x.id, statOf(x.stat), x.start_date),
-          since: sinceOf(per, x.start_date),
+          since: sinceOf(per, x.start_date, camp.start_date),
           rate_hist: rh.get(Number(x.id)) || [],
           hidden: hidden.has(Number(x.id)),
           days: { today: byDay(item, tday, tday), yesterday: byDay(item, dayKeys.yesterday, dayKeys.yesterday), d3: byDay(item, dayKeys.d3, tday) },
