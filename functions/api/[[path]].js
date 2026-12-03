@@ -14501,7 +14501,7 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     await db.run(`UPDATE b2b_margin_rules SET deleted_at = ?, updated_by = ? WHERE id = ?`, [nowIso(), userName8(c), Number(c.req.param("id"))]);
     return c.json({ ok: true });
   });
-  const promoStatus = (p, t) => p.stopped_at ? "stopped" : p.date_to < t ? "past" : p.date_from > t ? "planned" : "active";
+  const promoStatus = (p, t) => p.draft ? "draft" : p.stopped_at ? "stopped" : p.date_to < t ? "past" : p.date_from > t ? "planned" : "active";
   const kyivStartIso = (d) => {
     const probe = /* @__PURE__ */ new Date(`${d}T12:00:00Z`);
     const h10 = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", hourCycle: "h23" }).format(probe));
@@ -14527,7 +14527,7 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     return new Map(rows.map((r) => [r.product_id, first.get(r.product_id) || r.rrp]));
   }
   async function snapshot(p) {
-    if (!p || !p.fix_rrp || p.stopped_at || p.deleted_at || p.date_from > kyivDay()) return 0;
+    if (!p || !p.fix_rrp || p.draft || p.stopped_at || p.deleted_at || p.date_from > kyivDay()) return 0;
     const items = await db.all(`SELECT level, ref_id FROM b2b_margin_rules WHERE promo_id = ? AND deleted_at = ''`, [p.id]);
     const have = new Set((await db.all(`SELECT product_id FROM b2b_promo_rrp WHERE promo_id = ?`, [p.id])).map((r) => r.product_id));
     const todo = (await covered(items)).filter((r) => r.rrp > 0 && !have.has(r.product_id));
@@ -14540,7 +14540,7 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
   }
   onCron("b2b-promos", "B2B \xAB\u0410\u043A\u0446\u0456\u0457\xBB: \u0420\u0420\u0426 \u043D\u0430 \u043F\u043E\u0447\u0430\u0442\u043E\u043A \u0430\u043A\u0446\u0456\u0439", async () => {
     const t = kyivDay();
-    const list = await db.all(`SELECT * FROM b2b_promos WHERE deleted_at = '' AND stopped_at = '' AND fix_rrp = 1 AND date_from <= ? AND date_to >= ?`, [t, t]);
+    const list = await db.all(`SELECT * FROM b2b_promos WHERE deleted_at = '' AND stopped_at = '' AND draft = 0 AND fix_rrp = 1 AND date_from <= ? AND date_to >= ?`, [t, t]);
     let n = 0;
     for (const p of list) n += await snapshot(p);
     return { ok: true, promos: list.length, fixed: n };
@@ -14566,6 +14566,9 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     const cats = await catNames();
     const prodIds = raw2.filter((i) => i.level === "product").map((i) => Number(i.ref_id));
     const prods = new Map(prodIds.length ? (await db.all(`SELECT product_id, name FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`, [J2(prodIds)])).map((r) => [r.product_id, r.name]) : []);
+    const minRaw = String(b.min_margin ?? "").trim().replace(",", ".");
+    const minM = minRaw === "" ? null : Number(minRaw);
+    if (minM != null && (!Number.isFinite(minM) || minM < 0 || minM > 60)) throw fail(400, "\u041C\u0456\u043D\u0456\u043C\u0430\u043B\u044C\u043D\u0430 \u043C\u0430\u0440\u0436\u0430 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430 \u2014 \u0432\u0456\u0434 0 \u0434\u043E 60 % (\u0430\u0431\u043E \u043F\u043E\u0440\u043E\u0436\u043D\u044C\u043E).");
     const seen = /* @__PURE__ */ new Set();
     const items = [];
     for (const i of raw2) {
@@ -14577,7 +14580,26 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
       const k = `${level}:${ref}`;
       if (seen.has(k)) throw fail(400, `\xAB${nm}\xBB \u0434\u043E\u0434\u0430\u043D\u043E \u0432 \u0430\u043A\u0446\u0456\u044E \u0434\u0432\u0456\u0447\u0456.`);
       seen.add(k);
-      items.push({ level, ref_id: ref, ref_name: nm, margin: pct2(i.margin, nm), margin_wh: pct2(i.margin_wh, `${nm} (B2B)`, true) });
+      const sp = level === "product" ? Number(String(i.sale_price ?? "").replace(",", ".").replace(/\s/g, "")) : 0;
+      if (level === "product" && String(i.sale_price ?? "").trim() !== "" && !(sp > 0)) throw fail(400, `\xAB${nm}\xBB: \u0430\u043A\u0446\u0456\u0439\u043D\u0430 \u0446\u0456\u043D\u0430 \u2014 \u0447\u0438\u0441\u043B\u043E \u0431\u0456\u043B\u044C\u0448\u0435 0.`);
+      const sale = sp > 0 ? Math.round(sp * 100) / 100 : null;
+      const set = pct2(i.margin, nm, Boolean(sale));
+      const setWh = pct2(i.margin_wh, `${nm} (B2B)`, true);
+      items.push({ level, ref_id: ref, ref_name: nm, margin: set ?? 0, margin_wh: setWh, margin_set: set, margin_wh_set: setWh, sale_price: sale, need: 0 });
+    }
+    const withSale = items.filter((x) => x.sale_price);
+    if (minM && withSale.length) {
+      const rows = await covered(withSale);
+      const base2 = b.fix_rrp === false ? new Map(rows.map((r) => [r.product_id, r.rrp])) : await rrpAt(rows.filter((r) => r.rrp > 0), from);
+      for (const it of withSale) {
+        const rrp = Number(base2.get(it.ref_id)) || 0;
+        if (!(rrp > 0)) continue;
+        const need2 = Math.ceil((100 - it.sale_price * (100 - minM) / rrp) * 100) / 100;
+        if (need2 > 90) throw fail(400, `\xAB${it.ref_name}\xBB: \u0449\u043E\u0431 \u043F\u0430\u0440\u0442\u043D\u0435\u0440 \u043C\u0430\u0432 ${minM} % \u0432\u0456\u0434 \u0430\u043A\u0446\u0456\u0439\u043D\u043E\u0457 \u0446\u0456\u043D\u0438 ${it.sale_price} \u0433\u0440\u043D, \u0437\u043D\u0438\u0436\u043A\u0430 \u0432\u0456\u0434 \u0420\u0420\u0426 ${rrp} \u0433\u0440\u043D \u0432\u0438\u0445\u043E\u0434\u0438\u0442\u044C ${need2} % \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0446\u0456\u043D\u0443.`);
+        it.need = Math.max(0, need2);
+        it.margin = Math.max(it.margin, it.need);
+        if (it.margin_wh != null) it.margin_wh = Math.max(it.margin_wh, it.need);
+      }
     }
     for (const it of items) {
       try {
@@ -14586,27 +14608,28 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
         throw fail(400, `\xAB${it.ref_name}\xBB: ${e.message}`);
       }
     }
-    return { name, date_from: from, date_to: to, partners, fix_rrp: b.fix_rrp === false ? 0 : 1, items };
+    return { name, date_from: from, date_to: to, partners, fix_rrp: b.fix_rrp === false ? 0 : 1, draft: b.draft ? 1 : 0, min_margin: minM, items };
   }
   async function savePromo(c, id, f) {
     const who = userName8(c);
     const now = nowIso();
     if (id) {
       await db.run(
-        `UPDATE b2b_promos SET name = ?, date_from = ?, date_to = ?, partners = ?, fix_rrp = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
-        [f.name, f.date_from, f.date_to, f.partners, f.fix_rrp, who, now, id]
+        `UPDATE b2b_promos SET name = ?, date_from = ?, date_to = ?, partners = ?, fix_rrp = ?, draft = ?, min_margin = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
+        [f.name, f.date_from, f.date_to, f.partners, f.fix_rrp, f.draft, f.min_margin, who, now, id]
       );
     } else {
       id = (await db.run(
-        `INSERT INTO b2b_promos (name, date_from, date_to, partners, fix_rrp, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [f.name, f.date_from, f.date_to, f.partners, f.fix_rrp, who, now]
+        `INSERT INTO b2b_promos (name, date_from, date_to, partners, fix_rrp, draft, min_margin, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [f.name, f.date_from, f.date_to, f.partners, f.fix_rrp, f.draft, f.min_margin, who, now]
       )).lastId;
     }
     const st = [[`DELETE FROM b2b_margin_rules WHERE promo_id = ?`, [id]], [`DELETE FROM b2b_promo_rrp WHERE promo_id = ?`, [id]]];
     for (const it of f.items) {
       st.push([
-        `INSERT INTO b2b_margin_rules (name, level, ref_id, margin, margin_wh, date_from, date_to, partners, promo_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [f.name, it.level, it.ref_id, it.margin, it.margin_wh, f.date_from, f.date_to, f.partners, id, who, now]
+        `INSERT INTO b2b_margin_rules (name, level, ref_id, margin, margin_wh, date_from, date_to, partners, promo_id, sale_price, margin_set, margin_wh_set, created_by, created_at, deleted_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [f.name, it.level, it.ref_id, it.margin, it.margin_wh, f.date_from, f.date_to, f.partners, id, it.sale_price ?? null, it.margin_set ?? null, it.margin_wh_set ?? null, who, now, f.draft ? "draft" : ""]
       ]);
     }
     for (let i = 0; i < st.length; i += 100) await db.batch(st.slice(i, i + 100));
@@ -14639,6 +14662,7 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
         fix_rrp: Boolean(p.fix_rrp),
         status: promoStatus(p, t),
         stopped_at: p.stopped_at,
+        min_margin: p.min_margin,
         all: !ids.length,
         partners: ids,
         partner_names: ids.map((x) => pn.get(x) || `#${x}`),
@@ -14651,7 +14675,7 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
   app.get("/api/b2b/promos/:id{[0-9]+}", async (c) => {
     need(c, "b2b.admin");
     const p = await promoOf(c.req.param("id"));
-    const rules = await db.all(`SELECT level, ref_id, margin, margin_wh FROM b2b_margin_rules WHERE promo_id = ? ORDER BY id`, [p.id]);
+    const rules = await db.all(`SELECT level, ref_id, margin, margin_wh, sale_price, margin_set, margin_wh_set FROM b2b_margin_rules WHERE promo_id = ? ORDER BY id`, [p.id]);
     const [brands, cats] = await Promise.all([brandNames(), catNames()]);
     const pIds = rules.filter((r) => r.level === "product").map((r) => r.ref_id);
     const prods = new Map(pIds.length ? (await db.all(`SELECT product_id, name, article, rrp, brand_id FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`, [J2(pIds)])).map((r) => [r.product_id, r]) : []);
@@ -14664,15 +14688,19 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
       fix_rrp: Boolean(p.fix_rrp),
       partners: ids,
       all: !ids.length,
+      min_margin: p.min_margin,
       status: promoStatus(p, kyivDay()),
       stopped_at: p.stopped_at,
       items: rules.map((r) => {
         const pr = prods.get(r.ref_id);
         return {
+          // margin / margin_wh — як ввели (без підняття до мінімуму); margin_final — що діє
           level: r.level,
           ref_id: r.ref_id,
-          margin: r.margin,
-          margin_wh: r.margin_wh,
+          margin: r.sale_price ? r.margin_set : r.margin_set ?? r.margin,
+          margin_wh: r.margin_set == null && !r.sale_price ? r.margin_wh : r.margin_wh_set,
+          margin_final: r.margin,
+          sale_price: r.sale_price,
           ref_name: r.level === "brand" ? brands.get(r.ref_id) || `\u0411\u0440\u0435\u043D\u0434 ${r.ref_id}` : r.level === "category" ? cats.get(r.ref_id) || `\u041A\u0430\u0442\u0435\u0433\u043E\u0440\u0456\u044F ${r.ref_id}` : pr?.name || `\u0422\u043E\u0432\u0430\u0440 ${r.ref_id}`,
           ...r.level === "product" ? { article: pr?.article || "", rrp: pr?.rrp || 0, brand_id: pr?.brand_id || 0, brand: brands.get(pr?.brand_id) || "\u0406\u043D\u0448\u0456" } : {}
         };
@@ -14689,8 +14717,34 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     const p = await promoOf(c.req.param("id"));
     if (p.stopped_at) throw fail(400, "\u0410\u043A\u0446\u0456\u044E \u0437\u0443\u043F\u0438\u043D\u0435\u043D\u043E \u2014 \u0441\u0442\u0432\u043E\u0440\u0456\u0442\u044C \u043D\u043E\u0432\u0443 (\xAB\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0438\xBB).");
     const f = await promoFields(await c.req.json().catch(() => ({})), p.id);
+    f.draft = p.draft ? 1 : 0;
     await savePromo(c, p.id, f);
     return c.json({ ok: true, id: p.id });
+  });
+  app.post("/api/b2b/promos/:id{[0-9]+}/launch", async (c) => {
+    need(c, "b2b.admin");
+    const p = await promoOf(c.req.param("id"));
+    if (!p.draft) throw fail(400, "\u0410\u043A\u0446\u0456\u044E \u0432\u0436\u0435 \u0437\u0430\u043F\u0443\u0449\u0435\u043D\u043E.");
+    if (p.date_to < kyivDay()) throw fail(400, "\u0414\u0430\u0442\u0438 \u0430\u043A\u0446\u0456\u0457 \u0432\u0436\u0435 \u043C\u0438\u043D\u0443\u043B\u0438 \u2014 \u0437\u043C\u0456\u043D\u0456\u0442\u044C \u0434\u0430\u0442\u0438 \u0439 \u0437\u0430\u043F\u0443\u0441\u0442\u0456\u0442\u044C \u0437\u043D\u043E\u0432\u0443.");
+    const rules = await db.all(`SELECT level, ref_id, margin, margin_wh, sale_price, margin_set, margin_wh_set FROM b2b_margin_rules WHERE promo_id = ? ORDER BY id`, [p.id]);
+    const f = await promoFields({
+      name: p.name,
+      date_from: p.date_from,
+      date_to: p.date_to,
+      partners: parseIds(p.partners),
+      fix_rrp: Boolean(p.fix_rrp),
+      min_margin: p.min_margin ?? "",
+      items: rules.map((r) => ({
+        level: r.level,
+        ref_id: r.ref_id,
+        sale_price: r.sale_price ?? "",
+        margin: r.sale_price ? r.margin_set ?? "" : r.margin_set ?? r.margin,
+        margin_wh: r.margin_set == null && !r.sale_price ? r.margin_wh ?? "" : r.margin_wh_set ?? ""
+      }))
+    }, p.id);
+    f.draft = 0;
+    await savePromo(c, p.id, f);
+    return c.json({ ok: true, id: p.id, items: f.items.length });
   });
   app.post("/api/b2b/promos/:id{[0-9]+}/stop", async (c) => {
     need(c, "b2b.admin");
@@ -14714,12 +14768,12 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
   });
   const partnerPromos = async (p) => {
     const t = kyivDay();
-    const rows = await db.all(`SELECT * FROM b2b_promos WHERE deleted_at = '' AND stopped_at = '' AND date_to >= ?
+    const rows = await db.all(`SELECT * FROM b2b_promos WHERE deleted_at = '' AND stopped_at = '' AND draft = 0 AND date_to >= ?
       AND (partners = '' OR EXISTS (SELECT 1 FROM json_each(partners) WHERE CAST(value AS INTEGER) = ?)) ORDER BY date_from, id`, [t, p.id]);
     return rows.map((x) => ({ ...x, status: promoStatus(x, t), at: x.date_from > t ? x.date_from : t }));
   };
   async function promoPrices(p, promo) {
-    const items = await db.all(`SELECT level, ref_id, margin, margin_wh FROM b2b_margin_rules WHERE promo_id = ? AND deleted_at = ''`, [promo.id]);
+    const items = await db.all(`SELECT level, ref_id, margin, margin_wh, sale_price FROM b2b_margin_rules WHERE promo_id = ? AND deleted_at = ''`, [promo.id]);
     const cov = await covered(items);
     if (!cov.length) return [];
     const ids = J2(cov.map((r) => r.product_id));
@@ -14742,7 +14796,8 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
         margin: n.margin,
         margin_promo: r.margin,
         price_wh: partnerPrice2(n.rrp, n.margin_wh),
-        price_wh_promo: partnerPrice2(r.rrp, r.margin_wh)
+        price_wh_promo: partnerPrice2(r.rrp, r.margin_wh),
+        sale_price: itemFor(items, r)?.sale_price || null
       };
     });
   }
@@ -14813,9 +14868,18 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     const from = f?.date_from || (/^\d{4}-\d{2}-\d{2}$/.test(String(b.date_from || "")) ? b.date_from : kyivDay());
     const fix = b.fix_rrp !== false;
     const base2 = fix ? await rrpAt(rows.filter((r) => r.rrp > 0), from) : /* @__PURE__ */ new Map();
+    const base0 = (r) => base2.get(r.product_id) || r.rrp;
     const warnings = [];
     const noRrp = rows.filter((r) => !(r.rrp > 0));
     if (noRrp.length) warnings.push(`\u0411\u0435\u0437 \u0420\u0420\u0426 (\u0437\u043D\u0438\u0436\u043A\u0430 \u043D\u0435 \u0434\u0456\u0454): ${noRrp.length} \u2014 ${noRrp.slice(0, 5).map((r) => r.name).join(", ")}${noRrp.length > 5 ? "\u2026" : ""}`);
+    const notLower = rows.filter((r) => {
+      const it = itemFor(items, r);
+      const base3 = fix ? base0(r) : r.rrp;
+      return it?.sale_price && base3 > 0 && it.sale_price >= base3;
+    });
+    if (notLower.length) warnings.push(`\u0410\u043A\u0446\u0456\u0439\u043D\u0430 \u0446\u0456\u043D\u0430 \u043D\u0435 \u043D\u0438\u0436\u0447\u0430 \u0437\u0430 \u0420\u0420\u0426: ${notLower.length} \u2014 ${notLower.slice(0, 5).map((r) => r.name).join(", ")}${notLower.length > 5 ? "\u2026" : ""}`);
+    const raised = rows.filter((r) => itemFor(items, r)?.need > (itemFor(items, r)?.margin_set ?? 0)).length;
+    if (raised && f?.min_margin) warnings.push(`\u0417\u043D\u0438\u0436\u043A\u0443 \u043F\u0456\u0434\u043D\u044F\u0442\u043E \u0434\u043E \u043C\u0456\u043D\u0456\u043C\u0430\u043B\u044C\u043D\u043E\u0457 \u043C\u0430\u0440\u0436\u0456 ${f.min_margin} % \u0432\u0456\u0434 \u0430\u043A\u0446\u0456\u0439\u043D\u043E\u0457 \u0446\u0456\u043D\u0438: ${raised} ${raised === 1 ? "\u0442\u043E\u0432\u0430\u0440" : "\u0442\u043E\u0432\u0430\u0440\u0456\u0432"} (\u0443 \u043A\u043E\u043B\u043E\u043D\u0446\u0456 \xAB%\xBB \u2014 \u043F\u0456\u0434\u0441\u0443\u043C\u043E\u043A)`);
     const ids = f ? parseIds(f.partners) : [];
     const partners = await db.all(`SELECT id, name FROM b2b_partners WHERE active = 1 AND COALESCE(deleted_at, '') = '' ${ids.length ? "AND id IN (SELECT value FROM json_each(?))" : ""} ORDER BY name`, ids.length ? [J2(ids)] : []);
     const byId = new Map(rows.map((r) => [r.product_id, r]));
@@ -14850,7 +14914,9 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
           margin: it?.margin ?? null,
           margin_wh: it?.margin_wh ?? null,
           price: it ? partnerPrice2(rrp0, it.margin) : null,
-          price_wh: it ? partnerPrice2(rrp0, it.margin_wh ?? it.margin) : null
+          price_wh: it ? partnerPrice2(rrp0, it.margin_wh ?? it.margin) : null,
+          sale_price: it?.sale_price || null,
+          sale_margin: it?.sale_price ? Math.round((1 - partnerPrice2(rrp0, it.margin) / it.sale_price) * 1e4) / 100 : null
         };
       })
     });
@@ -25769,7 +25835,7 @@ var schema10 = {
 // src/modules/b2b/schema.js
 var schema11 = {
   name: "b2b",
-  version: 50,
+  version: 51,
   tables: [
     `CREATE TABLE IF NOT EXISTS b2b_partners (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -26320,7 +26386,15 @@ var schema11 = {
     // API: № замовлення в системі партнера (external_id) — щоб повторний запит не створив дубль.
     ["b2b_orders", "ext_id", "TEXT DEFAULT ''"],
     // Позиція акції b2b_promos (0 — окреме правило).
-    ["b2b_margin_rules", "promo_id", "INTEGER DEFAULT 0"]
+    ["b2b_margin_rules", "promo_id", "INTEGER DEFAULT 0"],
+    // Чернетка акції (draft = 1): її позиції лежать з deleted_at = 'draft' і не діють, доки акцію не запустять.
+    // min_margin — мінімальна маржа партнера, % від акційної роздрібної ціни (sale_price позиції-товару):
+    // якщо звичайна знижка дає менше, відсоток позиції піднімається (margin — підсумковий, margin_set — як ввели).
+    ["b2b_promos", "draft", "INTEGER DEFAULT 0"],
+    ["b2b_promos", "min_margin", "REAL"],
+    ["b2b_margin_rules", "sale_price", "REAL"],
+    ["b2b_margin_rules", "margin_set", "REAL"],
+    ["b2b_margin_rules", "margin_wh_set", "REAL"]
   ],
   // Індекси на нові колонки — після ALTER TABLE (у старих базах колонок ще немає, коли створюються таблиці).
   async seed(db) {
