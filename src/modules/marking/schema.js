@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'marking',
-  version: 6,
+  version: 7,
   tables: [
   // Кабінети НП (ФОП або ТОВ): ключ API бачить лише сервер.
   `CREATE TABLE IF NOT EXISTS np_accounts (
@@ -94,5 +94,8 @@ export const schema = {
   columns: [
     // Тип доставки ТТН (DoorsWarehouse — адресний забір кур'єром тощо).
     ['np_docs', 'service', "TEXT DEFAULT ''"],
+    // Адресний забір: до якої заявки на виклик кур'єра додано ТТН (номер «102-…») і з якою датою відправки.
+    ['np_docs', 'pickup_call', "TEXT DEFAULT ''"],
+    ['np_docs', 'pickup_date', "TEXT DEFAULT ''"],
   ],
 };

@@ -88,7 +88,7 @@ export function toast(msg, bad = false) {
 // Діалог: Esc закриває, Tab не виходить за межі вікна, після закриття фокус повертається туди, звідки відкрили.
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 let modalSeq = 0;
-export function modal(title, bodyHtml, { footer = '', wide = false, focus = '' } = {}) {
+export function modal(title, bodyHtml, { footer = '', wide = false, focus = '', onClose = null } = {}) {
   const opener = document.activeElement;
   const titleId = `modal-title-${++modalSeq}`;
   const bg = document.createElement('div');
@@ -105,6 +105,7 @@ export function modal(title, bodyHtml, { footer = '', wide = false, focus = '' }
     bg.remove();
     document.removeEventListener('keydown', onKey, true);
     if (opener && document.contains(opener)) opener.focus?.();
+    try { onClose?.(); } catch { /* обробник закриття не повинен ламати діалог */ }
   };
   const onKey = (e) => {
     if (!document.contains(bg)) return;

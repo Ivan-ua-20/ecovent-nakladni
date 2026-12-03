@@ -14,7 +14,7 @@
 // магазин ТТН запам'ятовується (rz_docs) — друк з першої спроби.
 import { MASK, fail, need, kyivDay } from '../../core/common.js';
 import { logAudit } from '../../core/requisites.js';
-import { npSender, npDocumentsPage, npMarkingPdf, npServiceType, npTracking, isDoorPickup, phone9 } from '../../integrations/novaposhta.js';
+import { npSender, npDocumentsPage, npMarkingPdf, npServiceType, npTracking, isDoorPickup, phone9, npDocByNumber, npCourierCalls, npAddToCourierCall, npSetSendDate, npDateIso } from '../../integrations/novaposhta.js';
 import { rzLogin, rzTtnPdf } from '../../integrations/rozetka.js';
 import { promOrders, promDelivery } from '../../integrations/prom.js';
 import { epcOrders, epcDelivery, epcLabelPdf, EPC_LABEL_PROVIDERS } from '../../integrations/epicentr.js';
@@ -217,6 +217,79 @@ export function mountMarking(app, { db, fetchFn, onCleanup }) {
       });
     }
     throw fail(404, `ТТН ${ttn} немає в жодному з підключених кабінетів Нової пошти (або її видалено).`);
+  });
+
+  // ================================================================ АДРЕСНИЙ ЗАБІР: дата відправки й виклик кур'єра
+  // Перед друком маркування ТТН з адресним забором («Doors…»): склад обирає дату відправки (змінюється в самій ТТН)
+  // і заявку на виклик кур'єра (типово — найновішу), ТТН додається до заявки, і лише тоді друкується маркування.
+  // Відправки з відділення — друк як раніше. Кабінет ТТН — той, у якому ТТН знаходиться за номером (спершу відомий).
+  async function docOf(ttn, wanted) {
+    const accounts = await activeAccounts();
+    if (!accounts.length) throw fail(400, 'Кабінети Нової пошти ще не додано: «Налаштування → Доставка: НП, Розетка, Prom, Епіцентр».');
+    const known = await db.get(`SELECT account_id, pickup_call, pickup_date FROM np_docs WHERE ttn = ?`, [ttn]);
+    const first = Number(wanted) || known?.account_id;
+    for (const a of [...accounts.filter((x) => x.id === first), ...accounts.filter((x) => x.id !== first)]) {
+      const doc = await npDocByNumber(fetchFn, a.api_key, ttn);
+      if (doc) return { a, doc, known };
+    }
+    return { a: null, doc: null, known };
+  }
+  const ttnOf = (v) => { const t = String(v || '').replace(/\D/g, ''); if (!/^\d{10,20}$/.test(t)) throw fail(400, 'Невірний номер ТТН.'); return t; };
+  const dayOfDoc = (doc) => npDateIso(doc.DateTime || doc.DateTimeSend || '').slice(0, 10);
+
+  app.post('/api/np/pickup/prepare', async (c) => {
+    need(c, 'docs.view');
+    const b = await c.req.json().catch(() => ({}));
+    const ttn = ttnOf(b.ttn);
+    const { a, doc, known } = await docOf(ttn, b.account);
+    if (!doc) return c.json({ found: false, door: false });
+    const service = String(doc.ServiceType || '').trim().slice(0, 40);
+    await db.run(`INSERT INTO np_docs (ttn, account_id, day, service) VALUES (?, ?, ?, ?) ON CONFLICT(ttn) DO UPDATE SET account_id = excluded.account_id,
+      service = CASE WHEN excluded.service != '' THEN excluded.service ELSE np_docs.service END`, [ttn, a.id, kyivDay(), service]);
+    if (!isDoorPickup(service)) return c.json({ found: true, door: false, accountId: a.id, service });
+    const out = { found: true, door: true, accountId: a.id, accountName: a.name, ttn, service, date: dayOfDoc(doc), today: kyivDay(),
+      already: known?.pickup_call ? { call: known.pickup_call, date: known.pickup_date } : null, calls: [], source: '', calls_error: '' };
+    try { Object.assign(out, await npCourierCalls(fetchFn, a.api_key, ttn)); } catch (e) { if (e.pending) throw e; out.calls_error = e.message; }
+    return c.json(out);
+  });
+
+  app.post('/api/np/pickup/apply', async (c) => {
+    need(c, 'docs.view');
+    const b = await c.req.json().catch(() => ({}));
+    const ttn = ttnOf(b.ttn);
+    const date = String(b.date || '');
+    const today = kyivDay();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw fail(400, 'Оберіть дату відправки.');
+    if (date < today) throw fail(400, 'Дата відправки не може бути в минулому.');
+    if (date > addDays(today, 30)) throw fail(400, 'Дата відправки — не далі ніж за 30 днів.');
+    const call = String(b.call || '').replace(/\s/g, '');
+    if (!/^[\d-]{6,24}$/.test(call)) throw fail(400, 'Оберіть заявку на виклик кур\'єра або впишіть її номер (напр. 102-92353804).');
+    const { a, doc } = await docOf(ttn, b.account);
+    if (!doc) throw fail(404, `ТТН ${ttn} немає в жодному з підключених кабінетів Нової пошти.`);
+    if (!isDoorPickup(doc.ServiceType)) throw fail(400, 'Це ТТН з відділення — дата й виклик кур\'єра не потрібні.');
+    const was = dayOfDoc(doc);
+    let dateChanged = false;
+    if (was !== date) {
+      try { await npSetSendDate(fetchFn, a.api_key, doc, date.split('-').reverse().join('.')); dateChanged = true; }
+      catch (e) { if (e.pending) throw e; throw fail(400, `Не вдалося змінити дату відправки в ТТН: ${e.message.replace(/^Нова пошта: /, '')}. Маркування не друкуємо.`); }
+    }
+    let res;
+    try { res = await npAddToCourierCall(fetchFn, a.api_key, call, [ttn]); }
+    catch (e) { if (e.pending) throw e; throw fail(400, `${dateChanged ? 'Дату змінено, але ' : ''}ТТН не додано до заявки ${call}: ${e.message.replace(/^Нова пошта: /, '')}. Маркування не друкуємо.`); }
+    await db.run(`UPDATE np_docs SET pickup_call = ?, pickup_date = ? WHERE ttn = ?`, [call, date, ttn]);
+    await logAudit(db, { user: c.get('user'), kind: 'np', refId: ttn, action: `адресний забір: ТТН ${ttn} → заявка ${call}, дата відправки ${date}`,
+      changes: dateChanged ? [{ field: 'DateTime', from: was, to: date }] : [] });
+    return c.json({ ok: true, dateChanged, call, res });
+  });
+
+  // Для налагодження (власник/адмін): як НП віддає ТТН і заявки — щоб звірити поля.
+  app.get('/api/np/pickup/raw/:ttn', async (c) => {
+    need(c, 'api');
+    const ttn = ttnOf(c.req.param('ttn'));
+    const { a, doc } = await docOf(ttn, c.req.query('account'));
+    if (!doc) return c.json({ found: false });
+    const calls = await npCourierCalls(fetchFn, a.api_key, ttn).catch((e) => { if (e.pending) throw e; return { error: e.message }; });
+    return c.json({ found: true, account: a.name, doc, calls });
   });
 
   // ================================================================ РОЗЕТКА (ROZETKA Delivery)
