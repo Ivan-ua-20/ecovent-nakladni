@@ -16391,6 +16391,37 @@ function mountMarking(app, { db, fetchFn, onCleanup }) {
     });
     return c.json({ found: true, account: a.name, doc, calls });
   });
+  const isLegal = (a) => /^\d{8}$/.test(String(a?.sender_code || "").trim()) || /^\s*(ТОВ|ТзОВ)[\s«"]|товариств/i.test(String(a?.sender_name || a?.name || ""));
+  app.post("/api/np/owner", async (c) => {
+    need(c, "docs.view");
+    const b = await c.req.json();
+    const accounts = await activeAccounts();
+    if (!accounts.length) return c.json({ found: false });
+    const byId = new Map(accounts.map((a) => [a.id, a]));
+    const out = (ttn2, a) => c.json({ found: true, ttn: ttn2, accountId: a.id, accountName: a.name, legal: isLegal(a) });
+    const ttn = String(b.ttn || "").replace(/\D/g, "");
+    if (/^\d{10,20}$/.test(ttn)) {
+      const known = await db.get(`SELECT account_id FROM np_docs WHERE ttn = ?`, [ttn]);
+      if (byId.has(known?.account_id)) return out(ttn, byId.get(known.account_id));
+      const { a } = await docOf(ttn);
+      if (!a) return c.json({ found: false, ttn });
+      await db.run(`INSERT INTO np_docs (ttn, account_id, day) VALUES (?, ?, ?) ON CONFLICT(ttn) DO UPDATE SET account_id = excluded.account_id`, [ttn, a.id, kyivDay()]);
+      return out(ttn, a);
+    }
+    const phone = phone9(b.phone);
+    const refs = (Array.isArray(b.refs) ? b.refs : []).map((x) => String(x || "").trim()).filter((x) => x.length >= 3).slice(0, 3);
+    if (phone.length < 9 && !refs.length) return c.json({ found: false });
+    const from = /^\d{4}-\d{2}-\d{2}/.test(String(b.date || "")) ? String(b.date).slice(0, 10) : kyivDay();
+    const hit = await db.get(
+      `SELECT ttn, account_id FROM (
+         SELECT ttn, account_id, day FROM np_docs WHERE phone = ? AND day >= ?
+         UNION ALL
+         SELECT ttn, account_id, day FROM np_docs WHERE order_ref IN (SELECT value FROM json_each(?)) AND day >= ?
+       ) ORDER BY day DESC LIMIT 1`,
+      [phone.length === 9 ? phone : "-", from, JSON.stringify(refs), from]
+    );
+    return hit && byId.has(hit.account_id) ? out(hit.ttn, byId.get(hit.account_id)) : c.json({ found: false });
+  });
   const RZ_TOKEN_MS = 20 * 60 * 60 * 1e3;
   const publicRz = (a) => ({
     id: a.id,

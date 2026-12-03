@@ -129,4 +129,20 @@ spoil = false;
 
 // ТТН не з наших кабінетів
 assert.deepEqual(await req('POST', '/api/np/pickup/prepare', { ttn: '20450000000001' }), { found: false, door: false });
+// Чия ТТН: кабінет ТОВ — накладну ФОП не формуємо
+let ow = await req('POST', '/api/np/owner', { ttn: DOOR });
+assert.deepEqual([ow.found, ow.legal, ow.accountName], [true, true, 'ТОВ Ековент'], 'ТТН з кабінету ТОВ');
+DOCS[K1] = { '20451606613799': { Ref: 'ref-fop', IntDocNumber: '20451606613799', ServiceType: 'WarehouseWarehouse' } };
+ow = await req('POST', '/api/np/owner', { ttn: '20451606613799' });
+assert.deepEqual([ow.found, ow.legal, ow.accountName], [true, false, 'ФОП Агафіца'], 'ТТН з кабінету ФОП');
+assert.equal((await db.get(`SELECT account_id FROM np_docs WHERE ttn = ?`, ['20451606613799'])).account_id, ow.accountId, 'кабінет ТТН запам’ятовано');
+log.length = 0;
+ow = await req('POST', '/api/np/owner', { ttn: '20451606613799' });
+assert.equal(log.length, 0, 'вдруге — без звернень до НП');
+assert.equal((await req('POST', '/api/np/owner', { ttn: '20450000000002' })).found, false);
+await db.run(`UPDATE np_docs SET phone = '971079795', day = ? WHERE ttn = ?`, [today, DOOR]);
+log.length = 0;
+ow = await req('POST', '/api/np/owner', { phone: '+380971079795', date: today });
+assert.deepEqual([ow.found, ow.ttn, ow.legal, log.length], [true, DOOR, true, 0], 'без ТТН — з індексу за телефоном, без НП');
+
 console.log('OK — адресний забір: дата відправки в ТТН, заявка на виклик кур’єра, лише для ТТН з адреси');

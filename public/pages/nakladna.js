@@ -298,10 +298,11 @@ function renderInvoiceView() {
   $('#resetEdits') && ($('#resetEdits').onclick = (e) => { e.preventDefault(); savePrefs({ edits: null }, 'Повернуто дані з CRM'); });
   $('#receiptSet').onclick = () => savePrefs({ receipt_ref: $('#receiptRef').value.trim() }, 'Вказано чек');
   $$('[data-cand]').forEach((b) => (b.onclick = () => savePrefs({ receipt_ref: b.dataset.cand }, 'Обрано чек')));
-  $('#actPrint').onclick = () => doPrint('Друк');
-  $('#actPdf').onclick = () => { toast('У вікні друку оберіть «Зберегти як PDF»'); setTimeout(() => doPrint('PDF'), 400); };
+  $('#actPrint').onclick = async () => { if (await ownerOk()) doPrint('Друк'); };
+  $('#actPdf').onclick = async () => { if (!(await ownerOk())) return; toast('У вікні друку оберіть «Зберегти як PDF»'); setTimeout(() => doPrint('PDF'), 400); };
   $('#actWord').onclick = async () => {
     try {
+      if (!(await ownerOk())) return;
       await exportDocx(current);
       await snapshot('Завантажено Word');
     } catch (e) { toast('Word: ' + e.message, true); }
@@ -309,6 +310,7 @@ function renderInvoiceView() {
   $('#actNp').onclick = () => npMarking($('#actNp'));
   $('#actEdit').onclick = openEditor;
   $('#actRefresh').onclick = () => loadInvoice(id, true);
+  checkOwner();
   $('#rawBtn') && ($('#rawBtn').onclick = async () => {
     const out = $('#rawOut');
     out.hidden = false;
@@ -317,6 +319,34 @@ function renderInvoiceView() {
     catch (e) { out.textContent = e.message; }
   });
   loadVersions(id);
+}
+
+// ТТН від ТОВ (кабінет НП ТОВ «ЕКОВЕНТ-ДИСТРИБ’ЮШН»): накладну ФОП не формуємо — документи мають бути від ТОВ,
+// або ТТН треба переробити від ФОП. Перевірка йде у фоні; кнопки друку/Word/PDF чекають її результату.
+let ownerCheck = null;
+function checkOwner() {
+  const o = current.order;
+  const ttn = String(o.delivery?.ttn || '').replace(/\s/g, '');
+  if (ttn && !/^\d{10,20}$/.test(ttn)) { ownerCheck = Promise.resolve(null); return; } // Розетка, Епіцентр тощо
+  const forId = current.requestedId;
+  ownerCheck = api('POST', '/api/np/owner', {
+    ttn, phone: o.buyer?.phone || '', date: current.crmOrder?.date || o.date || '', refs: [o.orderId, o.shortId, forId].filter(Boolean),
+  }).catch(() => null);
+  ownerCheck.then((r) => { if (r?.legal && current?.requestedId === forId) showLegalBlock(r); });
+}
+function showLegalBlock(r) {
+  const msg = `<div class="alert bad" id="legalTtn" style="font-size:16px"><b>ТТН ${esc(r.ttn)} створена від ${esc(r.accountName)}.</b><br>
+    Накладну ФОП не формуємо. Потрібно зробити накладну від ТОВ або переробити ТТН від ФОП.</div>`;
+  const prev = $('#preview');
+  if (prev && !$('#legalTtn')) prev.innerHTML = msg;
+  $$('#actPrint, #actWord, #actPdf').forEach((b) => { b.disabled = true; b.title = 'ТТН від ТОВ — накладну ФОП не формуємо'; });
+}
+async function ownerOk() {
+  const r = await (ownerCheck || Promise.resolve(null));
+  if (!r?.legal) return true;
+  showLegalBlock(r);
+  toast(`ТТН ${r.ttn} від ${r.accountName}: накладну ФОП не формуємо — зробіть накладну від ТОВ або переробіть ТТН від ФОП.`, true);
+  return false;
 }
 
 async function snapshot(reason) {
