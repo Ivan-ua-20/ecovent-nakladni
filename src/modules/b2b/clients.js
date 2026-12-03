@@ -958,13 +958,17 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
   });
 
   // ================================================================ АДМІН / ВЛАСНИК
+  // Завершене в LP-CRM («Завершено», «Выполнен», «Виконано»): уже не термінове, окрема вкладка «Завершені».
+  // LIKE без першої літери: SQLite не знає регістру кирилиці.
+  const DONE_SQL = `(o.status = 'crm' AND (o.crm_status LIKE '%аверш%' OR o.crm_status LIKE '%ыполн%' OR o.crm_status LIKE '%иконан%'))`;
   const VIEWS = {
     new: `o.status = 'new'`,
+    done: DONE_SQL,
     crm: `o.status = 'crm'`,
     returned: `o.status = 'returned'`,
     nosupply: `(o.supply_id IS NULL OR s.status = 'open') AND o.status != 'cancelled'`,
     cancelled: `o.status = 'cancelled'`,
-    urgent: `o.urgent = 1 AND o.status != 'cancelled'`,
+    urgent: `o.urgent = 1 AND o.status != 'cancelled' AND NOT ${DONE_SQL}`,
     restock: `o.restock_state = 'wait' AND o.status != 'cancelled'`,
   };
   app.get('/api/b2b/clients', async (c) => {
@@ -985,7 +989,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
        WHERE ${where.join(' AND ')} ORDER BY (o.urgent = 1 AND o.status = 'new') DESC, o.id DESC LIMIT 300`, params,
     );
     const cnt = await db.get(`SELECT SUM(o.status = 'new') AS new, SUM(o.status = 'crm') AS crm, SUM((o.supply_id IS NULL OR s.status = 'open') AND o.status != 'cancelled') AS nosupply,
-      SUM(o.status = 'cancelled') AS cancelled, SUM(o.status = 'returned') AS returned, SUM(o.urgent = 1 AND o.status != 'cancelled') AS urgent,
+      SUM(o.status = 'cancelled') AS cancelled, SUM(o.status = 'returned') AS returned, SUM(o.urgent = 1 AND o.status != 'cancelled' AND NOT ${DONE_SQL}) AS urgent, SUM(${DONE_SQL}) AS done,
       SUM(o.restock_state = 'wait' AND o.status != 'cancelled') AS restock FROM b2b_orders o LEFT JOIN b2b_orders s ON s.id = o.supply_id WHERE o.kind = 'client'`);
     return c.json({ rows: rows.map(publicOrder), counts: cnt || {}, crm: (await crmConfig()).on, crm_statuses: await crmStatuses(pid || null) });
   });

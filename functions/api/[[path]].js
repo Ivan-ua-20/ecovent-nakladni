@@ -9699,13 +9699,15 @@ ${link(c, `b2bclients/${o.id}`)}`);
     await log(o.id, c.get("user"), `\u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E \u0444\u0430\u0439\u043B \xAB${f.name}\xBB`);
     return c.json({ ok: true });
   });
+  const DONE_SQL = `(o.status = 'crm' AND (o.crm_status LIKE '%\u0430\u0432\u0435\u0440\u0448%' OR o.crm_status LIKE '%\u044B\u043F\u043E\u043B\u043D%' OR o.crm_status LIKE '%\u0438\u043A\u043E\u043D\u0430\u043D%'))`;
   const VIEWS = {
     new: `o.status = 'new'`,
+    done: DONE_SQL,
     crm: `o.status = 'crm'`,
     returned: `o.status = 'returned'`,
     nosupply: `(o.supply_id IS NULL OR s.status = 'open') AND o.status != 'cancelled'`,
     cancelled: `o.status = 'cancelled'`,
-    urgent: `o.urgent = 1 AND o.status != 'cancelled'`,
+    urgent: `o.urgent = 1 AND o.status != 'cancelled' AND NOT ${DONE_SQL}`,
     restock: `o.restock_state = 'wait' AND o.status != 'cancelled'`
   };
   app.get("/api/b2b/clients", async (c) => {
@@ -9733,7 +9735,7 @@ ${link(c, `b2bclients/${o.id}`)}`);
       params
     );
     const cnt = await db.get(`SELECT SUM(o.status = 'new') AS new, SUM(o.status = 'crm') AS crm, SUM((o.supply_id IS NULL OR s.status = 'open') AND o.status != 'cancelled') AS nosupply,
-      SUM(o.status = 'cancelled') AS cancelled, SUM(o.status = 'returned') AS returned, SUM(o.urgent = 1 AND o.status != 'cancelled') AS urgent,
+      SUM(o.status = 'cancelled') AS cancelled, SUM(o.status = 'returned') AS returned, SUM(o.urgent = 1 AND o.status != 'cancelled' AND NOT ${DONE_SQL}) AS urgent, SUM(${DONE_SQL}) AS done,
       SUM(o.restock_state = 'wait' AND o.status != 'cancelled') AS restock FROM b2b_orders o LEFT JOIN b2b_orders s ON s.id = o.supply_id WHERE o.kind = 'client'`);
     return c.json({ rows: rows.map(publicOrder), counts: cnt || {}, crm: (await crmConfig()).on, crm_statuses: await crmStatuses(pid || null) });
   });

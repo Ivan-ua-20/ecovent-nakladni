@@ -306,6 +306,13 @@ assert.equal(await status(() => req('GET', '/api/b2b/clients', null, A)), 403, '
   crmStatus = '4'; await db.run(`UPDATE b2b_orders SET crm_checked_at = '' WHERE id = ?`, [u1.id]);
   await req('GET', `/api/b2b/p/clients/${u1.id}`, null, A);
   assert.match(await errOf(() => req('POST', `/api/b2b/p/clients/${u1.id}/urgent`, { urgent: true }, A)), /вже відправлене/);
+  // завершене в LP-CRM — уже не «Термінові», а у вкладці «Завершені»
+  await db.run(`UPDATE b2b_orders SET urgent = 1, crm_status = 'Завершено', crm_checked_at = ? WHERE id = ?`, [new Date().toISOString(), u1.id]);
+  const ul = await req('GET', '/api/b2b/clients?view=urgent');
+  assert.ok(!ul.rows.some((r) => r.id === u1.id), 'завершене не в «Термінових»');
+  assert.equal(ul.counts.urgent, 0);
+  const dl = await req('GET', '/api/b2b/clients?view=done');
+  assert.deepEqual([dl.rows.map((r) => r.id), dl.counts.done], [[u1.id], 1]);
 }
 
 console.log('OK — B2B: замовлення клієнтів, залишок закупівлі, маркування, LP-CRM (вимкнено / вручну / addNewOrder), оплата');
