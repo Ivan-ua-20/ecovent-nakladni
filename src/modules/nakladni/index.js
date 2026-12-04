@@ -2,7 +2,7 @@
 // (ФОП з чека Checkbox, поля 1, відділу або вручну), версії та історія, діагностика LP-CRM.
 // Для інших модулів віддає loadOrder (замовлення з CRM) — ним користуються рахунки.
 import { fail, need, nowIso, userName, parseTpl, hash, kyivDay, loadSettings } from '../../core/common.js';
-import { getOrder, getProducts, diagnose, getStatuses, call, getOrderCodesByStatus, getOrdersBatch, lpcrmBusy } from '../../integrations/lpcrm.js';
+import { getOrder, getProducts, diagnose, getStatuses, getOrderCodesByStatus, getOrdersBatch, lpcrmBusy } from '../../integrations/lpcrm.js';
 import { findReceiptByRef, findReceiptForOrder, hasCheckbox } from '../../integrations/checkbox.js';
 import { normalizeOrder, applyEdits } from './normalize.js';
 import { DEMO_ORDER } from './demo.js';
@@ -77,16 +77,6 @@ export function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {}, 
     } catch (e) {
       if (e.pending) throw e;
       out.lpcrm = String(e.message || e).slice(0, 300);
-    }
-    // Вхідний ключ (ним створюються замовлення): лише запит на читання статусів — замовлень не створює.
-    if (s.lpcrm_in_key && s.lpcrm_in_key !== s.lpcrm_key) {
-      try {
-        const raw = await call(fetchFn, s.lpcrm_subdomain, s.lpcrm_in_key, 'getStatuses', {});
-        out.in_key = raw?.status === 'ok' ? 'Вхідний ключ LP-CRM приймає' : `Вхідний ключ: LP-CRM відповіла «${String(raw?.message || (typeof raw?.data === 'string' ? raw.data : JSON.stringify(raw))).slice(0, 200)}»`;
-      } catch (e) {
-        if (e.pending) throw e;
-        out.in_key = `Вхідний ключ: ${String(e.message || e).slice(0, 200)}`;
-      }
     }
     return c.json(out);
   });

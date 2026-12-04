@@ -3136,15 +3136,6 @@ function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {
       if (e.pending) throw e;
       out.lpcrm = String(e.message || e).slice(0, 300);
     }
-    if (s3.lpcrm_in_key && s3.lpcrm_in_key !== s3.lpcrm_key) {
-      try {
-        const raw2 = await call(fetchFn, s3.lpcrm_subdomain, s3.lpcrm_in_key, "getStatuses", {});
-        out.in_key = raw2?.status === "ok" ? "\u0412\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447 LP-CRM \u043F\u0440\u0438\u0439\u043C\u0430\u0454" : `\u0412\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447: LP-CRM \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u043B\u0430 \xAB${String(raw2?.message || (typeof raw2?.data === "string" ? raw2.data : JSON.stringify(raw2))).slice(0, 200)}\xBB`;
-      } catch (e) {
-        if (e.pending) throw e;
-        out.in_key = `\u0412\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447: ${String(e.message || e).slice(0, 200)}`;
-      }
-    }
     return c.json(out);
   });
   app.get("/api/lpcrm/raw/:orderId", async (c) => {
@@ -8842,6 +8833,8 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       ttnField: TTN_FIELDS.includes(s3.b2b_crm_ttn_field) && s3.b2b_crm_ttn_field !== "delivery_adress" ? s3.b2b_crm_ttn_field : "",
       site: s3.b2b_crm_site || "",
       hasInKey: !!s3.lpcrm_in_key,
+      // Кінець ключа — щоб звірити з LP-CRM, не показуючи сам ключ.
+      inKeyTail: s3.lpcrm_in_key ? `${String(s3.lpcrm_in_key).length} \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432, \u0437\u0430\u043A\u0456\u043D\u0447\u0443\u0454\u0442\u044C\u0441\u044F \u043D\u0430 \u2026${String(s3.lpcrm_in_key).slice(-4)}` : "",
       creds,
       addCreds: { subdomain: creds.subdomain, key: s3.lpcrm_in_key || creds.key }
     };
@@ -8860,6 +8853,7 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       ttn_field: k.ttnField,
       site: k.site,
       in_key: k.hasInKey ? MASK : "",
+      in_key_tail: k.inKeyTail,
       ready: !!(k.creds.subdomain && k.creds.key)
     });
   });

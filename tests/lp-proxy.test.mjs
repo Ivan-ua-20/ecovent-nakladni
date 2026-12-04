@@ -18,7 +18,6 @@ const fetchFn = async (url, opts = {}) => {
     if (opts.headers['X-Proxy-Key'] !== KEY) return json({ proxy_error: 'bad key' }, 403);
     if (opts.headers['X-Target'] === 'ip') return json({ ip: '185.68.16.200' });
     assert.match(opts.headers['X-Target'], /^https:\/\/ihunt\.lp-crm\.biz\/api\/getStatuses\.html$/);
-    if (/key=inkey/.test(String(opts.body))) return json({ status: 'error', message: 'Error CRM API key!' });
     assert.match(String(opts.body), /key=testkey/, 'тіло запиту передається як є');
     return json({ status: 'ok', data: { 1: 'Новий', 11: 'Прийнято' } });
   }
@@ -54,12 +53,6 @@ assert.deepEqual([r.j.proxy, r.j.ip, r.j.ok], [true, '185.68.16.200', true], JSO
 assert.match(r.j.lpcrm, /статусів 2/);
 assert.ok(!seen.some((x) => /lp-crm\.biz/.test(x.url)), 'жодного запиту напряму до LP-CRM');
 assert.equal(seen.filter((x) => x.url === PX).length, 2);
-
-// вхідний ключ (для створення замовлень) — окрема перевірка читанням
-assert.equal(r.j.in_key, undefined, 'вхідного ключа немає — не перевіряється');
-await db.run(`INSERT OR REPLACE INTO settings (key, value) VALUES ('lpcrm_in_key', 'inkey')`);
-r = await req('POST', '/api/lpcrm/proxy-test');
-assert.match(r.j.in_key, /Вхідний ключ: LP-CRM відповіла «Error CRM API key!»/);
 
 // неправильний ключ у файлі — зрозуміла підказка
 await db.run(`UPDATE settings SET value = ? WHERE key = 'lpcrm_proxy_key'`, ['z'.repeat(48)]);
