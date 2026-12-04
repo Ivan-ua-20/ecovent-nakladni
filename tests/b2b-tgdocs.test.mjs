@@ -240,4 +240,26 @@ calls.length = 0;
 await req('PUT', `/api/b2b/clients/${cl.id}`, { crm_id: '108971' });
 assert.ok(calls.some(([mm, b]) => mm === 'sendMessage' && b.chat_id === '-900' && /Петренко Олена<\/b> → CRM № <b>108971<\/b>/.test(b.text)));
 
+// ---------- 8. Маркування вручну: адмін позначає документ, сервіс перевіряє ТТН у файлі ----------
+const cl2 = await req('POST', '/api/b2b/p/clients', { client_name: 'Сидоренко Іван', client_phone: '0502223344', supply_id: s1.id, items: [{ product_id: 11, qty: 1 }] }, A);
+const upAdm = async (bytes, name) => (await (await mk().request(`/api/b2b/orders/${cl2.id}/files?kind=other`, { method: 'POST', headers: { Cookie: H.Cookie, 'Content-Type': 'application/pdf', 'X-File-Name': name }, body: bytes })).json()).id;
+const listOf = async () => (await req('GET', '/api/b2b/clients')).rows.find((x) => x.id === cl2.id);
+assert.equal((await listOf()).labels, 0, 'у списку — без маркування');
+const fakeId = await upAdm(miniPdf(basDoc({ number: '1', buyer: 'X', items: [{ name: 'A', qty: 1, price: 1 }] })), 'rahunok.pdf');
+await assert.rejects(req('POST', `/api/b2b/files/${fakeId}/label`), /не знайдено номера ТТН/, 'документ без ТТН маркуванням не стає');
+const usedId = await upAdm(miniPdf(npLabel({ ttn: '20400556982593', phone: '050 222 33 44' })), 'used.pdf');
+await assert.rejects(req('POST', `/api/b2b/files/${usedId}/label`), /вже є в замовленні/, 'маркування іншого замовлення — ні');
+const goodId = await upAdm(miniPdf(npLabel({ ttn: '20451607223488', phone: '050 222 33 44' })), 'Marking100x100.pdf');
+calls.length = 0;
+const lb = await req('POST', `/api/b2b/files/${goodId}/label`);
+assert.equal(lb.ttn, '20451607223488');
+let d2 = await req('GET', `/api/b2b/orders/${cl2.id}`);
+assert.deepEqual(d2.files.map((f) => [f.kind, f.ttn || '']), [['other', ''], ['other', ''], ['label', '20451607223488']]);
+assert.equal(d2.order.ttn, '20451607223488', 'ТТН замовлення — з маркування');
+assert.ok(calls.some(([mm, b]) => mm === 'sendDocument' && b.chat_id === '-900'), 'перевірене маркування — у групу маркувань');
+assert.equal((await listOf()).labels, 1, 'у списку — маркування є');
+await assert.rejects(req('POST', `/api/b2b/files/${goodId}/label`), /уже позначено/);
+const otherTtn = await upAdm(miniPdf(npLabel({ ttn: '20451600000001', phone: '050 222 33 44' })), 'other.pdf');
+await assert.rejects(req('POST', `/api/b2b/files/${otherTtn}/label`), /іншої посилки/, 'ТТН не збігається із замовленням — ні');
+
 console.log('OK — Telegram: рахунки й накладні особисто боту, маркування з групи партнера, група маркувань');

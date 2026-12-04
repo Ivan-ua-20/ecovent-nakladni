@@ -227,6 +227,11 @@ export function findNewOrderId(node, sentCode, depth = 0) {
   return '';
 }
 
+// «Error CRM API key!» — LP-CRM не прийняла вхідний ключ (його перегенерували/вимкнули або IP проксі немає серед дозволених).
+export const KEY_HINT = 'LP-CRM не приймає вхідний ключ API, яким сервіс створює замовлення. Перевірте в LP-CRM (налаштування API): '
+  + 'вхідний ключ активний і має дозвіл на створення замовлень, а IP проксі (її показує кнопка «Перевірити зв\'язок» у «Налаштуваннях») '
+  + 'є серед дозволених IP цього ключа. Якщо ключ змінили — впишіть новий у B2B → Замовлення клієнтів → «Налаштування CRM».';
+
 // order: { code, office, products: [{product_id, price, count}], bayer_name, phone, comment, ...додаткові поля }
 export async function addNewOrder(fetchFn, { subdomain, key }, order) {
   const { products, ...rest } = order;
@@ -242,7 +247,8 @@ export async function addNewOrder(fetchFn, { subdomain, key }, order) {
   const innerFailed = inner && typeof inner === 'object' && inner.status && inner.status !== 'ok';
   if (failed || innerFailed) {
     const why = [json.message, typeof json.data === 'string' ? json.data : '', inner?.message, inner?.error].filter(Boolean).join(' · ');
-    return { ok: false, error: why || JSON.stringify(json).slice(0, 300), raw: json };
+    const error = why || JSON.stringify(json).slice(0, 300);
+    return { ok: false, error: /api\s*key/i.test(error) ? `${error} ${KEY_HINT}` : error, raw: json };
   }
   return { ok: true, crmId: findNewOrderId(json.data ?? json, order.code), raw: json };
 }

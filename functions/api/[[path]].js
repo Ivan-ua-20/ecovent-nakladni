@@ -2915,6 +2915,7 @@ function findNewOrderId(node, sentCode, depth = 0) {
   }
   return "";
 }
+var KEY_HINT = "LP-CRM \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0432\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447 API, \u044F\u043A\u0438\u043C \u0441\u0435\u0440\u0432\u0456\u0441 \u0441\u0442\u0432\u043E\u0440\u044E\u0454 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0432 LP-CRM (\u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F API): \u0432\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447 \u0430\u043A\u0442\u0438\u0432\u043D\u0438\u0439 \u0456 \u043C\u0430\u0454 \u0434\u043E\u0437\u0432\u0456\u043B \u043D\u0430 \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043D\u044F \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C, \u0430 IP \u043F\u0440\u043E\u043A\u0441\u0456 (\u0457\u0457 \u043F\u043E\u043A\u0430\u0437\u0443\u0454 \u043A\u043D\u043E\u043F\u043A\u0430 \xAB\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438 \u0437\u0432'\u044F\u0437\u043E\u043A\xBB \u0443 \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445\xBB) \u0454 \u0441\u0435\u0440\u0435\u0434 \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0438\u0445 IP \u0446\u044C\u043E\u0433\u043E \u043A\u043B\u044E\u0447\u0430. \u042F\u043A\u0449\u043E \u043A\u043B\u044E\u0447 \u0437\u043C\u0456\u043D\u0438\u043B\u0438 \u2014 \u0432\u043F\u0438\u0448\u0456\u0442\u044C \u043D\u043E\u0432\u0438\u0439 \u0443 B2B \u2192 \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0456\u0432 \u2192 \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F CRM\xBB.";
 async function addNewOrder(fetchFn, { subdomain, key }, order2) {
   const { products, ...rest } = order2;
   const params = {
@@ -2929,7 +2930,8 @@ async function addNewOrder(fetchFn, { subdomain, key }, order2) {
   const innerFailed = inner && typeof inner === "object" && inner.status && inner.status !== "ok";
   if (failed || innerFailed) {
     const why = [json.message, typeof json.data === "string" ? json.data : "", inner?.message, inner?.error].filter(Boolean).join(" \xB7 ");
-    return { ok: false, error: why || JSON.stringify(json).slice(0, 300), raw: json };
+    const error = why || JSON.stringify(json).slice(0, 300);
+    return { ok: false, error: /api\s*key/i.test(error) ? `${error} ${KEY_HINT}` : error, raw: json };
   }
   return { ok: true, crmId: findNewOrderId(json.data ?? json, order2.code), raw: json };
 }
@@ -7799,7 +7801,7 @@ ${link(c, `porders/${open.id}`)}`);
     }
     const [items, files, history, clients] = await Promise.all([
       db.all(`SELECT product_id, name, article, qty, price, rrp, COALESCE(restocked, 0) AS restocked FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [o.id]),
-      db.all(`SELECT f.id, f.kind, f.name, f.mime, f.size, f.created_by, f.created_at, f.doc_type, t.name AS doc_name
+      db.all(`SELECT f.id, f.kind, f.name, f.mime, f.size, f.created_by, f.created_at, f.doc_type, f.ttn, t.name AS doc_name
         FROM b2b_files f LEFT JOIN b2b_doc_types t ON t.id = f.doc_type WHERE f.order_id = ? ORDER BY f.id`, [o.id]),
       db.all(`SELECT at, user_name, action FROM b2b_order_log WHERE order_id = ? ORDER BY id DESC LIMIT 100`, [o.id]),
       o.kind === "supply" ? db.all(`SELECT id, status, client_name, total, created_at, restock_state FROM b2b_orders WHERE supply_id = ? AND kind = 'client' ORDER BY id DESC`, [o.id]) : []
@@ -8476,7 +8478,7 @@ ${link(c, `porders/${o.id}`)}`);
   async function deleteFile(fileId) {
     await db.batch([[`DELETE FROM b2b_file_parts WHERE file_id = ?`, [fileId]], [`DELETE FROM b2b_files WHERE id = ?`, [fileId]]]);
   }
-  async function sendFile(f) {
+  async function fileBytes(f) {
     const parts = await db.all(`SELECT data FROM b2b_file_parts WHERE file_id = ? ORDER BY n`, [f.id]);
     if (parts.length !== f.parts) throw fail(410, "\u0424\u0430\u0439\u043B \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E (\u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u0439 \u0456\u043D\u0448\u0456 \u0444\u0430\u0439\u043B\u0438 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u044E\u0442\u044C\u0441\u044F 30 \u0434\u043D\u0456\u0432).");
     const chunks = parts.map((p) => fromB64(p.data));
@@ -8486,6 +8488,10 @@ ${link(c, `porders/${o.id}`)}`);
       out.set(ch, off);
       off += ch.length;
     }
+    return out;
+  }
+  async function sendFile(f) {
+    const out = await fileBytes(f);
     return new Response(out, {
       headers: {
         "Content-Type": f.mime || "application/octet-stream",
@@ -8494,6 +8500,26 @@ ${link(c, `porders/${o.id}`)}`);
       }
     });
   }
+  app.post("/api/b2b/files/:id/label", async (c) => {
+    need(c, "b2b.admin");
+    const f = await db.get(`SELECT * FROM b2b_files WHERE id = ?`, [c.req.param("id")]);
+    if (!f) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u2014 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
+    const o = await orderOf(f.order_id);
+    if (o.kind !== "client") throw fail(400, "\u041C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u0431\u0443\u0432\u0430\u0454 \u043B\u0438\u0448\u0435 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 \u043A\u043B\u0456\u0454\u043D\u0442\u0430.");
+    if (["cancelled", "returned"].includes(o.status)) throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0437\u0430\u043A\u0440\u0438\u0442\u0435.");
+    if (f.kind === "label") throw fail(400, "\u0426\u0435\u0439 \u0444\u0430\u0439\u043B \u0443\u0436\u0435 \u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \u044F\u043A \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F.");
+    const bytes = await fileBytes(f);
+    if (!(bytes[0] === 37 && bytes[1] === 80)) throw fail(400, "\u0426\u0435 \u043D\u0435 PDF. \u041C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 \u2014 PDF-\u0444\u0430\u0439\u043B \u0437 \u043D\u043E\u043C\u0435\u0440\u043E\u043C \u0422\u0422\u041D.");
+    const info = await labelInfo(bytes);
+    if (!info.ttn) throw fail(400, `\u0423 \u0444\u0430\u0439\u043B\u0456 \xAB${f.name}\xBB \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u043D\u043E\u043C\u0435\u0440\u0430 \u0422\u0422\u041D \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 \u2014 \u0446\u0435 \u043D\u0435 \u0441\u0445\u043E\u0436\u0435 \u043D\u0430 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0444\u0430\u0439\u043B \u0430\u0431\u043E \u043F\u043E\u043F\u0440\u043E\u0441\u0456\u0442\u044C \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F.`);
+    if (o.ttn && info.ttn !== o.ttn) throw fail(400, `\u0423 \u0444\u0430\u0439\u043B\u0456 \u0422\u0422\u041D ${info.ttn}, \u0430 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 \u2014 ${o.ttn}. \u0426\u0435 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u0456\u043D\u0448\u043E\u0457 \u043F\u043E\u0441\u0438\u043B\u043A\u0438.`);
+    const dup = await labelDup(info, o.id);
+    if (dup) throw fail(409, dupText(dup));
+    await db.run(`UPDATE b2b_files SET kind = 'label', doc_type = NULL, hash = ?, ttn = ? WHERE id = ?`, [info.hash, info.ttn, f.id]);
+    await log(o.id, c.get("user"), `\u0444\u0430\u0439\u043B \xAB${f.name}\xBB \u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \u044F\u043A \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F (\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E: \u0422\u0422\u041D ${info.ttn})`);
+    const r = await hooks.afterLabel?.(o, { ...f, kind: "label", bytes }, c.get("user"));
+    return c.json({ ok: true, ttn: info.ttn, warnings: r?.warnings || [] });
+  });
   app.get("/api/b2b/files/:id", async (c) => {
     need(c, "b2b.admin");
     const f = await db.get(`SELECT * FROM b2b_files WHERE id = ?`, [c.req.param("id")]);
@@ -9757,7 +9783,8 @@ ${link(c, `b2bclients/${o.id}`)}`);
       params.push(cs);
     }
     const rows = await db.all(
-      `SELECT o.*, s.status AS supply_status, p.name AS partner, (SELECT COUNT(*) FROM b2b_files f WHERE f.order_id = o.id) AS files
+      `SELECT o.*, s.status AS supply_status, p.name AS partner, (SELECT COUNT(*) FROM b2b_files f WHERE f.order_id = o.id) AS files,
+         (SELECT COUNT(*) FROM b2b_files f WHERE f.order_id = o.id AND f.kind = 'label') AS labels
        FROM b2b_orders o LEFT JOIN b2b_orders s ON s.id = o.supply_id JOIN b2b_partners p ON p.id = o.partner_id
        WHERE ${where.join(" AND ")} ORDER BY (o.urgent = 1 AND o.status = 'new') DESC, o.id DESC LIMIT 300`,
       params
@@ -10601,7 +10628,7 @@ function mountB2bTgDocs(app, { db, services, orders, hooks }) {
         o = { ...o, ttn: np.ttn };
       } else if (np.ttn !== o.ttn) warnings.push(`\u0422\u0422\u041D \u0443 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u0456 ${np.ttn} \u043D\u0435 \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F \u0456\u0437 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F\u043C (${o.ttn})`);
       if (np.phone && o.client_phone && np.phone !== o.client_phone) warnings.push(`\u0442\u0435\u043B\u0435\u0444\u043E\u043D \u043E\u0434\u0435\u0440\u0436\u0443\u0432\u0430\u0447\u0430 ${phoneFmt(np.phone)} \u2260 \u0442\u0435\u043B\u0435\u0444\u043E\u043D \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${phoneFmt(o.client_phone)}`);
-    }
+    } else if (f.bytes && isPdf3(f.bytes)) warnings.push("\u0443 \u0444\u0430\u0439\u043B\u0456 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u043D\u043E\u043C\u0435\u0440\u0430 \u0422\u0422\u041D \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435, \u0449\u043E \u0446\u0435 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F");
     const chat = await labelsChat();
     if (chat) {
       const extra = `${replaced ? " \xB7 <b>\u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043E</b>" : ""}${np?.rozetka ? ` \xB7 \u0420\u043E\u0437\u0435\u0442\u043A\u0430 ${h5(np.rozetka)}` : ""}${warnings.length ? `

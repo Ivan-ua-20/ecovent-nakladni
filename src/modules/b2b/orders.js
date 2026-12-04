@@ -748,7 +748,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     }
     const [items, files, history, clients] = await Promise.all([
       db.all(`SELECT product_id, name, article, qty, price, rrp, COALESCE(restocked, 0) AS restocked FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [o.id]),
-      db.all(`SELECT f.id, f.kind, f.name, f.mime, f.size, f.created_by, f.created_at, f.doc_type, t.name AS doc_name
+      db.all(`SELECT f.id, f.kind, f.name, f.mime, f.size, f.created_by, f.created_at, f.doc_type, f.ttn, t.name AS doc_name
         FROM b2b_files f LEFT JOIN b2b_doc_types t ON t.id = f.doc_type WHERE f.order_id = ? ORDER BY f.id`, [o.id]),
       db.all(`SELECT at, user_name, action FROM b2b_order_log WHERE order_id = ? ORDER BY id DESC LIMIT 100`, [o.id]),
       o.kind === 'supply' ? db.all(`SELECT id, status, client_name, total, created_at, restock_state FROM b2b_orders WHERE supply_id = ? AND kind = 'client' ORDER BY id DESC`, [o.id]) : [],
@@ -1400,13 +1400,17 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     await db.batch([[`DELETE FROM b2b_file_parts WHERE file_id = ?`, [fileId]], [`DELETE FROM b2b_files WHERE id = ?`, [fileId]]]);
   }
 
-  async function sendFile(f) {
+  async function fileBytes(f) {
     const parts = await db.all(`SELECT data FROM b2b_file_parts WHERE file_id = ? ORDER BY n`, [f.id]);
     if (parts.length !== f.parts) throw fail(410, 'Файл видалено (маркування й інші файли зберігаються 30 днів).');
     const chunks = parts.map((p) => fromB64(p.data));
     const out = new Uint8Array(chunks.reduce((t, x) => t + x.length, 0));
     let off = 0;
     for (const ch of chunks) { out.set(ch, off); off += ch.length; }
+    return out;
+  }
+  async function sendFile(f) {
+    const out = await fileBytes(f);
     return new Response(out, {
       headers: {
         'Content-Type': f.mime || 'application/octet-stream',
@@ -1415,6 +1419,29 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
       },
     });
   }
+
+  // Адмін вручну позначає документ замовлення клієнта як маркування. Сервіс перевіряє сам файл: це PDF Нової пошти
+  // з номером ТТН (14 цифр), ТТН збігається із замовленням і не використана в іншому замовленні.
+  app.post('/api/b2b/files/:id/label', async (c) => {
+    need(c, 'b2b.admin');
+    const f = await db.get(`SELECT * FROM b2b_files WHERE id = ?`, [c.req.param('id')]);
+    if (!f) throw fail(404, 'Файл не знайдено — оновіть сторінку.');
+    const o = await orderOf(f.order_id);
+    if (o.kind !== 'client') throw fail(400, 'Маркування буває лише в замовленні клієнта.');
+    if (['cancelled', 'returned'].includes(o.status)) throw fail(400, 'Замовлення закрите.');
+    if (f.kind === 'label') throw fail(400, 'Цей файл уже позначено як маркування.');
+    const bytes = await fileBytes(f);
+    if (!(bytes[0] === 0x25 && bytes[1] === 0x50)) throw fail(400, 'Це не PDF. Маркування Нової пошти — PDF-файл з номером ТТН.');
+    const info = await labelInfo(bytes);
+    if (!info.ttn) throw fail(400, `У файлі «${f.name}» не знайдено номера ТТН Нової пошти — це не схоже на маркування. Перевірте файл або попросіть партнера надіслати маркування.`);
+    if (o.ttn && info.ttn !== o.ttn) throw fail(400, `У файлі ТТН ${info.ttn}, а в замовленні — ${o.ttn}. Це маркування іншої посилки.`);
+    const dup = await labelDup(info, o.id);
+    if (dup) throw fail(409, dupText(dup));
+    await db.run(`UPDATE b2b_files SET kind = 'label', doc_type = NULL, hash = ?, ttn = ? WHERE id = ?`, [info.hash, info.ttn, f.id]);
+    await log(o.id, c.get('user'), `файл «${f.name}» позначено як маркування (перевірено: ТТН ${info.ttn})`);
+    const r = await hooks.afterLabel?.(o, { ...f, kind: 'label', bytes }, c.get('user'));
+    return c.json({ ok: true, ttn: info.ttn, warnings: r?.warnings || [] });
+  });
 
   app.get('/api/b2b/files/:id', async (c) => {
     need(c, 'b2b.admin');
