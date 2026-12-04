@@ -20,6 +20,9 @@ export function describeChanges(current, body, fields) {
     : { field: k, from: String(current?.[k] ?? ''), to: String(body[k] ?? '') }));
 }
 
+// Секрет у журналі — лише довжина й останні 4 символи (щоб звірити, не розкриваючи).
+export const secretTail = (v) => (v ? `…${String(v).slice(-4)} (${String(v).length} симв.)` : 'порожньо');
+
 export async function logAudit(db, { user, kind, refId = '', action, changes = [] }) {
   await db.run(
     `INSERT INTO audit_log (at, user_id, user_name, kind, ref_id, action, changes) VALUES (?, ?, ?, ?, ?, ?, ?)`,

@@ -2336,6 +2336,7 @@ function changedFields(current, body, fields) {
 function describeChanges(current, body, fields) {
   return fields.map((k) => IMAGES.has(k) ? { field: k, from: current?.[k] ? "\u0454" : "\u043D\u0435\u043C\u0430\u0454", to: body[k] ? "\u043D\u043E\u0432\u0435 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F" : "\u043F\u0440\u0438\u0431\u0440\u0430\u043D\u043E" } : { field: k, from: String(current?.[k] ?? ""), to: String(body[k] ?? "") });
 }
+var secretTail = (v) => v ? `\u2026${String(v).slice(-4)} (${String(v).length} \u0441\u0438\u043C\u0432.)` : "\u043F\u043E\u0440\u043E\u0436\u043D\u044C\u043E";
 async function logAudit(db, { user, kind, refId = "", action, changes = [] }) {
   await db.run(
     `INSERT INTO audit_log (at, user_id, user_name, kind, ref_id, action, changes) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -2610,6 +2611,14 @@ function mountRefs(app, { db, fetchFn, shared: shared2 = {} }) {
     if (body.lpcrm_proxy_url !== void 0 && String(body.lpcrm_proxy_url).trim() && !/^https:\/\/[^\s/?#]+\/\S*$/i.test(String(body.lpcrm_proxy_url).trim())) throw fail(400, "\u0410\u0434\u0440\u0435\u0441\u0430 \u043F\u0440\u043E\u043A\u0441\u0456 \u043C\u0430\u0454 \u043F\u043E\u0447\u0438\u043D\u0430\u0442\u0438\u0441\u044F \u0437 https://, \u043D\u0430\u043F\u0440. https://lp.ecovent-expert.com.ua/lp-proxy.php");
     if (body.lpcrm_proxy_key !== void 0 && body.lpcrm_proxy_key !== MASK && String(body.lpcrm_proxy_key).trim() && String(body.lpcrm_proxy_key).trim().length < 24) throw fail(400, "\u041A\u043B\u044E\u0447 \u043F\u0440\u043E\u043A\u0441\u0456 \u2014 \u0449\u043E\u043D\u0430\u0439\u043C\u0435\u043D\u0448\u0435 24 \u0441\u0438\u043C\u0432\u043E\u043B\u0438 (\u043D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C \xAB\u0417\u0433\u0435\u043D\u0435\u0440\u0443\u0432\u0430\u0442\u0438\xBB).");
     if (body.lpcrm_proxy_url !== void 0 || body.lpcrm_proxy_key !== void 0) delete shared2.lpProxy;
+    const LP_LOG = { lpcrm_subdomain: 0, lpcrm_key: 1, lpcrm_proxy_url: 0, lpcrm_proxy_key: 1 };
+    const lpChanges = [];
+    for (const k of Object.keys(LP_LOG).filter((x) => allowed.includes(x) && body[x] !== void 0 && body[x] !== MASK)) {
+      const old = (await db.get(`SELECT value FROM settings WHERE key = ?`, [k]))?.value || "";
+      const nv = String(body[k]).trim();
+      if (old !== nv) lpChanges.push({ field: k, from: LP_LOG[k] ? secretTail(old) : old, to: LP_LOG[k] ? secretTail(nv) : nv });
+    }
+    if (lpChanges.length) await logAudit(db, { user: c.get("user"), kind: "settings", refId: "lpcrm", action: "\u0437\u043C\u0456\u043D\u0435\u043D\u043E \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F LP-CRM", changes: lpChanges });
     for (const k of allowed) {
       if (body[k] === void 0 || body[k] === MASK) continue;
       await db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [
@@ -8905,6 +8914,16 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       const key = String(b.in_key).trim();
       if (key && !/^[A-Za-z0-9]{16,64}$/.test(key)) throw fail(400, "\u0412\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447 API \u2014 \u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438 \u0439 \u0446\u0438\u0444\u0440\u0438 (\u044F\u043A \u0443 LP-CRM \u2192 \u0406\u043D\u0442\u0435\u0433\u0440\u0430\u0446\u0456\u0457 \u2192 Landing page).");
       st.push(set("lpcrm_in_key", key));
+      const old = (await db.get(`SELECT value FROM settings WHERE key = 'lpcrm_in_key'`))?.value || "";
+      if (old !== key) {
+        await logAudit(db, {
+          user: c.get("user"),
+          kind: "settings",
+          refId: "lpcrm_in_key",
+          action: "\u0437\u043C\u0456\u043D\u0435\u043D\u043E \u0432\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447 API LP-CRM (B2B \u2192 \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F CRM)",
+          changes: [{ field: "lpcrm_in_key", from: secretTail(old), to: secretTail(key) }]
+        });
+      }
     }
     await db.batch(st);
     return c.json({ ok: true });

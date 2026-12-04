@@ -186,6 +186,10 @@ assert.equal(cfg.in_key_tail, '32 символів, закінчується н�
 assert.equal((await req('GET', '/api/bootstrap')).settings.lpcrm_in_key, '••••••', 'і в загальних налаштуваннях — маска');
 await req('PUT', '/api/b2b/crm-settings', { ...cfg, on: true, office: '7' }); // маска не перезаписує ключ
 assert.equal((await db.get(`SELECT value FROM settings WHERE key = 'lpcrm_in_key'`)).value, 'abcdef0123456789abcdef0123456789');
+const keyLog = await db.all(`SELECT action, changes FROM audit_log WHERE ref_id = 'lpcrm_in_key'`);
+assert.equal(keyLog.length, 1, 'зміна ключа — у журналі змін; збереження без зміни ключа — ні');
+assert.match(keyLog[0].action, /вхідний ключ API LP-CRM/);
+assert.deepEqual(JSON.parse(keyLog[0].changes)[0], { field: 'lpcrm_in_key', from: 'порожньо', to: '…6789 (32 симв.)' }, 'лише кінець ключа, не сам ключ');
 const fakeLabel = (oid) => db.run(`INSERT INTO b2b_files (order_id, kind, name, mime, size, parts, created_by, created_at) VALUES (?, 'label', 'l.pdf', 'application/pdf', 1, 0, 't', '2026-10-26')`, [oid]);
 // відмова CRM (немає дозволу) → замовлення лишається «Нове», можна повторити
 addReply = { status: 'error', message: 'Access denied for method addNewOrder' };
