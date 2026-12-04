@@ -52,6 +52,8 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
       ttnField: TTN_FIELDS.includes(s.b2b_crm_ttn_field) && s.b2b_crm_ttn_field !== 'delivery_adress' ? s.b2b_crm_ttn_field : '',
       site: s.b2b_crm_site || '',
       hasInKey: !!s.lpcrm_in_key,
+      // Кінець ключа — щоб звірити з LP-CRM, не показуючи сам ключ.
+      inKeyTail: s.lpcrm_in_key ? `${String(s.lpcrm_in_key).length} символів, закінчується на …${String(s.lpcrm_in_key).slice(-4)}` : '',
       creds,
       addCreds: { subdomain: creds.subdomain, key: s.lpcrm_in_key || creds.key },
     };
@@ -61,7 +63,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     const k = await crmConfig();
     return c.json({
       on: k.on, office: k.office, delivery: k.delivery, pickup_delivery: k.pickupDelivery, payment: k.payment, payment_paid: k.paymentPaid, notification: k.notification, ttn_field: k.ttnField, site: k.site,
-      in_key: k.hasInKey ? MASK : '', ready: !!(k.creds.subdomain && k.creds.key),
+      in_key: k.hasInKey ? MASK : '', in_key_tail: k.inKeyTail, ready: !!(k.creds.subdomain && k.creds.key),
     });
   });
   app.put('/api/b2b/crm-settings', async (c) => {

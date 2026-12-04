@@ -182,6 +182,7 @@ assert.equal((await req('GET', '/api/b2b/crm-settings')).office, '27', 'відд
 await req('PUT', '/api/b2b/crm-settings', { on: true, office: '7', in_key: 'abcdef0123456789abcdef0123456789', delivery: '3', ttn_field: 'additional_2' });
 const cfg = await req('GET', '/api/b2b/crm-settings');
 assert.equal(cfg.in_key, '••••••', 'вхідний ключ не показується');
+assert.equal(cfg.in_key_tail, '32 символів, закінчується на …6789', 'для звірки — лише довжина й кінець ключа');
 assert.equal((await req('GET', '/api/bootstrap')).settings.lpcrm_in_key, '••••••', 'і в загальних налаштуваннях — маска');
 await req('PUT', '/api/b2b/crm-settings', { ...cfg, on: true, office: '7' }); // маска не перезаписує ключ
 assert.equal((await db.get(`SELECT value FROM settings WHERE key = 'lpcrm_in_key'`)).value, 'abcdef0123456789abcdef0123456789');

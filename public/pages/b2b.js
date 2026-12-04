@@ -1277,7 +1277,7 @@ export function createB2bPages(ctx = {}) {
       const TTN_F = { '': 'ніде більше', additional_2: 'Додаткове поле 2', additional_3: 'Додаткове поле 3', additional_4: 'Додаткове поле 4' };
       const m = modal('Передача замовлень у LP-CRM', `<form id="crmF" class="form-stack">
           <label class="f"><span>Вхідний ключ API (LP-CRM → Інтеграції → Landing page, рядок 'key')</span>
-            <input name="in_key" value="${esc(cfg.in_key)}" autocomplete="off" placeholder="${cfg.in_key ? '' : 'порожньо — використовується основний ключ'}"></label>
+            <input name="in_key" value="${esc(cfg.in_key)}" autocomplete="off" placeholder="${cfg.in_key ? '' : 'порожньо — використовується основний ключ'}">${cfg.in_key_tail ? `<span class="small muted">Збережений ключ: ${esc(cfg.in_key_tail)}. Звірте з «Вхідним ключем API» в LP-CRM; якщо інший — вставте ключ із LP-CRM.</span>` : ''}</label>
           <div class="grid2"><label class="f"><span>ID відділу B2B *</span><input name="office" value="${esc(cfg.office)}" inputmode="numeric"></label>
             <label class="f"><span>ID позначки (необов’язково)</span><input name="notification" value="${esc(cfg.notification)}" inputmode="numeric"></label></div>
           <div class="grid2"><label class="f"><span>ID виду доставки (Нова пошта — 1)</span><input name="delivery" value="${esc(cfg.delivery)}" inputmode="numeric"></label>
