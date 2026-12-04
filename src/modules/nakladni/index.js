@@ -2,7 +2,7 @@
 // (ФОП з чека Checkbox, поля 1, відділу або вручну), версії та історія, діагностика LP-CRM.
 // Для інших модулів віддає loadOrder (замовлення з CRM) — ним користуються рахунки.
 import { fail, need, nowIso, userName, parseTpl, hash, kyivDay, loadSettings } from '../../core/common.js';
-import { getOrder, getProducts, diagnose, getStatuses, getOrderCodesByStatus, getOrdersBatch, lpcrmBusy } from '../../integrations/lpcrm.js';
+import { getOrder, getProducts, diagnose, getStatuses, call, phpSerialize, phpUrlencode, getOrderCodesByStatus, getOrdersBatch, lpcrmBusy } from '../../integrations/lpcrm.js';
 import { findReceiptByRef, findReceiptForOrder, hasCheckbox } from '../../integrations/checkbox.js';
 import { normalizeOrder, applyEdits } from './normalize.js';
 import { DEMO_ORDER } from './demo.js';
@@ -77,6 +77,21 @@ export function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {}, 
     } catch (e) {
       if (e.pending) throw e;
       out.lpcrm = String(e.message || e).slice(0, 300);
+    }
+    // Той самий запит на читання статусів, але з полями, як у створенні замовлення (PHP serialize, кирилиця).
+    // Замовлення не створює. Якщо звичайне читання проходить, а це — ні, тіло запиту псує проксі чи захист хостингу.
+    if (out.ok) {
+      try {
+        const raw = await call(fetchFn, s.lpcrm_subdomain, s.lpcrm_key, 'getStatuses', {
+          order_id: '0', country: 'UA', bayer_name: 'Тест перевірки', comment: 'Перевірка — не замовлення',
+          sender: phpUrlencode(phpSerialize({ HTTP_HOST: 'ecovent-nakladni.pages.dev', REQUEST_URI: '/b2b' })),
+          products: phpUrlencode(phpSerialize([{ product_id: '1', price: '1', count: '1' }])),
+        });
+        out.like_order = raw?.status === 'ok' ? 'ok' : String(raw?.message || (typeof raw?.data === 'string' ? raw.data : JSON.stringify(raw))).slice(0, 200);
+      } catch (e) {
+        if (e.pending) throw e;
+        out.like_order = String(e.message || e).slice(0, 200);
+      }
     }
     return c.json(out);
   });

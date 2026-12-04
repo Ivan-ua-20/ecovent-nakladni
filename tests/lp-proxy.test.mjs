@@ -52,7 +52,9 @@ r = await req('POST', '/api/lpcrm/proxy-test');
 assert.deepEqual([r.j.proxy, r.j.ip, r.j.ok], [true, '185.68.16.200', true], JSON.stringify(r.j));
 assert.match(r.j.lpcrm, /статусів 2/);
 assert.ok(!seen.some((x) => /lp-crm\.biz/.test(x.url)), 'жодного запиту напряму до LP-CRM');
-assert.equal(seen.filter((x) => x.url === PX).length, 2);
+assert.equal(seen.filter((x) => x.url === PX).length, 3, 'IP, статуси і статуси з даними, як у замовленні');
+assert.equal(r.j.like_order, 'ok', 'запит із даними, як у замовленні, теж проходить');
+assert.match(String(seen.at(-1).body), /products=a%253A1%253A%257B/, 'з PHP serialize, як в addNewOrder');
 
 // неправильний ключ у файлі — зрозуміла підказка
 await db.run(`UPDATE settings SET value = ? WHERE key = 'lpcrm_proxy_key'`, ['z'.repeat(48)]);
