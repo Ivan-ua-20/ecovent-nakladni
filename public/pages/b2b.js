@@ -1462,7 +1462,7 @@ export function createB2bPages(ctx = {}) {
             ${files.length ? files.map((f) => `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
               <a class="btn sm" href="/api/b2b/files/${f.id}" target="_blank" rel="noopener">📎 ${esc(f.kind_name)}: ${esc(f.name)}</a>
               <span class="small muted">${fileSize(f.size)} · ${esc(fmtDateTime(f.created_at))}</span>
-              ${f.kind === 'label' ? (f.ttn ? `<span class="badge ok" title="Сервіс знайшов у файлі номер ТТН Нової пошти">✓ ТТН ${esc(f.ttn)}</span>` : (f.mime || '').includes('pdf') ? '<span class="badge warn" title="У файлі не знайдено номера ТТН — відкрийте й перевірте">ТТН у файлі не знайдено</span>' : '')
+              ${f.kind === 'label' ? (f.ttn ? `<span class="badge ok" title="Сервіс знайшов у файлі номер ТТН Нової пошти">✓ ТТН ${esc(f.ttn)}</span>` : (f.mime || '').includes('pdf') ? `<span class="badge warn" title="У файлі не знайдено номера ТТН — відкрийте й перевірте">ТТН у файлі не знайдено</span> <button class="btn sm" data-frecheck="${f.id}" title="Сервіс ще раз прочитає файл і пошукає номер ТТН">Перевірити ще раз</button>` : '')
                 : closed ? '' : `<button class="btn sm" data-flabel="${f.id}" title="Сервіс перевірить, що у файлі є ТТН Нової пошти">Це маркування</button>`}
               <button class="btn sm danger" data-fdel="${f.id}" aria-label="Видалити файл">✕</button></div>`).join('') : '<div class="small muted">Файлів ще немає (маркування додає партнер).</div>'}
             ${closed ? '' : `<div class="btn-row">
@@ -1525,6 +1525,11 @@ export function createB2bPages(ctx = {}) {
       if (!(await confirmDanger('Позначити файл як маркування?', `«${esc(f?.name || '')}» стане маркуванням замовлення ${esc(o.number)}. Сервіс перевірить, що у файлі є номер ТТН Нової пошти${o.ttn ? ` ${esc(o.ttn)}` : ''}, і надішле маркування в групу маркувань.`, 'Так, це маркування'))) return;
       b.disabled = true;
       try { const r = await api('POST', `/api/b2b/files/${b.dataset.flabel}/label`); toast(`Маркування перевірено: ТТН ${r.ttn}${r.warnings?.length ? `. ⚠️ ${r.warnings.join('; ')}` : ''}`, !!r.warnings?.length); re(); }
+      catch (er) { toast(er.message, true); b.disabled = false; }
+    }));
+    $$('[data-frecheck]').forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      try { const r = await api('POST', `/api/b2b/files/${b.dataset.frecheck}/recheck`); toast(`Знайдено ТТН ${r.ttn}${r.warnings?.length ? `. ⚠️ ${r.warnings.join('; ')}` : ''}`, !!r.warnings?.length); re(); }
       catch (er) { toast(er.message, true); b.disabled = false; }
     }));
     $('#clDel').onclick = async () => {
