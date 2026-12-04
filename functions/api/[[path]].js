@@ -3136,6 +3136,15 @@ function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {
       if (e.pending) throw e;
       out.lpcrm = String(e.message || e).slice(0, 300);
     }
+    if (s3.lpcrm_in_key && s3.lpcrm_in_key !== s3.lpcrm_key) {
+      try {
+        const raw2 = await call(fetchFn, s3.lpcrm_subdomain, s3.lpcrm_in_key, "getStatuses", {});
+        out.in_key = raw2?.status === "ok" ? "\u0412\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447 LP-CRM \u043F\u0440\u0438\u0439\u043C\u0430\u0454" : `\u0412\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447: LP-CRM \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u043B\u0430 \xAB${String(raw2?.message || (typeof raw2?.data === "string" ? raw2.data : JSON.stringify(raw2))).slice(0, 200)}\xBB`;
+      } catch (e) {
+        if (e.pending) throw e;
+        out.in_key = `\u0412\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447: ${String(e.message || e).slice(0, 200)}`;
+      }
+    }
     return c.json(out);
   });
   app.get("/api/lpcrm/raw/:orderId", async (c) => {
