@@ -1443,6 +1443,26 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     return c.json({ ok: true, ttn: info.ttn, warnings: r?.warnings || [] });
   });
 
+  // Повторна перевірка вже завантаженого маркування, у якому раніше не знайшли ТТН (наприклад, повна експрес-накладна НП).
+  // Лише оновлює ТТН файлу; невідповідність замовленню чи інше замовлення з цим маркуванням — попередження, не помилка.
+  app.post('/api/b2b/files/:id/recheck', async (c) => {
+    need(c, 'b2b.admin');
+    const f = await db.get(`SELECT * FROM b2b_files WHERE id = ?`, [c.req.param('id')]);
+    if (!f) throw fail(404, 'Файл не знайдено — оновіть сторінку.');
+    if (f.kind !== 'label') throw fail(400, 'Повторно перевіряється лише маркування.');
+    const bytes = await fileBytes(f);
+    const info = await labelInfo(bytes);
+    if (!info.ttn) throw fail(400, `У файлі «${f.name}» і далі не знайдено номера ТТН Нової пошти. Відкрийте файл і перевірте, що це маркування або експрес-накладна НП.`);
+    const o = await orderOf(f.order_id);
+    await db.run(`UPDATE b2b_files SET hash = ?, ttn = ? WHERE id = ?`, [info.hash, info.ttn, f.id]);
+    await log(o.id, c.get('user'), `маркування «${f.name}» перевірено повторно: ТТН ${info.ttn}`);
+    const warnings = [];
+    if (o.ttn && info.ttn !== o.ttn) warnings.push(`у файлі ТТН ${info.ttn}, а в замовленні — ${o.ttn}`);
+    const dup = await labelDup(info, o.id);
+    if (dup) warnings.push(dupText(dup));
+    return c.json({ ok: true, ttn: info.ttn, warnings });
+  });
+
   app.get('/api/b2b/files/:id', async (c) => {
     need(c, 'b2b.admin');
     const f = await db.get(`SELECT * FROM b2b_files WHERE id = ?`, [c.req.param('id')]);

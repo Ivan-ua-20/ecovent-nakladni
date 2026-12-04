@@ -226,9 +226,12 @@ export function parseBasDoc(text) {
 // Маркування Нової пошти: ТТН, телефон і ПІБ одержувача, № замовлення Розетки (РОЗ…).
 export function parseNpLabel(text) {
   const t = String(text || '');
-  // ТТН: 14 цифр із 20/59, на маркуванні групами «20 4005 5698 2593» (інколи з переносом рядка).
-  const ttn = (/(?<![\d ])((?:20|59)(?:[ \n]?\d){12})(?![ \n]?\d)/.exec(t)?.[1] || '').replace(/\D/g, '');
-  const phones = [...t.matchAll(/(?<!\d)(0\d{2})[ -]?(\d{3})[ -]?(\d{2})[ -]?(\d{2})(?!\d)/g)].map((m) => `38${m[1]}${m[2]}${m[3]}${m[4]}`);
+  // ТТН: 14 цифр із 20/59, на маркуванні групами «20 4005 5698 2593» (інколи з переносом рядка),
+  // в експрес-накладній — суцільно «№ 20451607223488» (спершу шукаємо таке написання: воно найнадійніше).
+  const ttn = (/(?<!\d)((?:20|59)\d{12})(?!\d)/.exec(t)?.[1]
+    || /(?<![\d ])((?:20|59)(?:[ \n]?\d){12})(?![ \n]?\d)/.exec(t)?.[1] || '').replace(/\D/g, '');
+  // Телефони: «067 290 79 92» на маркуванні або «380672907992» в експрес-накладній.
+  const phones = [...t.matchAll(/(?<!\d)(?:\+?38)?(0\d{2})[ -]?(\d{3})[ -]?(\d{2})[ -]?(\d{2})(?!\d)/g)].map((m) => `38${m[1]}${m[2]}${m[3]}${m[4]}`);
   const lines = t.split('\n').map((x) => x.trim());
   // одержувач: рядки між «Приватна особа»/назвою (після «КОМУ:») і адресою «…, Відділення …»
   let recipient = '';
@@ -246,7 +249,23 @@ export function parseNpLabel(text) {
       recipient = name.join(' ').trim();
     }
   }
-  return ttn ? { ttn, phone: phones.at(-1) || '', recipient, address, rozetka: /РОЗ\s?(\d{6,})/.exec(t)?.[1] || '' } : null;
+  // Експрес-накладна (повний бланк НП): розділ «Інформація про Одержувача» — адреса, телефон і ПІБ контактної особи.
+  let phone = phones.at(-1) || '';
+  const rcv = komu < 0 ? lines.findIndex((x) => /^Інформація про Одержувача$/i.test(x)) : -1;
+  if (rcv >= 0) {
+    const sec = lines.slice(rcv + 1, rcv + 30);
+    const end = sec.findIndex((x) => /^Інформація про відправлення$/i.test(x));
+    const part = end >= 0 ? sec.slice(0, end) : sec;
+    const at = (re) => part.findIndex((x) => re.test(x));
+    const fio = at(/^П\.І\.Б\. контактної особи/i);
+    if (fio >= 0 && part[fio + 1]) recipient = part[fio + 1];
+    const adr = at(/^Адреса \(куди/i);
+    const tel = at(/^Телефон$/i);
+    if (adr >= 0) address = part.slice(adr + 1, tel > adr ? tel : adr + 3).join(' ').replace(/\s+/g, ' ').trim();
+    const p = tel >= 0 ? /^(?:\+?38)?(0\d{9})$/.exec((part[tel + 1] || '').replace(/[\s-]/g, '')) : null;
+    if (p) phone = `38${p[1]}`;
+  }
+  return ttn ? { ttn, phone, recipient, address, rozetka: /РОЗ\s?(\d{6,})/.exec(t)?.[1] || '' } : null;
 }
 
 // Підказки з назви файлу або підпису: № замовлення B2B, тип і № документа.

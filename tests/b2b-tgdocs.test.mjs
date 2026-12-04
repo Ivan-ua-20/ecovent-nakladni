@@ -5,7 +5,7 @@ import { openDb } from '../src/core/db-node.js';
 import { migrate } from '../src/migrate.js';
 import { createApp } from '../src/app.js';
 import { pdfText, parseBasDoc, parseNpLabel, sameName, hintsOf } from '../src/integrations/pdftext.js';
-import { miniPdf, basDoc, npLabel } from './helpers/mini-pdf.mjs';
+import { miniPdf, basDoc, npLabel, npExpress } from './helpers/mini-pdf.mjs';
 
 // ---------- 1. Розбір документів ----------
 const inv = parseBasDoc(await pdfText(miniPdf(basDoc({ number: '110', buyer: 'Рубан Ольга Олександрівна ФОП', items: [{ name: 'Осушувач Evoair Dryora 12, 12 л/24 год,|датчик вологості', qty: 2, price: 900 }] }))));
@@ -261,5 +261,17 @@ assert.equal((await listOf()).labels, 1, 'у списку — маркуванн
 await assert.rejects(req('POST', `/api/b2b/files/${goodId}/label`), /уже позначено/);
 const otherTtn = await upAdm(miniPdf(npLabel({ ttn: '20451600000001', phone: '050 222 33 44' })), 'other.pdf');
 await assert.rejects(req('POST', `/api/b2b/files/${otherTtn}/label`), /іншої посилки/, 'ТТН не збігається із замовленням — ні');
+
+// ---------- 9. Повна експрес-накладна НП як маркування; повторна перевірка старого файлу ----------
+const ex = parseNpLabel(await pdfText(miniPdf(npExpress({ ttn: '20451607223499' }))));
+assert.deepEqual(ex, { ttn: '20451607223499', phone: '380502223344', recipient: 'Сидоренко Іван', address: 'м. Подільськ, Мобільне відділення №1: вул. Соборна, 194а', rozetka: '' });
+const exId = await upAdm(miniPdf(npExpress({ ttn: '20451607223488' })), 'TTN_Document 20451607223488.pdf');
+await db.run(`UPDATE b2b_files SET kind = 'label', ttn = '' WHERE id = ?`, [exId]); // як завантажене до виправлення
+await assert.rejects(req('POST', `/api/b2b/files/${fakeId}/recheck`), /лише маркування/);
+const rc = await req('POST', `/api/b2b/files/${exId}/recheck`);
+assert.equal(rc.ttn, '20451607223488');
+assert.deepEqual(rc.warnings, [], 'та сама ТТН у тому ж замовленні — без попереджень');
+d2 = await req('GET', `/api/b2b/orders/${cl2.id}`);
+assert.equal(d2.files.find((f) => f.id === exId).ttn, '20451607223488');
 
 console.log('OK — Telegram: рахунки й накладні особисто боту, маркування з групи партнера, група маркувань');

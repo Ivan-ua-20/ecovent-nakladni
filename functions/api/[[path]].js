@@ -6983,8 +6983,8 @@ function parseBasDoc(text) {
 }
 function parseNpLabel(text) {
   const t = String(text || "");
-  const ttn = (/(?<![\d ])((?:20|59)(?:[ \n]?\d){12})(?![ \n]?\d)/.exec(t)?.[1] || "").replace(/\D/g, "");
-  const phones = [...t.matchAll(/(?<!\d)(0\d{2})[ -]?(\d{3})[ -]?(\d{2})[ -]?(\d{2})(?!\d)/g)].map((m) => `38${m[1]}${m[2]}${m[3]}${m[4]}`);
+  const ttn = (/(?<!\d)((?:20|59)\d{12})(?!\d)/.exec(t)?.[1] || /(?<![\d ])((?:20|59)(?:[ \n]?\d){12})(?![ \n]?\d)/.exec(t)?.[1] || "").replace(/\D/g, "");
+  const phones = [...t.matchAll(/(?<!\d)(?:\+?38)?(0\d{2})[ -]?(\d{3})[ -]?(\d{2})[ -]?(\d{2})(?!\d)/g)].map((m) => `38${m[1]}${m[2]}${m[3]}${m[4]}`);
   const lines = t.split("\n").map((x) => x.trim());
   let recipient = "";
   let address = "";
@@ -7004,7 +7004,22 @@ function parseNpLabel(text) {
       recipient = name.join(" ").trim();
     }
   }
-  return ttn ? { ttn, phone: phones.at(-1) || "", recipient, address, rozetka: /РОЗ\s?(\d{6,})/.exec(t)?.[1] || "" } : null;
+  let phone = phones.at(-1) || "";
+  const rcv = komu < 0 ? lines.findIndex((x) => /^Інформація про Одержувача$/i.test(x)) : -1;
+  if (rcv >= 0) {
+    const sec = lines.slice(rcv + 1, rcv + 30);
+    const end = sec.findIndex((x) => /^Інформація про відправлення$/i.test(x));
+    const part = end >= 0 ? sec.slice(0, end) : sec;
+    const at = (re) => part.findIndex((x) => re.test(x));
+    const fio2 = at(/^П\.І\.Б\. контактної особи/i);
+    if (fio2 >= 0 && part[fio2 + 1]) recipient = part[fio2 + 1];
+    const adr = at(/^Адреса \(куди/i);
+    const tel = at(/^Телефон$/i);
+    if (adr >= 0) address = part.slice(adr + 1, tel > adr ? tel : adr + 3).join(" ").replace(/\s+/g, " ").trim();
+    const p = tel >= 0 ? /^(?:\+?38)?(0\d{9})$/.exec((part[tel + 1] || "").replace(/[\s-]/g, "")) : null;
+    if (p) phone = `38${p[1]}`;
+  }
+  return ttn ? { ttn, phone, recipient, address, rozetka: /РОЗ\s?(\d{6,})/.exec(t)?.[1] || "" } : null;
 }
 function hintsOf(str4) {
   const s3 = String(str4 || "");
@@ -8519,6 +8534,23 @@ ${link(c, `porders/${o.id}`)}`);
     await log(o.id, c.get("user"), `\u0444\u0430\u0439\u043B \xAB${f.name}\xBB \u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \u044F\u043A \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F (\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E: \u0422\u0422\u041D ${info.ttn})`);
     const r = await hooks.afterLabel?.(o, { ...f, kind: "label", bytes }, c.get("user"));
     return c.json({ ok: true, ttn: info.ttn, warnings: r?.warnings || [] });
+  });
+  app.post("/api/b2b/files/:id/recheck", async (c) => {
+    need(c, "b2b.admin");
+    const f = await db.get(`SELECT * FROM b2b_files WHERE id = ?`, [c.req.param("id")]);
+    if (!f) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u2014 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
+    if (f.kind !== "label") throw fail(400, "\u041F\u043E\u0432\u0442\u043E\u0440\u043D\u043E \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u044F\u0454\u0442\u044C\u0441\u044F \u043B\u0438\u0448\u0435 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F.");
+    const bytes = await fileBytes(f);
+    const info = await labelInfo(bytes);
+    if (!info.ttn) throw fail(400, `\u0423 \u0444\u0430\u0439\u043B\u0456 \xAB${f.name}\xBB \u0456 \u0434\u0430\u043B\u0456 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u043D\u043E\u043C\u0435\u0440\u0430 \u0422\u0422\u041D \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438. \u0412\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 \u0444\u0430\u0439\u043B \u0456 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435, \u0449\u043E \u0446\u0435 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u0430\u0431\u043E \u0435\u043A\u0441\u043F\u0440\u0435\u0441-\u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0430 \u041D\u041F.`);
+    const o = await orderOf(f.order_id);
+    await db.run(`UPDATE b2b_files SET hash = ?, ttn = ? WHERE id = ?`, [info.hash, info.ttn, f.id]);
+    await log(o.id, c.get("user"), `\u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \xAB${f.name}\xBB \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E \u043F\u043E\u0432\u0442\u043E\u0440\u043D\u043E: \u0422\u0422\u041D ${info.ttn}`);
+    const warnings = [];
+    if (o.ttn && info.ttn !== o.ttn) warnings.push(`\u0443 \u0444\u0430\u0439\u043B\u0456 \u0422\u0422\u041D ${info.ttn}, \u0430 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 \u2014 ${o.ttn}`);
+    const dup = await labelDup(info, o.id);
+    if (dup) warnings.push(dupText(dup));
+    return c.json({ ok: true, ttn: info.ttn, warnings });
   });
   app.get("/api/b2b/files/:id", async (c) => {
     need(c, "b2b.admin");
