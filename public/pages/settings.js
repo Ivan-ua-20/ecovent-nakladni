@@ -147,7 +147,7 @@ async function viewSettings() {
     try {
       const r = await api('POST', '/api/lpcrm/proxy-test');
       out.innerHTML = `${r.proxy ? (r.ip ? `<div>✅ Проксі працює, IP хостингу: <b>${esc(r.ip)}</b></div>` : `<div class="alert bad small">${esc(r.ip_error || 'Проксі не відповідає')}</div>`) : '<div class="muted">Проксі не задано — запити йдуть напряму.</div>'}
-        <div>${r.ok ? `✅ ${esc(r.lpcrm)}` : `❌ LP-CRM: ${esc(r.lpcrm)}${/403/.test(r.lpcrm) && r.ip ? '<br>LP-CRM блокує і цю IP-адресу — замовте «Виділений IP» для піддомену на хостингу й перевірте ще раз.' : ''}`}</div>`;
+        <div>${r.ok ? `✅ ${esc(r.lpcrm)}` : `❌ LP-CRM: ${esc(r.lpcrm)}${/403/.test(r.lpcrm) && r.ip ? '<br>LP-CRM блокує і цю IP-адресу — замовте «Виділений IP» для піддомену на хостингу й перевірте ще раз.' : ''}`}</div>${r.like_order ? (r.like_order === 'ok' ? '<div>✅ Запит із даними, як у замовленні, проходить через проксі</div>' : `<div>❌ Запит із даними, як у замовленні, не проходить: ${esc(r.like_order)}<br>Ймовірно, захист хостингу (WAF / mod_security) змінює такі запити до проксі — попросіть хостинг вимкнути його для файлу lp-proxy.php.</div>`) : ''}`;
     } catch (er) { out.textContent = er.message; }
     e.target.disabled = false;
   };

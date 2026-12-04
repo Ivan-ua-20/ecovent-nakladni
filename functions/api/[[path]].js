@@ -3136,6 +3136,22 @@ function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {
       if (e.pending) throw e;
       out.lpcrm = String(e.message || e).slice(0, 300);
     }
+    if (out.ok) {
+      try {
+        const raw2 = await call(fetchFn, s3.lpcrm_subdomain, s3.lpcrm_key, "getStatuses", {
+          order_id: "0",
+          country: "UA",
+          bayer_name: "\u0422\u0435\u0441\u0442 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438",
+          comment: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430 \u2014 \u043D\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F",
+          sender: phpUrlencode(phpSerialize({ HTTP_HOST: "ecovent-nakladni.pages.dev", REQUEST_URI: "/b2b" })),
+          products: phpUrlencode(phpSerialize([{ product_id: "1", price: "1", count: "1" }]))
+        });
+        out.like_order = raw2?.status === "ok" ? "ok" : String(raw2?.message || (typeof raw2?.data === "string" ? raw2.data : JSON.stringify(raw2))).slice(0, 200);
+      } catch (e) {
+        if (e.pending) throw e;
+        out.like_order = String(e.message || e).slice(0, 200);
+      }
+    }
     return c.json(out);
   });
   app.get("/api/lpcrm/raw/:orderId", async (c) => {
