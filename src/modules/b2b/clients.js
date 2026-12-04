@@ -10,6 +10,7 @@
 import { fail, need, nowIso, loadSettings, MASK } from '../../core/common.js';
 import { crmTone } from './crm-tone.js';
 import { can } from '../../core/auth.js';
+import { logAudit, secretTail } from '../../core/requisites.js';
 import { addNewOrder, getOrdersBatch, getStatuses, phpSerialize, phpUrlencode } from '../../integrations/lpcrm.js';
 import { CLIENT_STATUS, ORDER_STATUS, CLOSED_SQL, payState, orderNo, overdueDays } from './orders.js';
 import { listFilter } from './filters.js';
@@ -92,6 +93,11 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
       const key = String(b.in_key).trim();
       if (key && !/^[A-Za-z0-9]{16,64}$/.test(key)) throw fail(400, 'Вхідний ключ API — латинські літери й цифри (як у LP-CRM → Інтеграції → Landing page).');
       st.push(set('lpcrm_in_key', key));
+      const old = (await db.get(`SELECT value FROM settings WHERE key = 'lpcrm_in_key'`))?.value || '';
+      if (old !== key) {
+        await logAudit(db, { user: c.get('user'), kind: 'settings', refId: 'lpcrm_in_key', action: 'змінено вхідний ключ API LP-CRM (B2B → Налаштування CRM)',
+          changes: [{ field: 'lpcrm_in_key', from: secretTail(old), to: secretTail(key) }] });
+      }
     }
     await db.batch(st);
     return c.json({ ok: true });

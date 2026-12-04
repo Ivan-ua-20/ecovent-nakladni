@@ -6,7 +6,7 @@ import { MASK, fail, need, parseTpl, loadSettings } from '../../core/common.js';
 const noTel = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !k.startsWith('binotel_') && !k.startsWith('chk_')));
 import { DEFAULT_WARNING } from '../../core/schema.js';
 import { checkImages } from '../../core/validate.js';
-import { FOP_REQUISITES, REQUISITES_DENIED, changedFields, describeChanges, logAudit } from '../../core/requisites.js';
+import { FOP_REQUISITES, REQUISITES_DENIED, changedFields, describeChanges, logAudit, secretTail } from '../../core/requisites.js';
 import { hasCheckbox, testCheckbox } from '../../integrations/checkbox.js';
 
 const SECRET_FOP_FIELDS = ['checkbox_password', 'checkbox_pin', 'checkbox_license'];
@@ -74,6 +74,15 @@ export function mountRefs(app, { db, fetchFn, shared = {} }) {
     if (body.lpcrm_proxy_url !== undefined && String(body.lpcrm_proxy_url).trim() && !/^https:\/\/[^\s/?#]+\/\S*$/i.test(String(body.lpcrm_proxy_url).trim())) throw fail(400, 'Адреса проксі має починатися з https://, напр. https://lp.ecovent-expert.com.ua/lp-proxy.php');
     if (body.lpcrm_proxy_key !== undefined && body.lpcrm_proxy_key !== MASK && String(body.lpcrm_proxy_key).trim() && String(body.lpcrm_proxy_key).trim().length < 24) throw fail(400, 'Ключ проксі — щонайменше 24 символи (натисніть «Згенерувати»).');
     if (body.lpcrm_proxy_url !== undefined || body.lpcrm_proxy_key !== undefined) delete shared.lpProxy;
+    // Журнал змін LP-CRM: піддомен, адреса проксі — як є; ключі — лише кінець.
+    const LP_LOG = { lpcrm_subdomain: 0, lpcrm_key: 1, lpcrm_proxy_url: 0, lpcrm_proxy_key: 1 };
+    const lpChanges = [];
+    for (const k of Object.keys(LP_LOG).filter((x) => allowed.includes(x) && body[x] !== undefined && body[x] !== MASK)) {
+      const old = (await db.get(`SELECT value FROM settings WHERE key = ?`, [k]))?.value || '';
+      const nv = String(body[k]).trim();
+      if (old !== nv) lpChanges.push({ field: k, from: LP_LOG[k] ? secretTail(old) : old, to: LP_LOG[k] ? secretTail(nv) : nv });
+    }
+    if (lpChanges.length) await logAudit(db, { user: c.get('user'), kind: 'settings', refId: 'lpcrm', action: 'змінено налаштування LP-CRM', changes: lpChanges });
     for (const k of allowed) {
       if (body[k] === undefined || body[k] === MASK) continue;
       await db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [
