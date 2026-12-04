@@ -1462,6 +1462,8 @@ export function createB2bPages(ctx = {}) {
             ${files.length ? files.map((f) => `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
               <a class="btn sm" href="/api/b2b/files/${f.id}" target="_blank" rel="noopener">📎 ${esc(f.kind_name)}: ${esc(f.name)}</a>
               <span class="small muted">${fileSize(f.size)} · ${esc(fmtDateTime(f.created_at))}</span>
+              ${f.kind === 'label' ? (f.ttn ? `<span class="badge ok" title="Сервіс знайшов у файлі номер ТТН Нової пошти">✓ ТТН ${esc(f.ttn)}</span>` : (f.mime || '').includes('pdf') ? '<span class="badge warn" title="У файлі не знайдено номера ТТН — відкрийте й перевірте">ТТН у файлі не знайдено</span>' : '')
+                : closed ? '' : `<button class="btn sm" data-flabel="${f.id}" title="Сервіс перевірить, що у файлі є ТТН Нової пошти">Це маркування</button>`}
               <button class="btn sm danger" data-fdel="${f.id}" aria-label="Видалити файл">✕</button></div>`).join('') : '<div class="small muted">Файлів ще немає (маркування додає партнер).</div>'}
             ${closed ? '' : `<div class="btn-row">
               ${o.no_supply ? '<label class="btn sm">+ Рахунок<input type="file" data-up="invoice" hidden></label><label class="btn sm">+ Накладна<input type="file" data-up="waybill" hidden></label>' : ''}
@@ -1517,6 +1519,13 @@ export function createB2bPages(ctx = {}) {
     $$('[data-fdel]').forEach((b) => (b.onclick = async () => {
       if (!(await confirmDanger('Видалити файл?', 'Партнер більше не зможе його завантажити.', 'Видалити'))) return;
       try { await api('DELETE', `/api/b2b/files/${b.dataset.fdel}`); toast('Видалено'); re(); } catch (er) { toast(er.message, true); }
+    }));
+    $$('[data-flabel]').forEach((b) => (b.onclick = async () => {
+      const f = files.find((x) => String(x.id) === b.dataset.flabel);
+      if (!(await confirmDanger('Позначити файл як маркування?', `«${esc(f?.name || '')}» стане маркуванням замовлення ${esc(o.number)}. Сервіс перевірить, що у файлі є номер ТТН Нової пошти${o.ttn ? ` ${esc(o.ttn)}` : ''}, і надішле маркування в групу маркувань.`, 'Так, це маркування'))) return;
+      b.disabled = true;
+      try { const r = await api('POST', `/api/b2b/files/${b.dataset.flabel}/label`); toast(`Маркування перевірено: ТТН ${r.ttn}${r.warnings?.length ? `. ⚠️ ${r.warnings.join('; ')}` : ''}`, !!r.warnings?.length); re(); }
+      catch (er) { toast(er.message, true); b.disabled = false; }
     }));
     $('#clDel').onclick = async () => {
       if (!(await confirmDanger(`Видалити замовлення ${o.number}?`, `Замовлення піде в «Кошик» (можна відновити); товар повернеться в залишок закупівлі.${o.crm_id ? ` Замовлення № ${o.crm_id} у LP-CRM видаліть вручну.` : ''}`, 'Видалити замовлення'))) return;

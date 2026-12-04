@@ -83,7 +83,7 @@ export function mountB2bTgDocs(app, { db, services, orders, hooks }) {
         o = { ...o, ttn: np.ttn };
       } else if (np.ttn !== o.ttn) warnings.push(`ТТН у маркуванні ${np.ttn} не збігається із замовленням (${o.ttn})`);
       if (np.phone && o.client_phone && np.phone !== o.client_phone) warnings.push(`телефон одержувача ${phoneFmt(np.phone)} ≠ телефон клієнта ${phoneFmt(o.client_phone)}`);
-    }
+    } else if (f.bytes && isPdf(f.bytes)) warnings.push('у файлі не знайдено номера ТТН Нової пошти — перевірте, що це маркування');
     const chat = await labelsChat();
     if (chat) {
       const extra = `${replaced ? ' · <b>оновлено</b>' : ''}${np?.rozetka ? ` · Розетка ${h(np.rozetka)}` : ''}${warnings.length ? `\n⚠️ ${h(warnings.join('; '))}` : ''}`;

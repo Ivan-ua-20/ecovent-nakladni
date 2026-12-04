@@ -1015,7 +1015,8 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     const cs = String(c.req.query('crm_status') || '');
     if (cs) { where.push(`o.status = 'crm' AND o.crm_status = ?`); params.push(cs); }
     const rows = await db.all(
-      `SELECT o.*, s.status AS supply_status, p.name AS partner, (SELECT COUNT(*) FROM b2b_files f WHERE f.order_id = o.id) AS files
+      `SELECT o.*, s.status AS supply_status, p.name AS partner, (SELECT COUNT(*) FROM b2b_files f WHERE f.order_id = o.id) AS files,
+         (SELECT COUNT(*) FROM b2b_files f WHERE f.order_id = o.id AND f.kind = 'label') AS labels
        FROM b2b_orders o LEFT JOIN b2b_orders s ON s.id = o.supply_id JOIN b2b_partners p ON p.id = o.partner_id
        WHERE ${where.join(' AND ')} ORDER BY (o.urgent = 1 AND o.status = 'new') DESC, o.id DESC LIMIT 300`, params,
     );

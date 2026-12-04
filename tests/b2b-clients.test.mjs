@@ -192,6 +192,11 @@ assert.match(await errOf(() => req('POST', `/api/b2b/clients/${c1.id}/crm`)), /A
 d = await req('GET', `/api/b2b/orders/${c1.id}`);
 assert.equal(d.order.status, 'new');
 assert.equal(d.order.crm_sent_at, '');
+assert.doesNotMatch(await errOf(() => req('POST', `/api/b2b/clients/${c1.id}/crm`)), /вхідний ключ/, 'інші відмови — без підказки про ключ');
+// невірний / заборонений ключ → підказка, що перевірити в LP-CRM
+addReply = { status: 'error', message: 'Error CRM API key!' };
+assert.match(await errOf(() => req('POST', `/api/b2b/clients/${c1.id}/crm`)), /Error CRM API key! LP-CRM не приймає вхідний ключ API.*дозволених IP.*«Налаштування CRM»/);
+assert.equal((await req('GET', `/api/b2b/orders/${c1.id}`)).order.status, 'new');
 addReply = null;
 crmStatus = '4';
 crm.length = 0;
