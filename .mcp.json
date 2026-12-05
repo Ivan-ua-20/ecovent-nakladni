@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "ecovent": {
+      "type": "http",
+      "url": "https://ecovent-nakladni.pages.dev/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${ECOVENT_MCP_KEY}"
+      }
+    }
+  }
+}

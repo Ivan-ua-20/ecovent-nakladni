@@ -44,6 +44,56 @@ async function telCard(data = null) {
   };
 }
 
+// Доступ для Claude (MCP): особисті ключі, з якими ШІ-асистент читає дані сайту без браузера (лише читання).
+async function mcpCard() {
+  const box = $('#sMcp');
+  if (!box) return;
+  let keys;
+  try { keys = await api('GET', '/api/mcp/keys'); } catch (er) { box.innerHTML = `<h3>Доступ для Claude (MCP)</h3><div class="alert warn small">${esc(er.message)}</div>`; return; }
+  const active = keys.filter((k) => !k.revoked_at);
+  const many = new Set(keys.map((k) => k.user_id)).size > 1;
+  box.innerHTML = `<h3>Доступ для Claude (MCP)</h3>
+    <div class="small muted">Ключ дає ШІ-асистенту Claude <b>лише читати</b> дані сайту від вашого імені (з вашими правами) — без браузера й без змін.
+      Кожен ключ можна відкликати будь-коли.</div>
+    ${active.length ? `<div style="overflow-x:auto"><table class="list small"><thead><tr><th>Назва</th>${many ? '<th>Користувач</th>' : ''}<th>Ключ</th><th>Створено</th><th>Останнє використання</th><th></th></tr></thead><tbody>
+      ${active.map((k) => `<tr><td>${esc(k.name)}</td>${many ? `<td>${esc(k.user_name)}</td>` : ''}<td><code>${esc(k.prefix)}…</code></td><td>${esc(fmtDateTime(k.created_at))}</td>
+        <td>${k.last_used_at ? esc(fmtDateTime(k.last_used_at)) : '<span class="muted">ще не було</span>'}</td>
+        <td><button type="button" class="btn sm" data-revoke="${k.id}">Відкликати</button></td></tr>`).join('')}</tbody></table></div>`
+    : '<div class="small muted">Активних ключів немає.</div>'}
+    <div class="btn-row"><button type="button" class="btn" id="sMcpNew">Створити ключ</button></div>`;
+  $('#sMcpNew').onclick = async (e) => {
+    e.currentTarget.disabled = true;
+    try { showMcpKey(await api('POST', '/api/mcp/keys', { name: 'Claude' })); } catch (er) { toast(er.message, true); }
+    mcpCard();
+  };
+  $$('#sMcp [data-revoke]').forEach((b) => { b.onclick = async () => {
+    if (!(await confirmDanger('Відкликати ключ?', 'Claude більше не зможе читати дані сайту з цим ключем.', 'Відкликати'))) return;
+    try { await api('DELETE', `/api/mcp/keys/${b.dataset.revoke}`); toast('Ключ відкликано'); } catch (er) { toast(er.message, true); }
+    mcpCard();
+  }; });
+}
+// Новий ключ показується один раз: скопіювати й зберегти на своєму комп'ютері.
+function showMcpKey(k) {
+  const cmd = `[Environment]::SetEnvironmentVariable('ECOVENT_MCP_KEY', '${k.key}', 'User')`;
+  modal('Ключ для Claude створено', `<div class="form-stack">
+    <div class="alert warn small">Ключ показується <b>лише зараз</b>. Не надсилайте його в чат і нікому не передавайте.</div>
+    <label class="f"><span>Ключ</span><div style="display:flex;gap:6px"><input readonly value="${esc(k.key)}" style="flex:1;min-width:0;font-family:monospace"><button type="button" class="btn" data-copy="${esc(k.key)}">Копіювати</button></div></label>
+    <div class="small"><b>Як підключити в Claude (застосунок на Windows):</b>
+      <ol style="margin:6px 0;padding-left:20px">
+        <li>Відкрийте PowerShell і виконайте команду (вона зберігає ключ лише на цьому комп'ютері):</li>
+      </ol></div>
+    <div style="display:flex;gap:6px"><input readonly value="${esc(cmd)}" style="flex:1;min-width:0;font-family:monospace;font-size:12px"><button type="button" class="btn" data-copy="${esc(cmd)}">Копіювати</button></div>
+    <div class="small"><ol start="2" style="margin:0;padding-left:20px">
+      <li>Повністю закрийте й знову відкрийте застосунок Claude.</li>
+      <li>Відкрийте проєкт «сервіс накладних» — підключення <b>ecovent</b> уже описане у файлі <code>.mcp.json</code>; підтвердьте його, коли Claude запитає.</li>
+    </ol></div>
+    <div class="small muted">Для інших програм: адреса <code>${esc(location.origin)}/api/mcp</code>, заголовок <code>Authorization: Bearer &lt;ключ&gt;</code>.</div>
+  </div>`, { footer: '<button class="btn primary" data-close>Готово</button>' });
+  $$('.modal [data-copy]').forEach((b) => { b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast('Скопійовано'); } catch { toast('Не вдалося скопіювати — виділіть текст у полі й скопіюйте вручну', true); }
+  }; });
+}
+
 async function viewSettings() {
   await loadBoot();
   const s = ctx.boot.settings;
@@ -84,6 +134,7 @@ async function viewSettings() {
           <div class="muted small">Старші версії накладних і рахунки видаляються автоматично.</div>
           <div class="btn-row"><button class="btn primary">Зберегти</button></div>
         </form>
+        ${can('users') ? '<div class="card form-stack" id="sMcp"><h3>Доступ для Claude (MCP)</h3><div class="muted small"><span class="spinner"></span> Завантажую…</div></div>' : ''}
         ${can('users') ? `<div class="card form-stack">
           <h3>Перенесення налаштувань</h3>
           <div class="muted small">ФОПи накладних і рахунків (з підписами й печатками), відділи, поле 1, шаблони і загальні налаштування — одним файлом.
@@ -94,6 +145,7 @@ async function viewSettings() {
       </div>
     </div>`;
   if (can('users')) {
+    mcpCard();
     $('#sExport').onclick = async () => {
       const data = await api('GET', '/api/admin/export');
       const a = document.createElement('a');
