@@ -79,12 +79,16 @@ export function mountAuth(app, { db, runCleanup, onCleanup }) {
     // /api/cron/* — для запуску за розкладом (Cloudflare Worker): без входу, але з ключем, який перевіряє сам маршрут.
     // /api/v1/* — API партнерів: вхід ключем перевіряє сам модуль (b2b/api.js).
     if (c.req.path.startsWith('/api/v1/')) return next();
+    // /api/mcp — доступ для Claude (MCP): вхід ключем ecm_… перевіряє сам модуль (mcp/index.js).
+    if (c.req.path === '/api/mcp') return next();
     // /api/public/* і /api/n/* — публічні новини B2B (лише статті з позначкою «Публічна», без цін партнерів).
     if (c.req.path.startsWith('/api/public/') || c.req.path.startsWith('/api/n/')) return next();
     if (c.req.path.startsWith('/api/auth/') || c.req.path === '/api/odb/hook' || c.req.path === '/api/tg/hook' || c.req.path.startsWith('/api/cron/') || c.req.path.startsWith('/api/rzs/hook/')) return next();
     // Внутрішній виклик від імені API-ключа (лише з b2b/api.js): користувач — у env під символом, ззовні недоступним.
     const user = c.env?.[API_USER] || await sessionUser(c);
     if (!user) throw fail(401, 'Потрібно увійти.');
+    // Ключ Claude (MCP) — лише читання: жодних змін, хоч би який маршрут.
+    if (user.mcp_key_id && c.req.method !== 'GET' && c.req.method !== 'HEAD') throw fail(403, 'Доступ для Claude — лише читання.');
     c.set('user', user);
     // Партнер (B2B) бачить лише свій кабінет: усе інше на сайті для нього закрите.
     if (user.role === 'partner' && !PARTNER_PATHS.some((p) => c.req.path === p || c.req.path.startsWith(`${p}/`))) {
