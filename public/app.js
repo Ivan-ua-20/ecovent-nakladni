@@ -403,6 +403,7 @@ const routes = {
 
 async function route() {
   if (!boot.user) return;
+  if (reloadIfNew()) return; // вийшла нова версія сайту — відкриваємо розділ уже в ній
   // Після «?» — параметри сторінки (напр. період виписки); у маршрут не входять.
   let [, name = homeRoute(), ...args] = location.hash.replace(/^#/, '').split('?')[0].split('/');
   // #/news/12 — посилання на новину (Telegram, публічна сторінка): після входу — новина в кабінеті партнера або в адмінці.
@@ -520,6 +521,37 @@ const PAYSTATS = createPayStatsUI({ api, $, $$, esc, toast, modal, get main() { 
 const AN = createAnalyticsUI({ api, $, $$, esc, toast, modal, confirmDanger, can, get boot() { return boot; }, get main() { return main; }, fmtDateTime, setPending });
 
 // ---------- старт ----------
+// ---------- нова версія сайту ----------
+// Сторінка відкрита днями без перезавантаження — після викладки в ній лишається старий код (напр., без нового кроку
+// перед друком). Тому раз на 5 хв і при поверненні на вкладку питаємо версію; змінилась — показуємо смужку
+// «Оновити», а при переході в інший розділ (поза відкритим вікном) перезавантажуємо сторінку самі.
+let siteVer = '';
+let siteVerNew = false;
+async function checkVersion() {
+  if (siteVerNew) return;
+  try {
+    const { v } = await fetch('/api/public/version', { cache: 'no-store' }).then((r) => r.json());
+    if (!v || v === 'dev') return;
+    if (!siteVer) { siteVer = v; return; }
+    if (v === siteVer) return;
+    siteVerNew = true;
+    const bar = document.createElement('div');
+    bar.className = 'alert info site-update';
+    bar.setAttribute('role', 'status');
+    bar.innerHTML = 'Сайт оновлено. <button type="button" class="btn sm primary">Оновити сторінку</button> <span class="small muted">або сторінка оновиться сама при переході в інший розділ</span>';
+    bar.querySelector('button').onclick = () => location.reload();
+    document.body.prepend(bar);
+  } catch { /* немає мережі — перевіримо наступного разу */ }
+}
+const reloadIfNew = () => {
+  if (!siteVerNew || document.querySelector('.modal-bg')) return false;
+  location.reload();
+  return true;
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
+setInterval(checkVersion, 5 * 60 * 1000)?.unref?.(); // unref — лише в Node (тест ui-smoke): таймер не тримає процес
+checkVersion();
+
 async function start() {
   try { await loadBoot(); } catch (e) { if (!/увійти/i.test(e.message)) main.innerHTML = `<div class="alert bad">Сервер недоступний: ${esc(e.message)}</div>`; return; }
   if (!location.hash || location.hash === '#/') location.hash = `#/${homeRoute()}`;

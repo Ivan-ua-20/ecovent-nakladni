@@ -1464,3 +1464,6 @@ body.pub-mode #auth { display: block; padding: 0; min-height: 100vh; background:
 .ad-stock.ok { color: #2e7d32; }
 .ad-stock.warn { color: #a15c00; }
 .ad-stock.bad { color: #b42318; }
+
+/* Смужка «Сайт оновлено» (public/app.js → checkVersion) */
+.site-update{position:sticky;top:0;z-index:50;margin:0;border-radius:0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}

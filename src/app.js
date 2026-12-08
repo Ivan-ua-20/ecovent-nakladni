@@ -113,6 +113,9 @@ export function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infi
 
   // Порядок важливий: auth першим (його маршрути входу не потребують сесії, а далі стоїть перевірка входу).
   mountAuth(app, ctx);
+  // Версія сайту (відбиток public/, задається під час збірки): браузер перевіряє її й після викладки оновлює сторінку.
+  // Без входу — шлях /api/public/ відкритий. Без збірки (тести, npm run dev) — 'dev'.
+  app.get('/api/public/version', (c) => c.json({ v: typeof __SITE_VERSION__ === 'string' ? __SITE_VERSION__ : 'dev' }, 200, { 'Cache-Control': 'no-store' }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);
