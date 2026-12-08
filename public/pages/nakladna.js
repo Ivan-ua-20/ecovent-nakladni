@@ -408,6 +408,10 @@ async function npMarking(btn) {
     });
     // Адресний забір (кур'єр НП забирає з адреси): спершу дата відправки й заявка на виклик кур'єра, потім друк.
     const pre = await api('POST', '/api/np/pickup/prepare', { ttn: f.ttn, account: f.accountId || undefined }).catch((e) => ({ error: e.message }));
+    // Не вдалося перевірити — не друкуємо мовчки: для адресного забору пропустили б дату й виклик кур'єра.
+    if (pre.error && !(await confirmDanger('Не вдалося перевірити ТТН',
+      `Не вдалося перевірити, чи ТТН ${esc(f.ttn)} з адресним забором (кур’єр НП з адреси): ${esc(pre.error)}<br><br>Спробуйте ще раз за хвилину. Якщо друкуєте зараз і це адресний забір — дату відправки й заявку на виклик кур’єра змініть у кабінеті НП вручну.`,
+      'Друкувати без перевірки'))) { win?.close(); return; }
     if (pre.door) {
       if (win) win.document.body.innerHTML = '<p style="font:16px sans-serif;padding:24px">Оберіть дату відправки й виклик кур’єра у вікні порталу…</p>';
       if (!(await pickupDialog(pre))) { win?.close(); return; }
@@ -492,7 +496,8 @@ function pickupWarning(ttn, acc, service) {
   modal('🚚 Адресний забір', `<div class="form-stack">
       <div class="alert warn" style="font-size:16px"><b>ТТН ${esc(ttn)} оформлена з адресним забором</b> — посилку забере кур’єр Нової пошти з адреси відправника
         ${SERVICE_NAME[service] ? `(${esc(SERVICE_NAME[service])})` : ''}. На відділення її <b>не відвозити</b>.</div>
-      <div>Передайте цю інформацію складу разом із маркуванням.${acc ? ` Кабінет НП: ${esc(acc)}.` : ''}</div></div>`,
+      <div>Передайте цю інформацію складу разом із маркуванням.${acc ? ` Кабінет НП: ${esc(acc)}.` : ''}</div>
+      <div class="alert bad small">Портал не зміг прочитати цю ТТН у кабінеті НП, тому дату відправки й заявку на виклик кур’єра <b>не змінено</b>. Додайте ТТН до заявки й перевірте дату в кабінеті НП вручну — або спробуйте «Маркування» ще раз за хвилину.</div></div>`,
   { footer: '<button class="btn primary" data-close>Зрозуміло, передам складу</button>' });
 }
 
