@@ -422,6 +422,33 @@ assert.equal((await send('POST', '/api/rzs/products/import', CSV, { ...VH, 'Cont
   await raw.run(`DELETE FROM rzs_orders WHERE id LIKE 'ret-%'`);
 }
 
+// ---------- 9б. Аналітика: замовлення за період, підсумок замовлення, попередній період, бренд і категорія ----------
+{
+  await raw.batch([
+    [`INSERT OR REPLACE INTO rzs_products (code, name, brand, purchase_price, rrp, stock, product_id) VALUES ('AN-1', 'Осушувач A', 'evoair', 1000, 1250, 3, 9001)`, []],
+    [`INSERT INTO an_categories (id, name) VALUES (77, 'Осушувачі')`, []],
+    [`INSERT INTO an_products (product_id, name, category_id) VALUES (9001, 'Осушувач A', 77)`, []],
+  ]);
+  const ago = (n) => new Date(Date.now() - n * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
+  const mk = (id, day, st, extra = {}) => [`INSERT INTO rzs_orders (id, account_id, order_num, status, created_at, products, return_ttn, tracking_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, acc.id, id, st, `${day} 10:00:00`, JSON.stringify(extra.p || [{ supplierCode: 'AN-1', quantity: 2 }]), extra.ret || '', extra.tc ?? null]];
+  await raw.batch([mk('an-1', ago(1), 'closed'), mk('an-2', ago(2), 'shipping', { ret: '20450000000001' }), mk('an-3', ago(2), 'deleted'),
+    mk('an-4', ago(3), 'closed', { p: [{ supplierCode: 'NOPE', quantity: 1 }] }), mk('an-5', ago(10), 'closed'), mk('an-6', ago(40), 'closed')]);
+  const d = await req('GET', `/api/rzs/analytics?from=${ago(6)}&to=${ago(0)}`);
+  assert.equal(d.prevTo, ago(7));
+  assert.equal(d.prevFrom, ago(13));
+  const k = Object.fromEntries(d.orders.filter((o) => o.id.startsWith('an-')).map((o) => [o.id, o.k]));
+  assert.deepEqual(k, { 'an-1': 'ok', 'an-2': 'refused', 'an-3': 'cancel', 'an-4': 'ok', 'an-5': 'ok' }, 'попередній період теж віддається, старіші — ні');
+  assert.deepEqual(d.orders.find((o) => o.id === 'an-1').p, [['AN-1', 2]]);
+  assert.equal(d.products['AN-1'].cat, 'Осушувачі');
+  assert.equal(d.products['AN-1'].brand, 'evoair');
+  assert.equal(d.products['AN-1'].purchase, 1000);
+  assert.ok(d.accounts.some((a) => a.id === acc.id));
+  assert.ok((await req('GET', `/api/rzs/analytics?from=${ago(0)}&to=${ago(0)}`, undefined, VH)).orders, 'перегляд — і для ролі з правом перегляду');
+  assert.equal(await status(() => req('GET', `/api/rzs/analytics?from=2020-01-01&to=${ago(0)}`)), 400, 'період не довший за рік');
+  await raw.run(`DELETE FROM rzs_orders WHERE id LIKE 'an-%'`);
+}
+
 // ---------- 10. Новий пароль вебхука, видалення ----------
 await req('PUT', `/api/rzs/accounts/${acc.id}`, { new_hook_pass: true });
 assert.equal((await send('POST', `/api/rzs/hook/${acc.id}`, '{}', basic(hook.user, hook.pass))).status, 401, 'старий пароль більше не діє');
