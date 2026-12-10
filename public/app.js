@@ -27,6 +27,7 @@ import { createB2bNewsPages } from './pages/b2b-news.js';
 import { renderPublicNews } from './pages/news-public.js';
 import { viewMarginRules } from './pages/b2b-margins.js';
 import { createRetailPages } from './pages/retail.js';
+import { createRetailAnalyticsPages } from './pages/retail-an.js';
 import { createReturnsPages } from './pages/returns.js';
 import { createChecksPages } from './pages/checks.js';
 
@@ -94,6 +95,7 @@ const SECTIONS = [
   ] },
   { id: 'retail', label: 'Рітейл', perm: 'retail.view', home: 'rzorders', tabs: [
     { id: 'rzorders', label: 'Розетка' },
+    { id: 'rzan', label: 'Аналітика' },
     { id: 'rzproducts', label: 'Розетка: товари й ціни', perm: 'refs.edit' },
     { id: 'rzpricelog', label: 'Журнал змін цін', perm: 'refs.edit' },
   ] },
@@ -330,6 +332,7 @@ const NEWS = createB2bNewsPages(ctx);
 ctx.newsBlock = () => NEWS.partnerHomeBlock(); // «Нове від Ековент» на головній кабінету партнера
 ctx.openClaimForm = CLAIMS.openClaimForm;
 const RETAIL = createRetailPages(ctx);
+const RETAIL_AN = createRetailAnalyticsPages();
 const RETURNS = createReturnsPages(ctx);
 const CHECKS = createChecksPages(ctx);
 const { viewPartners, viewCatalog, viewOrders: viewB2bOrders, viewClients: viewB2bClients, viewTrash: viewB2bTrash } = createB2bPages(ctx);
@@ -395,6 +398,7 @@ const routes = {
   rzproducts: () => RETAIL.viewProducts(),
   rzsettings: () => RETAIL.viewSettings(),
   rzpricelog: () => RETAIL.viewPriceLog(),
+  rzan: () => RETAIL_AN.viewAnalytics(),
   returns: () => RETURNS.viewReturns(),
   checks: () => CHECKS.viewChecks(),
   chkreceipts: () => CHECKS.viewReceipts(),
