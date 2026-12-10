@@ -4432,7 +4432,7 @@ function compactQuery(q) {
     lastSync: q.lastSync
   };
 }
-function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay3, addDays: addDays9, remap: remap2, rebrand: rebrand2, bump, getSt }) {
+function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay3, addDays: addDays10, remap: remap2, rebrand: rebrand2, bump, getSt }) {
   const getVal = async (key) => (await db.get(`SELECT value FROM settings WHERE key = ?`, [key]))?.value || "";
   const setVal = (key, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, value]);
   const modelOf = async () => {
@@ -4537,7 +4537,7 @@ function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay3, addDays: addDay
     while (hist.length && hist[0].role !== "user") hist.shift();
     if (!hist.length || hist[hist.length - 1].role !== "user") throw fail(400, "\u041D\u0430\u043F\u0438\u0448\u0456\u0442\u044C \u043F\u0438\u0442\u0430\u043D\u043D\u044F.");
     const today3 = kyivDay3();
-    const base2 = await inner(c, "POST", "/api/an/query", { from: addDays9(today3, -6), to: today3 });
+    const base2 = await inner(c, "POST", "/api/an/query", { from: addDays10(today3, -6), to: today3 });
     const o = base2.options || {};
     const list = (a, f) => (a || []).map(f).join("; ");
     const system = [
@@ -10519,11 +10519,11 @@ ${l}`;
     }
     return c.json({ results });
   });
-  const isDay3 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+  const isDay4 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
   const dayStartIso = (day2) => (/* @__PURE__ */ new Date(`${day2}T00:00:00+02:00`)).toISOString();
   async function priceLog(q, partner = null) {
-    const to = isDay3(q.to) ? q.to : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-    const from = isDay3(q.from) ? q.from : new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
+    const to = isDay4(q.to) ? q.to : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    const from = isDay4(q.from) ? q.from : new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
     const lo = new Date(Date.parse(dayStartIso(from)) - 36e5).toISOString();
     const hi = new Date(Date.parse(dayStartIso(to)) + 25 * 36e5).toISOString();
     const names = await brandNames();
@@ -16947,6 +16947,69 @@ function mountMarking(app, { db, fetchFn, onCleanup }) {
   return { trackTtn, marketShops, renameShop, rozetkaToken: rzToken, npAccounts, npKey };
 }
 
+// src/modules/retail/analytics.js
+var NP_REFUSED = [102, 103, 108];
+var MAX_DAYS = 366;
+var DAY2 = 864e5;
+var isDay3 = (s3) => /^\d{4}-\d{2}-\d{2}$/.test(String(s3 || ""));
+var addDays5 = (day2, n) => new Date(Date.parse(`${day2}T00:00:00Z`) + n * DAY2).toISOString().slice(0, 10);
+function orderKind(o) {
+  if (o.status === "deleted") return "cancel";
+  if (o.status === "delivery_refused" || o.return_ttn || o.ret_ttn || NP_REFUSED.includes(Number(o.tracking_code))) return "refused";
+  if (o.status === "closed" || o.status === "shipped_from_rozetka") return "ok";
+  return "work";
+}
+function mountRetailAnalytics(app, { db }) {
+  app.get("/api/rzs/analytics", async (c) => {
+    need(c, "retail.view");
+    const today3 = kyivDay();
+    let to = isDay3(c.req.query("to")) ? c.req.query("to") : today3;
+    let from = isDay3(c.req.query("from")) ? c.req.query("from") : `${today3.slice(0, 8)}01`;
+    if (from > to) [from, to] = [to, from];
+    const days2 = Math.round((Date.parse(to) - Date.parse(from)) / DAY2) + 1;
+    if (days2 > MAX_DAYS) throw fail(400, "\u0417\u0430\u0434\u0430\u0439\u0442\u0435 \u043F\u0435\u0440\u0456\u043E\u0434 \u043D\u0435 \u0434\u043E\u0432\u0448\u0438\u0439 \u0437\u0430 \u0440\u0456\u043A.");
+    const prevTo = addDays5(from, -1);
+    const prevFrom = addDays5(prevTo, -(days2 - 1));
+    const [orders, prods, accounts] = await Promise.all([
+      db.all(`SELECT id, account_id, order_num, status, created_at, products, tracking_code, return_ttn, ret_ttn FROM rzs_orders
+        WHERE created_at >= ? AND created_at < ? ORDER BY created_at`, [prevFrom, `${to} 99`]),
+      db.all(`SELECT p.code, p.name, p.brand, p.purchase_price, p.rrp, p.stock, p.product_id, c.id AS cat_id, c.name AS cat
+        FROM rzs_products p LEFT JOIN an_products a ON a.product_id = p.product_id LEFT JOIN an_categories c ON c.id = COALESCE(a.cat_manual, a.category_id)`).catch(() => db.all(`SELECT code, name, brand, purchase_price, rrp, stock, product_id FROM rzs_products`)),
+      db.all(`SELECT id, name FROM rzs_accounts ORDER BY name`)
+    ]);
+    const products = {};
+    for (const p of prods) {
+      products[p.code] = {
+        name: p.name || p.code,
+        brand: String(p.brand || "").trim(),
+        cat: p.cat || "",
+        cat_id: p.cat_id ?? null,
+        purchase: Number(p.purchase_price) || 0,
+        rrp: Number(p.rrp) || 0,
+        stock: p.stock ?? null,
+        mapped: !!p.product_id
+      };
+    }
+    const rows = orders.map((o) => {
+      let lines = [];
+      try {
+        lines = JSON.parse(o.products || "[]");
+      } catch {
+      }
+      return {
+        id: o.id,
+        num: o.order_num,
+        a: o.account_id,
+        d: String(o.created_at).slice(0, 10),
+        st: o.status,
+        k: orderKind(o),
+        p: lines.map((x) => [String(x.supplierCode || "").trim(), Number(x.confirmedQuantity ?? x.quantity) || 0]).filter(([code]) => code)
+      };
+    });
+    return c.json({ from, to, prevFrom, prevTo, accounts: accounts.map((a) => ({ id: a.id, name: a.name || `\u041A\u0430\u0431\u0456\u043D\u0435\u0442 ${a.id}` })), products, orders: rows });
+  });
+}
+
 // src/integrations/rozetka-supplier.js
 var RZS_API = "https://api-cabinet-supplier.rozetka.com.ua";
 var rzsError = (status, j, fallback) => Object.assign(
@@ -17133,7 +17196,7 @@ var seatOf = (s3) => ({ lengthCm: round2(Number(s3.lengthCm)), widthCm: round2(N
 var userName7 = (u) => u?.name || u?.login || "";
 var lastTickTry = 0;
 var esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-var NP_REFUSED = [102, 103, 108];
+var NP_REFUSED2 = [102, 103, 108];
 var NP_RECEIVED = [9, 10, 11, 106];
 var RET_DAYS = 120;
 var RET_BATCH = 25;
@@ -17145,6 +17208,7 @@ var npDate2 = (v) => {
 function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
 }, onCron = () => {
 }, cronActive = async () => false }) {
+  mountRetailAnalytics(app, { db });
   const publicAcc = (a, origin = "") => ({
     id: a.id,
     name: a.name,
@@ -17517,7 +17581,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     return c.json({ ok: true, saved });
   });
   const RET_VIEWS = ["ret_wait", "ret_got", "ret_all"];
-  const RET_SQL = (t) => `(${t}.return_ttn != '' OR ${t}.ret_ttn != '' OR ${t}.status = 'delivery_refused' OR CAST(${t}.tracking_code AS INTEGER) IN (${NP_REFUSED.join(", ")}))`;
+  const RET_SQL = (t) => `(${t}.return_ttn != '' OR ${t}.ret_ttn != '' OR ${t}.status = 'delivery_refused' OR CAST(${t}.tracking_code AS INTEGER) IN (${NP_REFUSED2.join(", ")}))`;
   const retSince = () => new Date(Date.now() - RET_DAYS * 864e5).toISOString().slice(0, 10);
   async function npKey() {
     const a = await db.get(`SELECT api_key FROM np_accounts WHERE active = 1 ORDER BY hits DESC, id LIMIT 1`).catch(() => null);
@@ -17539,7 +17603,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
         if (!rt && r.ttn) {
           calls++;
           const orig = await npTracking(fetchFn, key, r.ttn, r.phone);
-          if (orig.basis && (NP_REFUSED.includes(Number(orig.code)) || /return|повер/i.test(orig.basisType))) {
+          if (orig.basis && (NP_REFUSED2.includes(Number(orig.code)) || /return|повер/i.test(orig.basisType))) {
             rt = orig.basis;
             found++;
           } else tr = { status: orig.status ? `\u0415\u041D \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0449\u0435 \u043D\u0435\u043C\u0430\u0454 \xB7 ${orig.status}` : "\u0415\u041D \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0449\u0435 \u043D\u0435\u043C\u0430\u0454", code: "" };
@@ -18156,7 +18220,7 @@ var isReturnType = (t) => /return/i.test(t) && !/backward/i.test(t);
 var nameKey2 = (n) => String(n || "").toLowerCase().replace(/[^a-zа-яіїєґё'’\s-]/gi, " ").split(/[\s-]+/).filter((w) => w.length > 1).slice(0, 2).sort().join(" ");
 var mpIso = (v) => String(v || "").replace(" ", "T").slice(0, 19);
 var NP_TTN = (col) => `(length(${col}) BETWEEN 11 AND 20 AND ${col} NOT GLOB '*[^0-9]*')`;
-var addDays5 = (day2, n) => new Date(Date.parse(`${day2}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+var addDays6 = (day2, n) => new Date(Date.parse(`${day2}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 var kday = (v) => typeof v === "number" ? kyivDay(new Date(v)) : /(Z|[+-]\d\d:\d\d)$/.test(String(v)) ? kyivDay(new Date(v)) : String(v).slice(0, 10);
 var days = (from, to = Date.now()) => {
   if (!from) return null;
@@ -18186,8 +18250,8 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
   async function needsBackfill(accs) {
     if (!accs.length) return false;
     const today3 = kyivDay();
-    const border = addDays5(today3, -BORDER_DAYS);
-    const have = new Map((await db.all(`SELECT account_id, COUNT(*) AS n FROM np_days WHERE done = 1 AND day >= ? AND day < ? GROUP BY account_id`, [border, addDays5(today3, -2)])).map((r) => [r.account_id, r.n]));
+    const border = addDays6(today3, -BORDER_DAYS);
+    const have = new Map((await db.all(`SELECT account_id, COUNT(*) AS n FROM np_days WHERE done = 1 AND day >= ? AND day < ? GROUP BY account_id`, [border, addDays6(today3, -2)])).map((r) => [r.account_id, r.n]));
     return accs.some((a) => (have.get(a.id) || 0) < BORDER_DAYS - 3);
   }
   async function syncRozetka(a) {
@@ -18265,7 +18329,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
       if (x.status === "60040") await db.run(`UPDATE ret_items SET state = 'got', got_at = ?, ret_code = 60040, ret_status = ?, note = '', checked_at = ? WHERE orig_ttn = ?`, [x.updated || now, x.statusTitle, now, ttn]);
       else if (!RD_RETURN_STATUSES.includes(x.status)) await db.run(`DELETE FROM ret_items WHERE orig_ttn = ? AND carrier = 'rd'`, [ttn]);
     }
-    const border = addDays5(today3, -SHOW_DAYS);
+    const border = addDays6(today3, -SHOW_DAYS);
     const list = [];
     for (let page = 1, pages = 1; page <= pages && page <= 8; page++) {
       const r = await call2((t) => rzRefunds(fetchFn, t, page));
@@ -18340,7 +18404,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
     const key0 = accs[0]?.api_key || "";
     const keyOf = new Map(accs.map((a) => [a.id, a.api_key]));
     const today3 = kyivDay();
-    const border = addDays5(today3, -BORDER_DAYS);
+    const border = addDays6(today3, -BORDER_DAYS);
     let calls = 0;
     const out = () => calls >= CALLS;
     const np = async (what, fn, n = 1) => {
@@ -18355,9 +18419,9 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
     };
     const seen = new Map((await db.all(`SELECT account_id, day, next_page, done, at FROM np_days WHERE day >= ?`, [border])).map((r) => [`${r.account_id}|${r.day}`, r]));
     for (const a of accs) {
-      for (let d = today3; d >= border; d = addDays5(d, -1)) {
+      for (let d = today3; d >= border; d = addDays6(d, -1)) {
         const s3 = seen.get(`${a.id}|${d}`);
-        if (s3?.done && (d < addDays5(today3, -2) || (s3.at || "") >= st.started)) continue;
+        if (s3?.done && (d < addDays6(today3, -2) || (s3.at || "") >= st.started)) continue;
         let page = s3 && !s3.done ? s3.next_page : 1;
         for (; ; ) {
           if (out()) return { left: "days" };
@@ -18388,7 +18452,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
       [`INSERT INTO ret_ships (ttn, account_id, day, phone, customer) SELECT t, NULL, substr(created_at, 1, 10), substr(phone, -9), customer
         FROM (SELECT REPLACE(ttn, ' ', '') AS t, created_at, phone, customer FROM mp_orders WHERE created_at >= ?) WHERE ${NP_TTN("t")} ${up}`, [border]]
     ]);
-    await db.run(`UPDATE ret_ships SET final = 0 WHERE final = 1 AND code IN (9, 10, 11) AND day >= ? AND ttn NOT IN (SELECT orig_ttn FROM ret_items)`, [addDays5(today3, -WATCH_DAYS)]);
+    await db.run(`UPDATE ret_ships SET final = 0 WHERE final = 1 AND code IN (9, 10, 11) AND day >= ? AND ttn NOT IN (SELECT orig_ttn FROM ret_items)`, [addDays6(today3, -WATCH_DAYS)]);
     const cont = await getJson2("ret_contacts");
     for (const a of accs) {
       if (cont[a.id]?.at && Date.now() - Date.parse(cont[a.id].at) < CONTACTS_MS) continue;
@@ -18403,7 +18467,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
     }
     {
       const mpRows = await db.all(`SELECT mp, account_id, number, ttn, status, status_name, customer, phone, total, items, delivery, changed_at FROM mp_orders
-        WHERE created_at >= ? AND mp = 'epc' AND status = 'return_requested'`, [addDays5(today3, -MP_DAYS)]).catch(() => []);
+        WHERE created_at >= ? AND mp = 'epc' AND status = 'return_requested'`, [addDays6(today3, -MP_DAYS)]).catch(() => []);
       const shops = new Map([
         ...(await db.all(`SELECT id, name FROM rz_accounts`).catch(() => [])).map((x) => [`rozetka:${x.id}`, x.name]),
         ...(await db.all(`SELECT id, name FROM epc_accounts`).catch(() => [])).map((x) => [`epc:${x.id}`, x.name])
@@ -18456,7 +18520,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
           ]
         ]);
       }
-      stmts.push([`DELETE FROM ret_items WHERE carrier = 'mp' AND refused_at >= ? AND orig_ttn NOT IN (SELECT value FROM json_each(?))`, [addDays5(today3, -MP_DAYS + 7), JSON.stringify(keep)]]);
+      stmts.push([`DELETE FROM ret_items WHERE carrier = 'mp' AND refused_at >= ? AND orig_ttn NOT IN (SELECT value FROM json_each(?))`, [addDays6(today3, -MP_DAYS + 7), JSON.stringify(keep)]]);
       for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
     }
     const rzAccs = await db.all(`SELECT * FROM rz_accounts WHERE active = 1 ORDER BY id`).catch(() => []);
@@ -18510,7 +18574,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
         }
         if (retTtn) owner.set(retTtn, r.ttn);
         const isRet = REFUSED.includes(t.code) || !!retTtn;
-        const final = RECEIVED.includes(t.code) && r.day < addDays5(today3, -WATCH_DAYS) || t.code === 2 || t.code === 3 && r.day < addDays5(today3, -5) || isRet && !!retTtn;
+        const final = RECEIVED.includes(t.code) && r.day < addDays6(today3, -WATCH_DAYS) || t.code === 2 || t.code === 3 && r.day < addDays6(today3, -5) || isRet && !!retTtn;
         const reason = RECEIVED.includes(t.code) ? "customer" : t.code === 105 ? "storage" : "refused";
         stmts.push([`UPDATE ret_ships SET code = ?, status = ?, final = ?, checked_at = ? WHERE ttn = ?`, [t.code, t.status, final ? 1 : 0, now, r.ttn]]);
         if (isRet) {
@@ -18560,7 +18624,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
     for (const a of accs) {
       if (inc.done.includes(a.id)) continue;
       if (!idx) {
-        const ships = await db.all(`SELECT ttn, customer, phone, day, code FROM ret_ships WHERE day >= ? ORDER BY day DESC`, [addDays5(today3, -60)]);
+        const ships = await db.all(`SELECT ttn, customer, phone, day, code FROM ret_ships WHERE day >= ? ORDER BY day DESC`, [addDays6(today3, -60)]);
         const hasRet = new Set((await db.all(`SELECT orig_ttn FROM ret_items WHERE ret_ttn != ''`)).map((x) => x.orig_ttn));
         idx = { byPhone: /* @__PURE__ */ new Map(), byName: /* @__PURE__ */ new Map(), own: new Set(ships.map((x) => x.ttn)) };
         for (const x of ships.filter((y) => RECEIVED.includes(y.code) && !hasRet.has(y.ttn) && !isStaff(y.customer, y.phone))) {
@@ -18573,7 +18637,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
         if (out()) return { left: "incoming" };
         let list;
         try {
-          list = await np("\u0432\u0445\u0456\u0434\u043D\u0456 \u043F\u043E\u0441\u0438\u043B\u043A\u0438", () => npIncomingPage(fetchFn, a.api_key, addDays5(today3, -30), addDays5(today3, 1), page));
+          list = await np("\u0432\u0445\u0456\u0434\u043D\u0456 \u043F\u043E\u0441\u0438\u043B\u043A\u0438", () => npIncomingPage(fetchFn, a.api_key, addDays6(today3, -30), addDays6(today3, 1), page));
         } catch (e) {
           if (e.rate) throw e;
           inc.errors = { ...inc.errors || {}, [a.id]: String(e.message || e).slice(0, 200) };
@@ -18720,7 +18784,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
   const SRC_ORDER = ["rzs", "rozetka", "prom", "epc", "crm"];
   app.get("/api/returns", async (c) => {
     need(c, "returns.view");
-    const since = addDays5(kyivDay(), -SHOW_DAYS);
+    const since = addDays6(kyivDay(), -SHOW_DAYS);
     const [rows, accs, st, cont] = await Promise.all([
       db.all(`SELECT * FROM ret_items WHERE created_at >= ? OR state != 'got' ORDER BY created_at DESC LIMIT 3000`, [since]),
       db.all(`SELECT id, name, sender_name, sender_code, active FROM np_accounts ORDER BY id`).catch(() => []),
@@ -20593,8 +20657,8 @@ var PAST_TTL = 30 * 60 * 1e3;
 var AD_STATUS = { paused: 0, active: 1, finished: 2 };
 var money22 = (v) => Math.round(Number(String(v ?? "").replace(",", ".")) * 100) / 100;
 var kyivDay2 = (ms = Date.now()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(new Date(ms));
-var addDays6 = (d, k) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 864e5).toISOString().slice(0, 10);
-var nextDay2 = (d) => addDays6(d, 1);
+var addDays7 = (d, k) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 864e5).toISOString().slice(0, 10);
+var nextDay2 = (d) => addDays7(d, 1);
 var r23 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared2 = {}, onCron = () => {
 }, onCleanup = () => {
@@ -20885,7 +20949,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
   async function yestRows(acc, kind, ids) {
     if (!ids.length) return /* @__PURE__ */ new Map();
     const t = kyivDay2(now());
-    const y = addDays6(t, -1);
+    const y = addDays7(t, -1);
     const rows = await db.all(`SELECT ref_id, day, money, last_money, last_left, last_budget, at, last_at FROM mp_ads_snap WHERE account_id = ? AND kind = ? AND day IN (?, ?)
       AND ref_id IN (SELECT value FROM json_each(?))`, [acc.id, kind, y, t, JSON.stringify(ids.map(Number))]);
     const by = /* @__PURE__ */ new Map();
@@ -20947,7 +21011,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     return list;
   }
   async function pastSpend(call2, accId, { from, to }, { campaign = 0, goods = "" } = {}) {
-    const yest = addDays6(kyivDay2(now()), -1);
+    const yest = addDays7(kyivDay2(now()), -1);
     const end = to < yest ? to : yest;
     if (from > end) return { money: 0, clicks: 0 };
     if ((Date.parse(end) - Date.parse(from)) / 864e5 >= 6 * 90) throw new Error("\u0417\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 \u043F\u0435\u0440\u0456\u043E\u0434 \u0434\u043B\u044F \u0433\u0440\u0430\u0444\u0456\u043A\u0430 \u0420\u043E\u0437\u0435\u0442\u043A\u0438.");
@@ -20955,7 +21019,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       let money5 = 0;
       let clicks = 0;
       for (let a = from; a <= end; ) {
-        const b = addDays6(a, 89) < end ? addDays6(a, 89) : end;
+        const b = addDays7(a, 89) < end ? addDays7(a, 89) : end;
         const q = new URLSearchParams({ date_from: a, date_to: b, interval: "day" });
         if (campaign) q.set("campaign", String(campaign));
         if (goods) q.set("goods_id", String(goods));
@@ -21296,7 +21360,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
         return null;
       });
     }));
-    const yest = addDays6(kyivDay2(now()), -1);
+    const yest = addDays7(kyivDay2(now()), -1);
     return c.json({ period: per, today: kyivDay2(now()), upto: per.to < yest ? per.to : yest, values });
   });
   app.get("/api/mp/ads/campaigns/:id{[0-9]+}", async (c) => {
@@ -21316,7 +21380,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const ours = ordersBySince(pLines, since);
     const inPer = ordersBySince(pLines, new Map([...since.keys()].map((k) => [k, perO.from])));
     const tday = kyivDay2(now());
-    const dayKeys = { today: tday, yesterday: addDays6(tday, -1), d3: addDays6(tday, -2) };
+    const dayKeys = { today: tday, yesterday: addDays7(tday, -1), d3: addDays7(tday, -2) };
     const dLines = since.size ? await ourOrderLines(acc, { from: dayKeys.d3, to: tday }, [...since.keys()]) : [];
     const byDay = (item, from, to) => {
       const ids = /* @__PURE__ */ new Set();
@@ -22602,11 +22666,11 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
   };
   async function histStart(mp, acc, period = {}) {
     if (mp !== "rozetka") throw fail(400, "\u0406\u0441\u0442\u043E\u0440\u0456\u044E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0454\u043C\u043E \u043B\u0438\u0448\u0435 \u0434\u043B\u044F \u0420\u043E\u0437\u0435\u0442\u043A\u0438.");
-    const isDay3 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) && !Number.isNaN(Date.parse(v));
+    const isDay4 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) && !Number.isNaN(Date.parse(v));
     const today3 = kyivDay3();
     const from = period.from ? String(period.from) : addDaysStr(today3, -HISTORY_YEARS * 365);
     const to = period.to ? String(period.to) : today3;
-    if (!isDay3(from) || !isDay3(to)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0438 \u043F\u0435\u0440\u0456\u043E\u0434\u0443.");
+    if (!isDay4(from) || !isDay4(to)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0438 \u043F\u0435\u0440\u0456\u043E\u0434\u0443.");
     if (from > to) throw fail(400, "\u041F\u043E\u0447\u0430\u0442\u043E\u043A \u043F\u0435\u0440\u0456\u043E\u0434\u0443 \u2014 \u043F\u0456\u0437\u043D\u0456\u0448\u0435 \u0437\u0430 \u043A\u0456\u043D\u0435\u0446\u044C.");
     if (from < HIST_MIN_DAY) throw fail(400, "\u041D\u0430\u0439\u0434\u0430\u0432\u043D\u0456\u0448\u0430 \u0434\u0430\u0442\u0430 \u2014 01.01.2010.");
     const end = to > today3 ? today3 : to;
@@ -23025,14 +23089,14 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
         params.push(JSON.stringify(a.shops.filter((x) => x.startsWith(`${mp}:`)).map((x) => Number(x.split(":")[1]))));
       }
     }
-    const isDay3 = (s3) => /^\d{4}-\d{2}-\d{2}$/.test(String(s3 || ""));
+    const isDay4 = (s3) => /^\d{4}-\d{2}-\d{2}$/.test(String(s3 || ""));
     const dFrom = c.req.query("from");
     const dTo = c.req.query("to");
-    if (isDay3(dFrom)) {
+    if (isDay4(dFrom)) {
       where.push("created_at >= ?");
       params.push(dFrom);
     }
-    if (isDay3(dTo)) {
+    if (isDay4(dTo)) {
       where.push("created_at < ?");
       params.push(addDaysStr(dTo, 1));
     }
@@ -23532,7 +23596,7 @@ var isManualReceipt = (id) => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a
 var near = (a, b) => Math.abs(Number(a || 0) - Number(b || 0)) < 1.005;
 var fmt = (n) => `${Math.round(Number(n) * 100) / 100} \u0433\u0440\u043D`;
 var kyivDayOf2 = (iso) => /(Z|[+-]\d\d:\d\d)$/.test(String(iso)) ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(new Date(iso)) : String(iso || "").slice(0, 10);
-var addDays7 = (day2, n) => new Date(Date.parse(`${day2}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+var addDays8 = (day2, n) => new Date(Date.parse(`${day2}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 function matchReceipts(orders, receipts, sameOrg = (a, b) => String(a) === String(b), cbOf = () => "") {
   const sells = receipts.filter((r) => !/RETURN/i.test(r.type));
   const byOrder = /* @__PURE__ */ new Map();
@@ -23584,7 +23648,7 @@ function matchReceipts(orders, receipts, sameOrg = (a, b) => String(a) === Strin
   const oMs = (o) => (o.dt ? Date.parse(`${String(o.dt).replace(" ", "T")}+02:00`) - 36e5 : Date.parse(`${o.day}T00:00:00+02:00`)) || 0;
   const goodsOrders = orders.filter((o) => o.goodsKeys?.length).sort((a, b) => String(a.dt || a.day).localeCompare(String(b.dt || b.day)));
   const cands = new Map(goodsOrders.map((o) => {
-    const end = addDays7(o.day, 20);
+    const end = addDays8(o.day, 20);
     const from = oMs(o);
     const sumNear = (r) => near(r.total, o.total) || o.cod > 0 && near(r.total, o.cod) || o.prepayment > 0 && (near(r.total, o.total - o.prepayment) || near(r.total, o.prepayment));
     const amounts = [o.total, ...o.cod > 0 ? [o.cod] : [], ...o.prepayment > 0 ? [o.total - o.prepayment, o.prepayment] : []].flatMap((a) => {
@@ -23672,7 +23736,7 @@ function matchReceipts(orders, receipts, sameOrg = (a, b) => String(a) === Strin
     ordBySum.get(k).push(o);
   }
   const dayOf2 = new Map(free.map((r) => [r.id, r.day || kyivDayOf2(r.at)]));
-  const winEnd = new Map(left.map((o) => [o.code, addDays7(o.day, 20)]));
+  const winEnd = new Map(left.map((o) => [o.code, addDays8(o.day, 20)]));
   const inWin = (o, r) => {
     const d = dayOf2.get(r.id);
     return d >= o.day && d <= winEnd.get(o.code);
@@ -23705,8 +23769,8 @@ function matchReceipts(orders, receipts, sameOrg = (a, b) => String(a) === Strin
 }
 function findPayment(o, txs, expected) {
   const surname = String(o.buyer || "").trim().split(/\s+/)[0]?.toLowerCase() || "";
-  const from = addDays7(o.day, -7);
-  const to = addDays7(o.day, 2);
+  const from = addDays8(o.day, -7);
+  const to = addDays8(o.day, 2);
   const cands = txs.filter((t) => near(t.amount, expected) && t.day >= from && t.day <= to);
   if (!cands.length) return null;
   const score = (t) => {
@@ -23845,7 +23909,7 @@ var PROM_RECHECK_MS = 36e5;
 var NP_RECHECK_MS = 12 * 36e5;
 var STATUS_RE = /^(отправлен|відправлен|ожидает выкупа|очікує викупу|завершено|виконано)/i;
 var STATUS_FALLBACK = [14, 53, 18];
-var addDays8 = (day2, n) => new Date(Date.parse(`${day2}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+var addDays9 = (day2, n) => new Date(Date.parse(`${day2}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 var kyivDayOf3 = (iso) => /(Z|[+-]\d\d:\d\d)$/.test(String(iso)) ? kyivDay(new Date(iso)) : String(iso || "").slice(0, 10);
 var nameOf = (v) => String(v && typeof v === "object" ? v.name ?? "" : v ?? "").trim();
 var p9 = (v) => String(v || "").replace(/\D/g, "").slice(-9);
@@ -23932,7 +23996,7 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
   async function syncCrm(cr, budget, state, s3) {
     const st = await statuses(cr, budget, s3);
     const today3 = kyivDay();
-    const from = addDays8(today3, -CHECK_DAYS);
+    const from = addDays9(today3, -CHECK_DAYS);
     if (!state.listed || Date.now() - Date.parse(state.listed) >= EVERY_MS - 3e4) {
       const pass = state.pass && state.pass.at && Date.now() - Date.parse(state.pass.at) < EVERY_MS ? state.pass : { at: nowIso(), done: [] };
       const stmts = [];
@@ -24035,7 +24099,7 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
   async function syncProm(budget) {
     const accs = new Map((await db.all(`SELECT id, token FROM prom_accounts WHERE active = 1`).catch(() => [])).map((a) => [a.id, a.token]));
     if (!accs.size) return { skipped: "\u043D\u0435\u043C\u0430\u0454 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0456\u0432 Prom" };
-    const from = addDays8(kyivDay(), -CHECK_DAYS - 30);
+    const from = addDays9(kyivDay(), -CHECK_DAYS - 30);
     const mp = await db.all(`SELECT account_id, id, ttn FROM mp_orders WHERE mp = 'prom' AND created_at >= ? AND ttn != ''`, [from]).catch(() => []);
     const byTtn = new Map(mp.map((m) => [String(m.ttn).replace(/\s/g, "").toUpperCase(), m]));
     if (!byTtn.size) return {};
@@ -24086,7 +24150,7 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
     const fops = readers(await db.all(`SELECT * FROM chk_cashiers ORDER BY lp_active DESC, id`), cbFails(s3));
     if (!fops.length) return { skipped: "\u043D\u0435\u043C\u0430\u0454 \u043A\u0430\u0441 Checkbox \u0437 \u0434\u043E\u0441\u0442\u0443\u043F\u043E\u043C" };
     const today3 = kyivDay();
-    const from = addDays8(today3, -CHECK_DAYS);
+    const from = addDays9(today3, -CHECK_DAYS);
     const days2 = await db.all(`SELECT fop_id, day, done, at FROM chk_days WHERE day >= ?`, [from]);
     const have = new Map(days2.map((d) => [`${d.fop_id}|${d.day}`, d]));
     const errors = {};
@@ -24099,10 +24163,10 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
       stmts.length = 0;
     };
     for (const f of fops) {
-      for (let d = today3; d >= from; d = addDays8(d, -1)) {
+      for (let d = today3; d >= from; d = addDays9(d, -1)) {
         const h11 = have.get(`${f.dbId}|${d}`);
         if (h11?.done) continue;
-        if (h11 && d >= addDays8(today3, -1) && Date.now() - Date.parse(h11.at || 0) < EVERY_MS - 3e4) continue;
+        if (h11 && d >= addDays9(today3, -1) && Date.now() - Date.parse(h11.at || 0) < EVERY_MS - 3e4) continue;
         const fromIso = new Date(Date.parse(`${d}T00:00:00Z`) - 3 * 36e5).toISOString();
         const toIso = new Date(Date.parse(`${d}T00:00:00Z`) + 27 * 36e5).toISOString();
         let offset = 0;
@@ -24140,7 +24204,7 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
         ]));
         stmts.push([
           `INSERT INTO chk_days (fop_id, day, done, at) VALUES (?, ?, ?, ?) ON CONFLICT(fop_id, day) DO UPDATE SET done = excluded.done, at = excluded.at`,
-          [f.dbId, d, d < addDays8(today3, -1) ? 1 : 0, nowIso()]
+          [f.dbId, d, d < addDays9(today3, -1) ? 1 : 0, nowIso()]
         ]);
       }
     }
@@ -24357,8 +24421,8 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
       Object.assign(state, { more, finished: more ? state.finished : nowIso(), at: nowIso(), errors: errs.slice(0, 5) });
       const fin = [];
       if (state.pruned !== kyivDay()) {
-        const border = addDays8(kyivDay(), -RECEIPT_KEEP_DAYS);
-        fin.push([`DELETE FROM chk_orders WHERE (day != '' AND day < ?) OR listed_at < ?`, [addDays8(kyivDay(), -CHECK_DAYS - 7), border]], [`DELETE FROM chk_receipts WHERE day < ?`, [border]], [`DELETE FROM chk_days WHERE day < ?`, [border]]);
+        const border = addDays9(kyivDay(), -RECEIPT_KEEP_DAYS);
+        fin.push([`DELETE FROM chk_orders WHERE (day != '' AND day < ?) OR listed_at < ?`, [addDays9(kyivDay(), -CHECK_DAYS - 7), border]], [`DELETE FROM chk_receipts WHERE day < ?`, [border]], [`DELETE FROM chk_days WHERE day < ?`, [border]]);
         state.pruned = kyivDay();
       }
       fin.push(
@@ -24373,8 +24437,8 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
   }
   onCron("checks", "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430: \u043E\u043F\u043B\u0430\u0442\u0438, \u043D\u0430\u043B\u043E\u0436\u043A\u0430 \u0439 \u0447\u0435\u043A\u0438 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0445 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C (\u0440\u0430\u0437 \u043D\u0430 10 \u0445\u0432)", () => step());
   async function build(from, to) {
-    const recFrom = addDays8(kyivDay(), -CHECK_DAYS - 7);
-    const recTo = addDays8(kyivDay(), 1);
+    const recFrom = addDays9(kyivDay(), -CHECK_DAYS - 7);
+    const recTo = addDays9(kyivDay(), 1);
     const listed = (await getJson2("chk_state", {})).listed || "";
     const cbFailRaw = (await db.get(`SELECT value FROM settings WHERE key = 'chk_cb_fail'`))?.value || "{}";
     const [rs, orders, receipts, fopsAll, offices, channels, accounts, txs, stNames, cashList] = await Promise.all([
@@ -24388,7 +24452,7 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
       db.all(`SELECT office_id, name, fop_id FROM offices`),
       db.all(`SELECT name, fop_id FROM channels`),
       db.all(`SELECT iban, code, name, alias FROM odb_accounts`).catch(() => []),
-      db.all(`SELECT id, date, amount, purpose, iban, payer_name, our_code FROM odb_tx WHERE date >= ? AND date < ?`, [addDays8(from, -7), addDays8(to, 3)]).catch(() => []),
+      db.all(`SELECT id, date, amount, purpose, iban, payer_name, our_code FROM odb_tx WHERE date >= ? AND date < ?`, [addDays9(from, -7), addDays9(to, 3)]).catch(() => []),
       getJson2("chk_statuses", {}),
       db.all(`SELECT id, name, login, password, license, pin, offices, lp_active, active, org_title, org_code FROM chk_cashiers ORDER BY lp_active DESC, id`)
     ]);
@@ -24516,9 +24580,9 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
   const period = (c) => {
     const today3 = kyivDay();
     const ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
-    let from = ok(c.req.query("from")) ? c.req.query("from") : addDays8(today3, -6);
+    let from = ok(c.req.query("from")) ? c.req.query("from") : addDays9(today3, -6);
     let to = ok(c.req.query("to")) ? c.req.query("to") : today3;
-    if (from < addDays8(today3, -CHECK_DAYS - 7)) from = addDays8(today3, -CHECK_DAYS - 7);
+    if (from < addDays9(today3, -CHECK_DAYS - 7)) from = addDays9(today3, -CHECK_DAYS - 7);
     if (to < from) to = from;
     return { from, to };
   };
@@ -24537,7 +24601,7 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
   app.get("/api/checks/receipts", async (c) => {
     need(c, "users");
     const day2 = /^\d{4}-\d{2}-\d{2}$/.test(c.req.query("day") || "") ? c.req.query("day") : kyivDay();
-    const { recs, matched, orders, fops } = await build(addDays8(day2, -20), day2);
+    const { recs, matched, orders, fops } = await build(addDays9(day2, -20), day2);
     const byReceipt = new Map([...matched].map(([code, r]) => [r.id, orders.find((o) => o.code === code)]));
     const list = recs.filter((r) => r.day === day2).sort((a, b) => String(a.at).localeCompare(String(b.at)));
     const groups = /* @__PURE__ */ new Map();
@@ -25373,7 +25437,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "5510c60956fb" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "65152ff42952" : "dev" }, 200, { "Cache-Control": "no-store" }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);
