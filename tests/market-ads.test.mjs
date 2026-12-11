@@ -113,6 +113,11 @@ r = await req(`/api/mp/ads/campaign-orders?account=1&${P}&ids=10,11`);
 assert.deepEqual(r.j.campaigns, { 10: { orders: 2, sum: 350 }, 11: { orders: 0, sum: 0 } }, 'без дати старту кампанії — товар без своєї дати рахується з «з»');
 r = await req(`/api/mp/ads/campaign-orders?account=1&${P}&ids=10,11&starts=10:2026-09-22,11:2026-09-22`);
 assert.deepEqual(r.j.campaigns, { 10: { orders: 3, sum: 450 }, 11: { orders: 0, sum: 0 } }, 'від старту реклами (22.09), не від «з»: і замовлення 10.11; кожне один раз, без скасованих');
+// загальна аналітика списку: усі замовлення магазину за період і замовлення товарів у рекламі (111, 222 — у кампанії 10), лише продажі
+r = await req(`/api/mp/ads/shop-orders?account=1&${P}&ids=10,11`);
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.deepEqual([r.j.goods, r.j.missing, r.j.all, r.j.ad], [2, 0, { orders: 4, sum: 8900 }, { orders: 3, sum: 400 }],
+  'усі: o1 200 + o2 150 + o6 50 + o8 8500 (промо-ціна); у рекламі — лише 111 і 222; без скасованих і поза періодом');
 
 // бюджет на день вичерпано: час першого знімка з залишком ≤ 0 (точно — бачили перехід з > 0)
 assert.equal(k.exhausted, null);
