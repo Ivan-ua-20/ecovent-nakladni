@@ -21256,6 +21256,46 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     cache2.set(key, { at: now(), v });
     return c.json(v);
   });
+  app.get("/api/mp/ads/shop-orders", async (c) => {
+    const acc = await accFor(c);
+    const per = range(c);
+    const st = STATUS[c.req.query("status")] ?? "1";
+    const ids = [...new Set(String(c.req.query("ids") || "").split(",").map(Number).filter((x) => x > 0))].slice(0, 200);
+    const cache2 = shared2.adsShopOrders ||= /* @__PURE__ */ new Map();
+    if (cache2.size > 200) cache2.clear();
+    const key = `${acc.id}|${per.from}|${per.to}|${st}|${[...ids].sort((x, y) => x - y).join(",")}`;
+    const hit = cache2.get(key);
+    if (hit && hit.at > now() - 5 * 6e4) return c.json(hit.v);
+    const goods = /* @__PURE__ */ new Set();
+    const starts = [];
+    let missing = 0;
+    for (const id of ids) {
+      const items = await campaignItems(c, acc, id, st).catch((e) => {
+        if (e.pending) throw e;
+        return null;
+      });
+      if (!items) {
+        missing++;
+        continue;
+      }
+      for (const x of items) {
+        if (x.status !== "finished" && x.item_id) goods.add(String(x.item_id));
+        starts.push(x.start_date);
+      }
+    }
+    const p = starts.length && starts.every((d) => DAY_RE.test(String(d || "").slice(0, 10))) ? clampFrom(per, starts) : per;
+    const r = await db.get(
+      `SELECT COUNT(DISTINCT o.id) AS n, SUM(COALESCE(json_extract(j.value, '$.qty'), 1) * COALESCE(json_extract(j.value, '$.paid'), json_extract(j.value, '$.price'), 0)) AS s,
+         COUNT(DISTINCT CASE WHEN json_extract(j.value, '$.id') IN (SELECT value FROM json_each(?)) THEN o.id END) AS an,
+         SUM(CASE WHEN json_extract(j.value, '$.id') IN (SELECT value FROM json_each(?)) THEN COALESCE(json_extract(j.value, '$.qty'), 1) * COALESCE(json_extract(j.value, '$.paid'), json_extract(j.value, '$.price'), 0) ELSE 0 END) AS asum
+       FROM mp_orders o, json_each(o.items) j
+       WHERE o.mp = 'rozetka' AND o.account_id = ? AND o.created_at >= ? AND o.created_at <= ? AND ${rzSaleSql("o.")}`,
+      [JSON.stringify([...goods]), JSON.stringify([...goods]), acc.id, `${p.from} 00:00:00`, `${p.to} 23:59:59`]
+    );
+    const v = { period: p, goods: goods.size, missing, all: { orders: num7(r?.n), sum: r23(r?.s) }, ad: { orders: num7(r?.an), sum: r23(r?.asum) } };
+    if (!missing) cache2.set(key, { at: now(), v });
+    return c.json(v);
+  });
   app.get("/api/mp/ads/reviews", async (c) => {
     const acc = await accFor(c);
     const list = String(c.req.query("goods") || "").split(",").map((x) => x.trim()).filter((x) => /^\d+$/.test(x)).slice(0, 8);
@@ -25437,7 +25477,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "65152ff42952" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "bb9757732574" : "dev" }, 200, { "Cache-Control": "no-store" }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);
