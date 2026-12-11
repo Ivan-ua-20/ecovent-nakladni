@@ -590,6 +590,43 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     return c.json(v);
   });
 
+  // Загальна аналітика списку кампаній: усі замовлення магазину за період і замовлення товарів, що в рекламі (у кампаніях
+  // списку, крім завершених оголошень) — лише продажі (виконані, у дорозі, в обробці). ids — кампанії списку (до 200);
+  // товари кампаній — із кешу (сторінка щойно завантажила їх для «Усі замовл.»). Кеш відповіді — 5 хв.
+  app.get('/api/mp/ads/shop-orders', async (c) => {
+    const acc = await accFor(c);
+    const per = range(c);
+    const st = STATUS[c.req.query('status')] ?? '1';
+    const ids = [...new Set(String(c.req.query('ids') || '').split(',').map(Number).filter((x) => x > 0))].slice(0, 200);
+    const cache = (shared.adsShopOrders ||= new Map());
+    if (cache.size > 200) cache.clear();
+    const key = `${acc.id}|${per.from}|${per.to}|${st}|${[...ids].sort((x, y) => x - y).join(',')}`;
+    const hit = cache.get(key);
+    if (hit && hit.at > now() - 5 * 60e3) return c.json(hit.v);
+    const goods = new Set();
+    const starts = [];
+    let missing = 0;
+    for (const id of ids) {
+      const items = await campaignItems(c, acc, id, st).catch((e) => { if (e.pending) throw e; return null; });
+      if (!items) { missing++; continue; }
+      for (const x of items) { if (x.status !== 'finished' && x.item_id) goods.add(String(x.item_id)); starts.push(x.start_date); }
+    }
+    // «Весь час» — від найранішого старту реклами (як решта колонок), а не з 2024 року: менше роботи для бази
+    // (лише коли дата старту відома для всіх товарів — інакше міг би відрізатись товар без дати)
+    const p = starts.length && starts.every((d) => DAY_RE.test(String(d || '').slice(0, 10))) ? clampFrom(per, starts) : per;
+    const r = await db.get(
+      `SELECT COUNT(DISTINCT o.id) AS n, SUM(COALESCE(json_extract(j.value, '$.qty'), 1) * COALESCE(json_extract(j.value, '$.paid'), json_extract(j.value, '$.price'), 0)) AS s,
+         COUNT(DISTINCT CASE WHEN json_extract(j.value, '$.id') IN (SELECT value FROM json_each(?)) THEN o.id END) AS an,
+         SUM(CASE WHEN json_extract(j.value, '$.id') IN (SELECT value FROM json_each(?)) THEN COALESCE(json_extract(j.value, '$.qty'), 1) * COALESCE(json_extract(j.value, '$.paid'), json_extract(j.value, '$.price'), 0) ELSE 0 END) AS asum
+       FROM mp_orders o, json_each(o.items) j
+       WHERE o.mp = 'rozetka' AND o.account_id = ? AND o.created_at >= ? AND o.created_at <= ? AND ${rzSaleSql('o.')}`,
+      [JSON.stringify([...goods]), JSON.stringify([...goods]), acc.id, `${p.from} 00:00:00`, `${p.to} 23:59:59`],
+    );
+    const v = { period: p, goods: goods.size, missing, all: { orders: num(r?.n), sum: r2(r?.s) }, ad: { orders: num(r?.an), sum: r2(r?.asum) } };
+    if (!missing) cache.set(key, { at: now(), v });
+    return c.json(v);
+  });
+
   // Відгуки на картці товару Розетки за весь час (як у кабінеті: «Відгуки про товари», пошук за кодом товару).
   // goods=111,222 (ID товару Розетки), до 8 за запит; кеш на 6 год. Відповідь: { values: { id: { all, avg } | null } }.
   app.get('/api/mp/ads/reviews', async (c) => {

@@ -388,7 +388,19 @@ export function createMpAdsPage({ can = () => true } = {}) {
     if (my === gen && adStartIs(d.campaigns.map((x) => String(x.start || '').slice(0, 10)).filter(Boolean).sort()[0], viewList)) return;
     if (my !== gen) return;
     const allBy = new Map();
+    let shop; // загальна аналітика: усі замовлення магазину і товарів у рекламі за період (undefined — рахуємо, null — не вдалося)
     const allCell = (v) => (v ? (v.orders ? `<b class="nowrap">${uah(v.sum)}</b><div class="small muted nowrap">${n0(v.orders)} замовл.</div>` : '<span class="muted">0</span>') : '<span class="muted">—</span>');
+    // Усі замовлення магазину за період і замовлення товарів, що в рекламі (усі, не лише ті, що Розетка зарахувала рекламі)
+    const pctOf = (a, b) => (a != null && b > 0 ? `${nf.format(Math.round((a / b) * 1000) / 10)} %` : '—');
+    const shopBoxes = (spendP) => {
+      const box = (cap, title, body) => `<div class="mp-box ad-perbox" title="${title}"><div class="mp-cap">${cap}</div>${body}</div>`;
+      const t1 = 'Усі замовлення магазину на Розетці за обраний період — лише продажі: виконані, у дорозі, в обробці (без скасованих, не оплачених, не забраних і повернень). ДРР від усіх = витрати на рекламу ÷ сума всіх замовлень.';
+      const t2 = 'Усі замовлення (не лише ті, що Розетка зарахувала рекламі) на товари, які є в кампаніях цього списку (крім завершених оголошень), за обраний період — лише продажі. ДРР = витрати на рекламу ÷ сума цих замовлень.';
+      if (shop === undefined) return box('Усі замовлення магазину', t1, `<b>${WAIT}</b>`) + box('Замовлення товарів у рекламі', t2, `<b>${WAIT}</b>`);
+      if (shop === null) return box('Усі замовлення магазину', t1, '<b>—</b>') + box('Замовлення товарів у рекламі', t2, '<b>—</b>');
+      return box('Усі замовлення магазину', t1, `<b>${n0(shop.all.orders)} · ${uah(shop.all.sum)}</b><div class="small muted">ДРР від усіх: ${pctOf(spendP, shop.all.sum)}</div>`)
+        + box('Замовлення товарів у рекламі', t2, `<b>${n0(shop.ad.orders)} · ${uah(shop.ad.sum)}</b><div class="small muted">${pctOf(shop.ad.sum, shop.all.sum)} від усіх · ДРР ${pctOf(spendP, shop.ad.sum)} · ${n0(shop.goods)} тов.</div>`);
+    };
     const draw = () => {
       const getters = { budget: (x) => x.budget, money: (x) => x.stat.money, today: (x) => x.spend.today, yest: (x) => x.spend.yesterday, period: (x) => x.spend.period, cpc: (x) => x.stat.cpc, cpo: (x) => (x.stat.orders ? x.stat.cpo : null),
         drr: (x) => x.period.drr, clicks: (x) => x.stat.clicks, ad: (x) => x.period.ad_sum, all: (x) => allBy.get(x.id)?.sum ?? null };
@@ -410,6 +422,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
           <div class="mp-box ad-perbox"><div class="mp-cap">Витрати за період</div><b>${waitP ? WAIT : spendP == null ? '—' : uah(spendP)}</b></div>
           <div class="mp-box ad-perbox"><div class="mp-cap">ДРР за період</div><b class="${drrCls(drrAll)}">${drrAll == null ? '—' : `${nf.format(drrAll)}%`}</b></div>
           <div class="mp-box ad-perbox"><div class="mp-cap">З реклами за ${dd(d.period.from)}–${dd(d.period.to)}</div><b>${n0(sum((x) => x.period.ad_orders))} · ${uah(adSum)}</b>${notSale(d.ad_not_sale)}</div>
+          ${shopBoxes(spendP)}
         </div>
         ${d.adOrdersError ? `<div class="alert warn small">Замовлення з реклами за період не завантажились: ${esc(d.adOrdersError)}</div>` : ''}
         ${note(d.history_since)}
@@ -450,7 +463,14 @@ export function createMpAdsPage({ can = () => true } = {}) {
     fillYest(d.campaigns, (x) => x.id, {}, draw, () => my === gen && Boolean($('#adBody')));
     // «Усі замовлення за період» — частинами, у фоні: сторінка вже показана, маршрут не чекає
     // (інакше після дорахунку app.js прокручує нагору — посеред того, як людина гортає)
-    fillAll(d, allBy, allCell, my);
+    // після «Усі замовл.» (товари кампаній уже в кеші сервера) — загальна аналітика: усі замовлення магазину й товарів у рекламі
+    fillAll(d, allBy, allCell, my).then(() => fillShop(d, my, (v) => { shop = v; draw(); }));
+  }
+  async function fillShop(d, my, set) {
+    try {
+      const r = await api('GET', `/api/mp/ads/shop-orders?${qs({ ids: d.campaigns.map((x) => x.id).join(',') })}`);
+      if (my === gen) set(r);
+    } catch { if (my === gen) set(null); }
   }
   async function fillAll(d, allBy, allCell, my) {
     const ids = d.campaigns.map((x) => x.id);
