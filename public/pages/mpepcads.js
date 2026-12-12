@@ -53,14 +53,15 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
 
   // «Папка на ПК»: ключ epa_… для програми-помічника (показується один раз) і команда встановлення.
   async function folderDialog(list) {
-    const shop = list.find((s) => String(s.id) === String(st.account))?.name || '';
     const tmp = '$env:TEMP\\epc-install.ps1';
     const cmd = `powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr ${location.origin}/tools/epc-folder/install.ps1 -OutFile ${tmp} -UseBasicParsing; & ${tmp}"`;
     const m = modal('Папка на ПК — реклама Епіцентру', `
       <p style="margin-top:0">Програма на ПК стежить за однією папкою — <b>C:\\Ековент\\Реклама Епіцентру</b>. Покладіть туди файл статистики Epicentr Ads (.csv) — за ~20 секунд він з'явиться тут,
         а файл переїде в підпапку «Завантажено» (не прийнятий — у «Помилки»). «Станом на» — дата файлу. Для нової кампанії дату старту реклами вкажете тут один раз.</p>
+      <p class="small">Одна папка — для всіх магазинів Епіцентру (${list.map((s) => `«${esc(s.name)}»`).join(', ')}): магазин визначається сам — за кампанією (якщо її вже завантажували) або за товарами в замовленнях магазину.
+        Якщо визначити не вдасться, файл піде в «Помилки» — тоді завантажте його один раз вручну, обравши магазин; далі файли цієї кампанії розпізнаватимуться самі.</p>
       <ol class="small" style="padding-left:18px">
-        <li>Створіть ключ (нижче) — він показується <b>один раз</b> і вміє лише надсилати статистику реклами в магазин «${esc(shop)}».</li>
+        <li>Створіть ключ (нижче) — він показується <b>один раз</b> і вміє лише надсилати файли статистики реклами Епіцентру.</li>
         <li>На ПК відкрийте PowerShell і виконайте команду: вона створить папку, попросить вставити ключ і запустить програму (далі вона запускатиметься сама при вході в Windows).
           <pre class="small" style="white-space:pre-wrap;word-break:break-all;background:var(--surface);padding:6px;border-radius:6px">${esc(cmd)}</pre>
           <button class="btn sm" id="eaCopyCmd">Копіювати команду</button></li>
@@ -69,11 +70,11 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
     $('#eaCopyCmd', m.el).onclick = () => navigator.clipboard?.writeText(cmd).then(() => toast('Команду скопійовано.'), () => toast('Не вдалося скопіювати — виділіть текст вручну.', true));
     const draw = async (fresh = '') => {
       let r;
-      try { r = await api('GET', `/api/mp/epc-ads/keys?account=${encodeURIComponent(st.account)}`); } catch (e) { $('#eaKeys', m.el).innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+      try { r = await api('GET', '/api/mp/epc-ads/keys'); } catch (e) { $('#eaKeys', m.el).innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
       $('#eaKeys', m.el).innerHTML = `
         ${fresh ? `<div class="alert ok"><b>Новий ключ</b> — скопіюйте зараз, більше він не показується:<div style="margin:6px 0"><code style="word-break:break-all">${esc(fresh)}</code></div><button class="btn sm" id="eaCopyKey">Копіювати ключ</button></div>` : ''}
-        ${r.keys.length ? `<table class="list"><thead><tr><th>Ключ</th><th>Створив</th><th>Останній файл</th><th></th></tr></thead><tbody>${r.keys.map((k) => `<tr>
-          <td><code>${esc(k.prefix)}…</code></td><td>${esc(k.by)} ${dd(k.created_at)}</td><td>${k.used_at ? dd(k.used_at) : '<span class="muted">ще не було</span>'}</td>
+        ${r.keys.length ? `<table class="list"><thead><tr><th>Ключ</th><th>Магазини</th><th>Створив</th><th>Останній файл</th><th></th></tr></thead><tbody>${r.keys.map((k) => `<tr>
+          <td><code>${esc(k.prefix)}…</code></td><td>${esc(k.shop)}</td><td>${esc(k.by)} ${dd(k.created_at)}</td><td>${k.used_at ? dd(k.used_at) : '<span class="muted">ще не було</span>'}</td>
           <td><button class="btn sm danger" data-rev="${esc(k.prefix)}">Відкликати</button></td></tr>`).join('')}</tbody></table>` : '<p class="small muted">Ключів ще немає.</p>'}
         <button class="btn primary" id="eaNewKey">Створити ключ</button>`;
       const ck = $('#eaCopyKey', m.el);
@@ -81,12 +82,12 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
       $('#eaNewKey', m.el).onclick = async (e) => {
         const btn = e.currentTarget;
         btn.disabled = true;
-        try { const k = await api('POST', '/api/mp/epc-ads/keys', { account: st.account }); await draw(k.key); } catch (err) { toast(err.message, true); btn.disabled = false; }
+        try { const k = await api('POST', '/api/mp/epc-ads/keys', {}); await draw(k.key); } catch (err) { toast(err.message, true); btn.disabled = false; }
       };
       $$('[data-rev]', m.el).forEach((b) => (b.onclick = async () => {
         const prefix = b.dataset.rev;
         if (!(await confirmDanger(`Ключ ${prefix}…`, 'Програма на ПК з цим ключем перестане надсилати файли.', 'Відкликати'))) return;
-        try { await api('DELETE', `/api/mp/epc-ads/keys/${encodeURIComponent(prefix)}?account=${encodeURIComponent(st.account)}`); toast('Ключ відкликано.'); draw(); } catch (err) { toast(err.message, true); }
+        try { await api('DELETE', `/api/mp/epc-ads/keys/${encodeURIComponent(prefix)}`); toast('Ключ відкликано.'); draw(); } catch (err) { toast(err.message, true); }
       }));
     };
     draw();
