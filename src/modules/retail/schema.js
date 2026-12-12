@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'retail',
-  version: 8,
+  version: 9,
   tables: [
   // Кабінети постачальника Розетки: токен (JWT) бачить лише сервер; прайс і параметри передачі замовлень у LP-CRM.
   `CREATE TABLE IF NOT EXISTS rzs_accounts (
@@ -114,5 +114,7 @@ export const schema = {
     ['rzs_orders', 'ret_checked_at', "TEXT DEFAULT ''"],
     ['rzs_orders', 'ret_got_at', "TEXT DEFAULT ''"],
     ['rzs_orders', 'ret_manual', 'INTEGER DEFAULT 0'],
+    // ТТН у замовленні LP-CRM (поле ТТН, не статус): контроль «передано на відправку» — має збігатися з ТТН Розетки.
+    ['rzs_orders', 'crm_ttn', "TEXT DEFAULT ''"],
   ],
 };

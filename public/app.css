@@ -1479,3 +1479,6 @@ body.pub-mode #auth { display: block; padding: 0; min-height: 100vh; background:
 .ad-rch { cursor: pointer; font-size: 12.5px; }
 .ad-rch:hover { background: #fff7ed; }
 .ad-hist td, .ad-hist th { padding: 6px 10px; }
+/* Вкладка з проблемами (наприклад, «Контроль LP-CRM»): червона, поки лічильник не нуль */
+.subnav a.tab-alert { color: #dc2626; font-weight: 700; }
+.subnav a.tab-alert.active { border-bottom-color: #dc2626; }

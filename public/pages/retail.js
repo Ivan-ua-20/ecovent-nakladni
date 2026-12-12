@@ -1,14 +1,23 @@
 // Рітейл → Розетка (кабінет постачальника): замовлення дропшипінгу з груповими діями (підтвердити, ТТН, маркування,
 // у LP-CRM), товари й ціни закупівлі (завантаження з Кабінету, прайс на Розетку не відправляємо), налаштування кабінетів і вебхука.
 import { esc, money } from '../invoice.js';
-import { $, $$, main, api, toast, modal, confirmDanger, fmtDateTime, takeHashQuery } from '../core/ui.js';
+import { $, $$, main, api, toast, modal, confirmDanger, fmtDateTime, takeHashQuery, setTabBadge } from '../core/ui.js';
 import { downloadXlsx } from '../core/xlsx.js';
 import { fpLayout, wireFp, fpGroup, fpBtn, fpKpi } from './b2b-shared.js';
 
 const ST_CLS = { new: 'warn', updated: 'warn', confirmed: 'info', shipping: 'info', problem: 'bad', closed: 'ok', delivery_refused: 'bad', deleted: 'bad', shipped_from_rozetka: 'ok' };
 const UZD_CLS = { verified: 'ok', skipped: 'ok', problem: 'bad', not_uploaded: '' };
-const VIEWS = { '': 'Усі', todo: 'До підтвердження', noinv: 'Чекає рахунок', ready: 'Можна створити ТТН', nottn: 'Без ТТН', nocrm: 'Не в LP-CRM', crmnew: 'В LP-CRM — Нове', docs: 'З документами', ret_wait: 'Повернуто — очікуємо отримання', ret_got: 'Повернуто — отримано' };
+const VIEWS = { '': 'Усі', todo: 'До підтвердження', noinv: 'Чекає рахунок', ready: 'Можна створити ТТН', nottn: 'Без ТТН', nocrm: 'Не в LP-CRM', crmnew: 'В LP-CRM — Нове', docs: 'З документами', ret_wait: 'Повернуто — очікуємо отримання', ret_got: 'Повернуто — отримано', ctl: 'Контроль LP-CRM' };
 const RET_VIEWS = ['ret_wait', 'ret_got'];
+// Контроль LP-CRM за ТТН: чому замовлення у списку (порожньо — усе гаразд). Звіряємо поле ТТН у LP-CRM, не статус.
+const normT = (v) => String(v || '').replace(/\s/g, '').toUpperCase();
+function ctlWhy(o) {
+  if (!o.ttn || o.status === 'deleted') return '';
+  if (!o.crm_id && !o.crm_code) return 'Не додано в LP-CRM';
+  if (!o.crm_checked_at || normT(o.crm_ttn) === normT(o.ttn)) return '';
+  return o.crm_ttn ? `У LP-CRM інша ТТН: ${o.crm_ttn}` : 'ТТН не внесена в LP-CRM';
+}
+const isCtl = () => String(globalThis.location?.hash || '').startsWith('#/rzctl');
 const isRet = (o) => !!(o.return_ttn || o.ret_ttn || o.status === 'delivery_refused' || [102, 103, 108].includes(Number(o.tracking_code)));
 const retTtn = (o) => o.return_ttn || o.ret_ttn || '';
 const GAP_MS = 2000; // пауза між замовленнями в групових діях
@@ -71,21 +80,24 @@ export function createRetailPages(ctx) {
   async function viewOrders() {
     const hq = takeHashQuery();
     if (hq != null) filter = { view: '', q: hq };
+    if (filter.view === 'ctl' && !isCtl()) filter.view = ''; // «Розетка» після «Контролю» — звичайний список
     bgSync();
     const qs = new URLSearchParams(Object.entries({ status: filter.view, q: filter.q }).filter(([, v]) => v)).toString();
     const d = await api('GET', `/api/rzs/orders${qs ? `?${qs}` : ''}`);
     const { rows, counts, statuses, accounts } = d;
+    setTabBadge('rzctl', counts.ctl || 0);
+    const ctl = filter.view === 'ctl';
     const lastSync = accounts.map((a) => a.synced_at).filter(Boolean).sort().pop();
     const lastHook = accounts.map((a) => a.hook_at).filter(Boolean).sort().pop();
     const pr = d.prices || {};
     main.innerHTML = `
-      <div class="head-row"><h2>Розетка — замовлення</h2><div class="btn-row">${can('retail.edit') ? '<button class="btn" id="rzFind" title="Знайти за ТТН замовлення, які вже є в LP-CRM, і прив’язати">🔗 Знайти в LP-CRM</button>' : ''}<button class="btn primary" id="rzSync">Оновити з Розетки</button></div></div>
+      <div class="head-row"><h2>${ctl ? 'Розетка — контроль LP-CRM' : 'Розетка — замовлення'}</h2><div class="btn-row">${can('retail.edit') ? '<button class="btn" id="rzFind" title="Знайти за ТТН замовлення, які вже є в LP-CRM, і прив’язати">🔗 Знайти в LP-CRM</button>' : ''}<button class="btn primary" id="rzSync">Оновити з Розетки</button></div></div>
       ${accounts.length ? `<div class="small muted" style="margin-bottom:10px">${lastSync ? `Оновлено: ${esc(fmtDateTime(lastSync))}` : 'Ще не оновлювалось'}${lastHook ? ` · вебхук Розетки: ${esc(fmtDateTime(lastHook))}` : ' · вебхук ще не надходив'}
         · ціни товарів: ${pr.imported_at ? `файл завантажено ${esc(fmtDateTime(pr.imported_at))}` : 'файл ще не завантажували'}${pr.changed_at ? `, остання зміна ціни ${esc(fmtDateTime(pr.changed_at))}` : ''}${can('refs.edit') ? ' (<a href="#/rzpricelog">журнал</a>)' : ''}</div>
         ${accounts.filter((a) => a.sync_error).map((a) => `<div class="alert warn small" style="margin-bottom:10px">⚠️ Останнє оновлення з Розетки${accounts.length > 1 ? ` («${esc(a.name)}»)` : ''} не вдалося${a.sync_error_at ? ` (${esc(fmtDateTime(a.sync_error_at))})` : ''}: ${esc(a.sync_error)}. Натисніть «Оновити з Розетки» ще раз.</div>`).join('')}`
         : `<div class="alert warn" style="margin-bottom:12px">Кабінет постачальника Розетки ще не підключено${can('api') ? ' — «Налаштування Розетки»' : ' — зверніться до адміністратора'}.</div>`}
       ${fpLayout(`${fpGroup('Пошук', `<input id="rzQ" type="search" placeholder="№ Розетки, клієнт, телефон, ТТН, рахунок" value="${esc(filter.q)}" aria-label="Пошук замовлення">`)}
-        ${fpGroup('Етапи', Object.entries(VIEWS).filter(([k]) => !RET_VIEWS.includes(k)).map(([k, v]) => fpBtn(`<span>${esc(v)}</span><span class="small">${k === 'crmnew' && counts.crmnew ? counts.crmnew : ''}</span>`, filter.view === k, `data-v="${k}"`)).join(''))}
+        ${fpGroup('Етапи', Object.entries(VIEWS).filter(([k]) => !RET_VIEWS.includes(k) && k !== 'ctl').map(([k, v]) => fpBtn(`<span>${esc(v)}</span><span class="small">${k === 'crmnew' && counts.crmnew ? counts.crmnew : ''}</span>`, filter.view === k, `data-v="${k}"`)).join(''))}
         ${fpGroup('Повернення', RET_VIEWS.map((k) => fpBtn(`<span>${esc(VIEWS[k])}</span><span class="small">${counts[k] || ''}</span>`, filter.view === k, `data-v="${k}"`)).join(''))}
         ${fpGroup('Статус Розетки', Object.entries(statuses).filter(([k]) => counts[k]).map(([k, v]) => fpBtn(`<span>${esc(v)}</span><span class="small">${counts[k]}</span>`, filter.view === k, `data-v="${k}"`)).join(''))}`,
       `<div class="kpis">
@@ -94,6 +106,8 @@ export function createRetailPages(ctx) {
         ${fpKpi('Повернення — чекаємо', String(counts.ret_wait || 0), 'за 120 днів', counts.ret_wait ? 'kpi-bad' : '')}
         ${fpKpi('Повернення — отримано', String(counts.ret_got || 0), 'за 120 днів')}
       </div>
+      ${ctl ? `<div class="card btn-row" style="flex-wrap:wrap;align-items:center;padding:10px 12px"><b style="margin-right:auto${rows.length ? ';color:var(--bad, #b42318)' : ''}">${rows.length ? `Потребують дій: ${rows.length}` : '✅ Усе гаразд'}</b><button class="btn" id="rzCtlCheck" title="Перечитати ТТН у замовленнях LP-CRM і знайти за ТТН ще не прив’язані">🔄 Перевірити в LP-CRM зараз</button>
+        <div class="small muted" style="flex-basis:100%">Замовлення Розетки з ТТН за 30 днів, яких <b>немає в LP-CRM</b> (не знайдено за ТТН) або в замовленні LP-CRM <b>не внесена ТТН</b> чи внесена інша (не передано на відправку). Перевіряємо саме ТТН, не статус LP-CRM; автоматично — кожні 10 хв. Виправте в LP-CRM (або «У LP-CRM» тут) — замовлення зникне зі списку після перевірки.</div></div>` : ''}
       ${RET_VIEWS.includes(filter.view) ? `<div class="card btn-row" style="flex-wrap:wrap;align-items:center;padding:10px 12px"><b style="margin-right:auto">${esc(VIEWS[filter.view])} · ${rows.length}</b><button class="btn" id="rzRetXls" title="Обидва статуси повернень — окремими аркушами">⬇ ТТН повернень (Excel)</button><button class="btn" id="rzRetCopy">📋 Копіювати ТТН (${rows.length})</button><button class="btn" id="rzRetCheck" title="Статус ЕН повернення в Новій пошті">🔄 Перевірити в НП</button>
         <div class="small muted" style="flex-basis:100%">Повернення — замовлення з ТТН повернення від Розетки, статусом «Відмова від отримання» або відмовою в трекінгу НП (за 120 днів). «Отримано» — за статусом ЕН повернення в Новій пошті (перевірка щогодини) або позначено вручну.</div></div>` : ''}
       <div id="rzBulk" class="btn-row card" hidden style="position:sticky;top:8px;z-index:5;margin-bottom:10px;padding:8px 12px;flex-wrap:wrap;align-items:center"></div>
@@ -110,7 +124,7 @@ export function createRetailPages(ctx) {
           <td class="small nowrap">${o.invoice_no ? `<b>${esc(o.invoice_no)}</b>` : '<span class="muted">—</span>'}</td>
           <td class="small" data-nosel>${o.document_link ? `<a class="badge ok" href="${esc(o.document_link)}" target="_blank" rel="noopener">📄 є</a>` : '<span class="muted">ще немає</span>'}
             ${o.docs_at ? `<div class="muted">${esc(fmtDateTime(o.docs_at))}</div>` : ''}</td>
-          <td class="small hide-m">${o.crm_id ? `№ <b>${esc(o.crm_id)}</b>` : o.crm_code ? 'передано' : '—'}${o.crm_status ? `<div><span class="badge ${o.crm_new ? 'warn' : 'info'}">${esc(o.crm_status)}</span></div>` : ''}</td>
+          <td class="small hide-m">${o.crm_id ? `№ <b>${esc(o.crm_id)}</b>` : o.crm_code ? 'передано' : '—'}${o.crm_status ? `<div><span class="badge ${o.crm_new ? 'warn' : 'info'}">${esc(o.crm_status)}</span></div>` : ''}${ctlWhy(o) ? `<div><span class="badge bad">⚠ ${esc(ctlWhy(o))}</span></div>` : ''}</td>
         </tr>`).join('')}</tbody></table></div>`
         : `<div class="card empty"><div class="big">Замовлень немає</div>${filter.view || filter.q ? 'Змініть фільтр або пошук.' : 'Нові замовлення Розетки з’являються тут автоматично (вебхук) або кнопкою «Оновити з Розетки».'}</div>`}`, { summary: [VIEWS[filter.view] || statuses[filter.view] || 'Усі', filter.q].filter(Boolean).join(' · ') })}`;
     wireFp();
@@ -122,11 +136,18 @@ export function createRetailPages(ctx) {
     };
     $$('[data-v]').forEach((b) => (b.onclick = async () => {
       filter.view = b.dataset.v;
+      if (isCtl()) { location.hash = '#/rzorders'; return; } // з «Контролю» — у звичайний список
       if (filter.view === 'crmnew') { b.innerHTML = '<span class="spinner"></span> Перевіряю статуси в LP-CRM…'; await api('POST', '/api/rzs/crm-status', {}).catch((e) => toast(e.message, true)); }
       await viewOrders();
       if (RET_VIEWS.includes(filter.view)) retCheck(true);
     }));
     $('#rzFind') && ($('#rzFind').onclick = () => findCrm(null));
+    $('#rzCtlCheck') && ($('#rzCtlCheck').onclick = async (e) => {
+      e.currentTarget.disabled = true;
+      e.currentTarget.innerHTML = '<span class="spinner"></span> Перевіряю в LP-CRM…';
+      try { const r = await api('POST', '/api/rzs/control-check', {}); toast(`Перевірено в LP-CRM: ${r.checked}${r.linked ? ` · знайдено за ТТН і прив’язано: ${r.linked}` : ''} · потребують дій: ${r.left}`); } catch (er) { toast(er.message, true); }
+      viewOrders();
+    });
     $('#rzRetXls') && ($('#rzRetXls').onclick = () => retExport());
     $('#rzRetCopy') && ($('#rzRetCopy').onclick = async () => {
       const list = [...new Set(rows.flatMap((o) => [retTtn(o) || o.ttn]).filter(Boolean))];
@@ -569,5 +590,10 @@ export function createRetailPages(ctx) {
     $('#lgQ').oninput = (e) => { clearTimeout(qt); qt = setTimeout(async () => { lf.q = e.target.value.trim(); await viewPriceLog(); const el = $('#lgQ'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }, 350); };
   }
 
-  return { viewOrders, viewProducts, viewSettings, viewPriceLog };
+  // Вкладка «Контроль LP-CRM»: той самий список, лише замовлення, яких немає в LP-CRM або з іншою / порожньою ТТН у LP-CRM.
+  async function viewControl() {
+    filter = { view: 'ctl', q: '' };
+    await viewOrders();
+  }
+  return { viewOrders, viewControl, viewProducts, viewSettings, viewPriceLog };
 }
