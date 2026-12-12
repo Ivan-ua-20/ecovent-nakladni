@@ -17899,6 +17899,12 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
   const RET_VIEWS = ["ret_wait", "ret_got", "ret_all"];
   const RET_SQL = (t) => `(${t}.return_ttn != '' OR ${t}.ret_ttn != '' OR ${t}.status = 'delivery_refused' OR CAST(${t}.tracking_code AS INTEGER) IN (${NP_REFUSED2.join(", ")}))`;
   const retSince = () => new Date(Date.now() - RET_DAYS * 864e5).toISOString().slice(0, 10);
+  const CTL_DAYS = 30;
+  const ctlSince = () => new Date(Date.now() - CTL_DAYS * 864e5).toISOString().slice(0, 10);
+  const nt = (col) => `REPLACE(UPPER(${col}), ' ', '')`;
+  const CTL_SQL = (t) => `(${t}.ttn != '' AND ${t}.status != 'deleted' AND ((${t}.crm_id = '' AND ${t}.crm_code = '')
+    OR (${t}.crm_checked_at != '' AND ${nt(`${t}.crm_ttn`)} != ${nt(`${t}.ttn`)})))`;
+  const ctlCount = async () => (await db.get(`SELECT COUNT(*) AS n FROM rzs_orders o WHERE o.created_at >= ? AND ${CTL_SQL("o")}`, [ctlSince()]))?.n || 0;
   async function npKey() {
     const a = await db.get(`SELECT api_key FROM np_accounts WHERE active = 1 ORDER BY hits DESC, id LIMIT 1`).catch(() => null);
     return a?.api_key || "";
@@ -17949,6 +17955,26 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     );
     if (!claim.changes) return { fresh: true };
     return checkReturns();
+  });
+  async function ctlCheck({ force = false } = {}) {
+    const checked = await refreshCrmStatus({ force });
+    const todo = await db.all(`SELECT * FROM rzs_orders WHERE created_at >= ? AND ttn != '' AND crm_id = '' AND crm_code = '' AND status != 'deleted' ORDER BY created_at DESC LIMIT 200`, [ctlSince()]);
+    const linked = todo.length ? (await findCrm(todo, { suggest: false })).linked.length : 0;
+    return { checked, linked, left: await ctlCount() };
+  }
+  onCron("rzsctl", "\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u2192 LP-CRM: \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0454 \u0432 LP-CRM \u0456 \u0437 \u0442\u0456\u0454\u044E \u0436 \u0422\u0422\u041D (\u0440\u0430\u0437 \u043D\u0430 10 \u0445\u0432)", async () => {
+    const claim = await db.run(
+      `INSERT INTO settings (key, value) VALUES ('rzs_ctl_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE settings.value < ?`,
+      [nowIso(), new Date(Date.now() - 9 * 6e4).toISOString()]
+    );
+    if (!claim.changes) return { fresh: true };
+    const s3 = await loadSettings(db);
+    if (!s3.lpcrm_subdomain || !s3.lpcrm_key) return { skipped: "LP-CRM \u043D\u0435 \u043D\u0430\u043B\u0430\u0448\u0442\u043E\u0432\u0430\u043D\u043E" };
+    return ctlCheck();
+  });
+  app.post("/api/rzs/control-check", async (c) => {
+    need(c, "retail.view");
+    return c.json(await ctlCheck({ force: true }));
   });
   app.post("/api/rzs/returns/check", async (c) => {
     need(c, "retail.view");
@@ -18011,8 +18037,9 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     const since = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
     const isRet = RET_VIEWS.includes(st);
     const where = ["o.created_at >= ?"];
-    const params = [isRet ? retSince() : since];
-    if (isRet) where.push(RET_SQL("o"), st === "ret_got" ? `o.ret_got_at != ''` : st === "ret_wait" ? `o.ret_got_at = ''` : "1 = 1");
+    const params = [isRet ? retSince() : st === "ctl" ? ctlSince() : since];
+    if (st === "ctl") where.push(CTL_SQL("o"));
+    else if (isRet) where.push(RET_SQL("o"), st === "ret_got" ? `o.ret_got_at != ''` : st === "ret_wait" ? `o.ret_got_at = ''` : "1 = 1");
     else if (st === "todo") where.push(`o.status IN ('new', 'updated')`);
     else if (st === "nottn") where.push(`o.status IN ('confirmed', 'problem') AND o.ttn = ''`);
     else if (st === "nocrm") where.push(`o.crm_id = '' AND o.crm_code = '' AND o.status NOT IN ('deleted', 'closed', 'delivery_refused')`);
@@ -18034,12 +18061,17 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     const [rows, counts, accs] = await Promise.all([
       db.all(`SELECT o.*, a.name AS account FROM rzs_orders o LEFT JOIN rzs_accounts a ON a.id = o.account_id WHERE ${where.join(" AND ")} ORDER BY o.created_at DESC LIMIT ${isRet ? 3e3 : 300}`, params),
       db.all(`SELECT status, COUNT(*) AS n FROM rzs_orders WHERE created_at >= ? GROUP BY status UNION ALL SELECT 'crmnew', COUNT(*) FROM rzs_orders WHERE created_at >= ? AND crm_new = 1
-        UNION ALL SELECT CASE WHEN ret_got_at != '' THEN 'ret_got' ELSE 'ret_wait' END, COUNT(*) FROM rzs_orders WHERE created_at >= ? AND ${RET_SQL("rzs_orders")} GROUP BY 1`, [since, since, retSince()]),
+        UNION ALL SELECT CASE WHEN ret_got_at != '' THEN 'ret_got' ELSE 'ret_wait' END, COUNT(*) FROM rzs_orders WHERE created_at >= ? AND ${RET_SQL("rzs_orders")} GROUP BY 1
+        UNION ALL SELECT 'ctl', COUNT(*) FROM rzs_orders o WHERE o.created_at >= ? AND ${CTL_SQL("o")}`, [since, since, retSince(), ctlSince()]),
       db.all(`SELECT id, name, synced_at, hook_at, sync_error, sync_error_at FROM rzs_accounts WHERE active = 1`)
     ]);
     const prices = await db.get(`SELECT (SELECT MAX(imported_at) FROM rzs_products) AS imported_at, (SELECT MAX(at) FROM rzs_price_log WHERE field = 'purchase_price') AS changed_at`).catch(() => null);
     const pm = await prodMap(rows);
     return c.json({ rows: rows.map((r) => publicOrder(r, pm)), counts: Object.fromEntries(counts.map((r) => [r.status, r.n])), statuses: RZS_STATUS, accounts: accs, prices: { imported_at: prices?.imported_at || "", changed_at: prices?.changed_at || "" } });
+  });
+  app.get("/api/rzs/control-count", async (c) => {
+    need(c, "retail.view");
+    return c.json({ n: await ctlCount() });
   });
   const orderRow = async (id) => {
     const r = await db.get(`SELECT o.*, a.name AS account FROM rzs_orders o LEFT JOIN rzs_accounts a ON a.id = o.account_id WHERE o.id = ?`, [id]);
@@ -18230,7 +18262,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
       const hit = t ? list.filter((o) => o.ttn === t && !taken.has(o.code)) : [];
       if (hit.length === 1) {
         taken.add(hit[0].code);
-        st.push([`UPDATE rzs_orders SET crm_id = ?, crm_code = ?, crm_at = ?, note = ? WHERE id = ? AND crm_id = '' AND crm_code = ''`, [hit[0].id, hit[0].code, now, `\u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0432 LP-CRM \u0437\u0430 \u0422\u0422\u041D ${t}`, r.id]]);
+        st.push([`UPDATE rzs_orders SET crm_id = ?, crm_code = ?, crm_at = ?, crm_ttn = ?, crm_checked_at = '', note = ? WHERE id = ? AND crm_id = '' AND crm_code = ''`, [hit[0].id, hit[0].code, now, t, `\u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0432 LP-CRM \u0437\u0430 \u0422\u0422\u041D ${t}`, r.id]]);
         out.linked.push({ id: r.id, order_num: r.order_num, crm_id: hit[0].id });
         continue;
       }
@@ -18279,7 +18311,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
       const sid = o ? String(o.status ?? o.status_id ?? "") : "";
       const name = o ? String((names[sid]?.name ?? names[sid]) || sid || "").trim() : "\u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0432 LP-CRM";
       const num7 = o && /^\d+$/.test(String(o.id ?? "")) ? String(o.id) : r.crm_id;
-      st.push([`UPDATE rzs_orders SET crm_status = ?, crm_new = ?, crm_checked_at = ?, crm_code = ?, crm_id = ? WHERE id = ?`, [name, /^нов/i.test(name) ? 1 : 0, now, r.crm_code, num7 || "", r.id]]);
+      st.push([`UPDATE rzs_orders SET crm_status = ?, crm_new = ?, crm_checked_at = ?, crm_code = ?, crm_id = ?, crm_ttn = ? WHERE id = ?`, [name, /^нов/i.test(name) ? 1 : 0, now, r.crm_code, num7 || "", o ? ttnOf(o) : "", r.id]]);
     }
     if (st.length) await db.batch(st);
     return known.length;
@@ -18328,7 +18360,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     }
     const other = await db.get(`SELECT order_num FROM rzs_orders WHERE id != ? AND ((crm_id != '' AND crm_id = ?) OR (crm_code != '' AND crm_code = ?)) LIMIT 1`, [r.id, id, code]);
     if (other) throw fail(400, `\u0426\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F LP-CRM \u0443\u0436\u0435 \u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u043D\u0435 \u0434\u043E ${other.order_num}.`);
-    await db.run(`UPDATE rzs_orders SET crm_id = ?, crm_code = ?, crm_at = ?, note = ? WHERE id = ?`, [id, code, nowIso(), `\u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u0432(\u043B\u0430) \u0434\u043E LP-CRM ${userName8(c.get("user"))}`, r.id]);
+    await db.run(`UPDATE rzs_orders SET crm_id = ?, crm_code = ?, crm_at = ?, crm_ttn = '', crm_checked_at = '', note = ? WHERE id = ?`, [id, code, nowIso(), `\u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u0432(\u043B\u0430) \u0434\u043E LP-CRM ${userName8(c.get("user"))}`, r.id]);
     return c.json({ ok: true, crm_id: id, code });
   });
   app.get("/api/rzs/products", async (c) => {
@@ -26052,7 +26084,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "f21807bf3e19" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "f8cb89fc2bbd" : "dev" }, 200, { "Cache-Control": "no-store" }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);
@@ -27552,7 +27584,7 @@ var schema12 = {
 // src/modules/retail/schema.js
 var schema13 = {
   name: "retail",
-  version: 8,
+  version: 9,
   tables: [
     // Кабінети постачальника Розетки: токен (JWT) бачить лише сервер; прайс і параметри передачі замовлень у LP-CRM.
     `CREATE TABLE IF NOT EXISTS rzs_accounts (
@@ -27662,7 +27694,9 @@ var schema13 = {
     ["rzs_orders", "ret_status", "TEXT DEFAULT ''"],
     ["rzs_orders", "ret_checked_at", "TEXT DEFAULT ''"],
     ["rzs_orders", "ret_got_at", "TEXT DEFAULT ''"],
-    ["rzs_orders", "ret_manual", "INTEGER DEFAULT 0"]
+    ["rzs_orders", "ret_manual", "INTEGER DEFAULT 0"],
+    // ТТН у замовленні LP-CRM (поле ТТН, не статус): контроль «передано на відправку» — має збігатися з ТТН Розетки.
+    ["rzs_orders", "crm_ttn", "TEXT DEFAULT ''"]
   ]
 };
 
