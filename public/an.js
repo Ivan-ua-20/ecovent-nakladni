@@ -846,7 +846,8 @@ export function createAnalyticsUI(ctx) {
     const st = cfg.settings;
     const deptOpts = (sel, empty = '— не вибрано —') => `<option value="">${empty}</option>${cfg.depts.map((d) => `<option value="${d.id}" ${String(sel) === String(d.id) ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}`;
     const mapped = new Set(cfg.depts.flatMap((d) => d.sources.flatMap((s) => s.values)));
-    const srcOpts = `<option value="">— вибрати джерело —</option>${cfg.depts.filter((d) => d.sources.length).map((d) => `<optgroup label="${esc(d.name)}">${d.sources.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</optgroup>`).join('')}`;
+    // Усі відділи, навіть без джерел: у кожному — його джерела (підвідділи) і «нове джерело в цьому відділі».
+    const srcOpts = `<option value="">— вибрати джерело —</option>${cfg.depts.map((d) => `<optgroup label="${esc(d.name)}">${d.sources.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}<option value="new:${d.id}">＋ нове джерело в «${esc(d.name)}»…</option></optgroup>`).join('')}`;
     const mgrMap = new Map(cfg.managers.map((m) => [m.login, m]));
     const logins = [...new Map([...vals.users.map((u) => [u.v, u.n]), ...cfg.managers.filter((m) => !vals.users.some((u) => u.v === m.login)).map((m) => [m.login, 0])])];
     const offMap = new Map(cfg.officeMap.map((o) => [String(o.office), o.dept_id]));
@@ -1192,9 +1193,27 @@ export function createAnalyticsUI(ctx) {
     };
     $('#structSave').onclick = () => saveStruct().catch((er) => toast(er.message, true));
     $$('[data-assign]').forEach((sel) => (sel.onchange = async () => {
+      const value = sel.dataset.assign;
+      if (sel.value.startsWith('new:')) {
+        // Нове джерело (підвідділ) у вибраному відділі: назву можна змінити, значення одразу прив'язується до нього.
+        const dept = struct.find((d) => String(d.id) === sel.value.slice(4));
+        sel.value = '';
+        if (!dept) return;
+        const m = modal(`Нове джерело у відділі «${esc(dept.name)}»`, `<label class="form-stack"><span>Назва джерела</span><input id="nsName" value="${esc(value)}" maxlength="80"></label>
+          <p class="small muted">Значення «${esc(value)}» буде прив’язано до цього джерела. Інші значення можна додати пізніше в «Відділи і джерела».</p>`,
+        { footer: '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="nsGo">Створити і прив’язати</button>', focus: '#nsName' });
+        $('#nsGo', m.el).onclick = async () => {
+          const name = $('#nsName', m.el).value.trim();
+          if (!name) { toast('Вкажіть назву джерела', true); return; }
+          dept.sources.push({ name, values: [value] });
+          m.close();
+          try { await saveStruct(); } catch (er) { dept.sources.pop(); toast(er.message, true); }
+        };
+        return;
+      }
       const sid = Number(sel.value);
       if (!sid) return;
-      for (const d of struct) for (const s of d.sources) if (s.id === sid) s.values.push(sel.dataset.assign);
+      for (const d of struct) for (const s of d.sources) if (s.id === sid) s.values.push(value);
       try { await saveStruct(); } catch (er) { toast(er.message, true); }
     }));
 
