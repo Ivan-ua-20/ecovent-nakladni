@@ -286,7 +286,22 @@ await req('PUT', '/api/an/structure', { depts });
 const cfg3 = await req('GET', '/api/an/config');
 assert.ok(cfg3.depts[0].sources.some((s) => s.name === 'Allo'));
 assert.ok(!cfg3.depts.some((d) => d.name === 'Інше'));
-const vals = await req('GET', '/api/an/values');
+// Значення без джерела — у відділ, де ще немає джерел: «Потребує уваги» створює в ньому нове джерело.
+{
+  const d4 = cfg3.depts.map((d) => ({ id: d.id, name: d.name, sources: d.sources.map((s) => ({ id: s.id, name: s.name, values: s.values })) }));
+  d4.push({ name: 'Дропшипінг', sources: [] });
+  await req('PUT', '/api/an/structure', { depts: d4 });
+  const c4 = await req('GET', '/api/an/config');
+  const drop = c4.depts.find((d) => d.name === 'Дропшипінг');
+  assert.ok(drop && !drop.sources.length, 'відділ без джерел зберігається');
+  const d5 = c4.depts.map((d) => ({ id: d.id, name: d.name, sources: d.sources.map((s) => ({ id: s.id, name: s.name, values: s.values })) }));
+  d5.find((d) => d.id === drop.id).sources.push({ name: 'drop', values: ['drop'] });
+  await req('PUT', '/api/an/structure', { depts: d5 });
+  const c5 = await req('GET', '/api/an/config');
+  assert.deepEqual(c5.depts.find((d) => d.id === drop.id).sources.map((s) => [s.name, s.values]), [['drop', ['drop']]]);
+  await req('PUT', '/api/an/structure', { depts: c5.depts.filter((d) => d.id !== drop.id).map((d) => ({ id: d.id, name: d.name, sources: d.sources.map((s) => ({ id: s.id, name: s.name, values: s.values })) })) });
+}
+const vals =await req('GET', '/api/an/values');
 assert.ok(vals.values.some((v) => v.value === 'rozetka(oneday)'));
 assert.ok(vals.users.some((u) => u.v === 'rybchuk'));
 await req('PUT', '/api/an/brands', [...cfg3.brands, { name: 'Premium', keywords: 'плівка' }]);
