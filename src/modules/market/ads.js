@@ -18,7 +18,7 @@ import { logAudit } from '../../core/requisites.js';
 import { rzNotSale, rzSaleSql } from './rzstatus.js';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const STATUS = { active: '1', paused: '0', finished: '2' };
+const STATUS = { active: '1', exhausted: '1', paused: '0', finished: '2' }; // exhausted — активні з вичерпаним бюджетом (фільтр у браузері)
 const TTL = 5 * 60 * 1000;
 const PAST_TTL = 30 * 60 * 1000; // витрати за минулі дні не змінюються
 const AD_STATUS = { paused: 0, active: 1, finished: 2 }; // як у кабінеті Розетки
@@ -163,7 +163,23 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     }
     if (st.length) await db.batch(st);
   }
-  // Останні 3 записи історії ставки для кожного оголошення: id → [{ at, rate, prev, by }] (новіші першими).
+  // Остання зміна ставок у кожній кампанії (не перше спостереження): campaign → { at, n, by, prev, rate }.
+  // Оголошення ↔ кампанія — зі знімків статистики товарів (mp_ads_snap, kind = 'i'). n — скільки товарів змінили того ж дня.
+  async function lastRateChanges(acc, campIds) {
+    if (!campIds.length) return new Map();
+    const rows = await db.all(`SELECT s.campaign_id AS camp, r.ad_id, r.at, r.rate, r.prev, r.by FROM mp_ads_rates r
+      JOIN (SELECT DISTINCT ref_id, campaign_id FROM mp_ads_snap WHERE account_id = ? AND kind = 'i' AND campaign_id IN (SELECT value FROM json_each(?))) s ON s.ref_id = r.ad_id
+      WHERE r.account_id = ? AND r.prev IS NOT NULL ORDER BY r.at DESC LIMIT 3000`, [acc.id, JSON.stringify(campIds.map(Number)), acc.id]);
+    const m = new Map();
+    for (const r of rows) {
+      const k = Number(r.camp);
+      const cur = m.get(k);
+      if (!cur) { m.set(k, { at: r.at, n: 1, by: r.by || '', prev: Number(r.prev), rate: Number(r.rate), ads: new Set([Number(r.ad_id)]), day: kyivDay(Date.parse(r.at)) }); continue; }
+      if (kyivDay(Date.parse(r.at)) === cur.day && !cur.ads.has(Number(r.ad_id))) { cur.ads.add(Number(r.ad_id)); cur.n++; }
+    }
+    return new Map([...m].map(([k, v]) => [k, { at: v.at, n: v.n, by: v.by, prev: v.prev, rate: v.rate }]));
+  }
+  // Останні 20 записів історії ставки для кожного оголошення: id → [{ at, rate, prev, by }] (новіші першими).
   async function rateHist(acc, ids) {
     if (!ids.length) return new Map();
     const rows = await db.all(`SELECT ad_id, at, rate, prev, by FROM mp_ads_rates WHERE account_id = ? AND ad_id IN (SELECT value FROM json_each(?)) ORDER BY at DESC`,
@@ -172,7 +188,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     for (const r of rows) {
       const k = Number(r.ad_id);
       const a = m.get(k) || [];
-      if (a.length < 3) a.push({ at: r.at, rate: Number(r.rate), prev: r.prev == null ? null : Number(r.prev), by: r.by || '' });
+      if (a.length < 20) a.push({ at: r.at, rate: Number(r.rate), prev: r.prev == null ? null : Number(r.prev), by: r.by || '' });
       m.set(k, a);
     }
     return m;
@@ -506,6 +522,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     const s = await snapsFor(acc, 'c', rows.map((r) => r.id), asked);
     const exh = await exhaustedToday(acc, rows.map((r) => r.id)).catch(() => new Map());
     const yb = await yestRows(acc, 'c', rows.map((r) => r.id)).catch(() => new Map());
+    const rc = await lastRateChanges(acc, rows.map((r) => r.id)).catch(() => new Map());
     const today = kyivDay(now());
     return c.json({
       account: { id: acc.id, name: acc.name }, period: per, today, status: c.req.query('status') || 'active', history_since: s.since,
@@ -521,7 +538,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
         const periodSpend = per.from === today && per.to >= today && todaySpend != null ? todaySpend : sp.period;
         return {
           id: x.id, title: x.title, start: x.start_date, end: x.end_date, budget, left_today: left, exhausted: left != null && left <= 0 ? exh.get(Number(x.id)) || null : null,
-          status: x.status, pause_reason: x.pause_reason || 0, type: x.type || 'CPC', items: num(x.items_count), editable: Boolean(x.is_editable),
+          status: x.status, pause_reason: x.pause_reason || 0, type: x.type || 'CPC', items: num(x.items_count), editable: Boolean(x.is_editable), rates_changed: rc.get(Number(x.id)) || null,
           stat, spend: { today: todaySpend, yesterday: campYesterday(yb.get(Number(x.id)), budget), period: periodSpend },
           period: { ad_orders: byCamp.get(x.id)?.orders || 0, ad_sum: adSum, drr: periodSpend != null && adSum > 0 ? r2((periodSpend / adSum) * 100) : null },
         };
