@@ -1482,3 +1482,8 @@ body.pub-mode #auth { display: block; padding: 0; min-height: 100vh; background:
 /* Вкладка з проблемами (наприклад, «Контроль LP-CRM»): червона, поки лічильник не нуль */
 .subnav a.tab-alert { color: #dc2626; font-weight: 700; }
 .subnav a.tab-alert.active { border-bottom-color: #dc2626; }
+/* Рітейл: кнопка «копіювати» біля поля (компактна, у рядку таблиці) */
+.rz-cp { width: 20px; height: 20px; vertical-align: middle; margin-left: 2px; opacity: .55; }
+.rz-cp .ic { width: 13px; height: 13px; }
+tr:hover .rz-cp, .modal .rz-cp, .rz-cp:focus-visible { opacity: 1; }
+.rz-cp-all { width: auto; padding: 0 3px; font-size: 12px; }
