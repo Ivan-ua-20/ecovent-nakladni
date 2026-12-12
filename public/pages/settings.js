@@ -71,9 +71,10 @@ async function mcpCard() {
     mcpCard();
   };
   $('#sMcpNewW').onclick = async (e) => {
+    const btn = e.currentTarget; // після await подія вже не знає кнопки (currentTarget = null)
     if (!(await confirmDanger('Ключ з правом змін?', 'Claude зможе змінювати дані сайту від вашого імені — зокрема в Розетці, LP-CRM і Telegram — після вашої згоди в чаті. '
       + 'Входи, користувачі, ключі, налаштування й паролі сервісів Claude не змінює. Кожна зміна — у журналі змін. Ключ можна відкликати будь-коли.', 'Створити'))) return;
-    e.currentTarget.disabled = true;
+    btn.disabled = true;
     try { showMcpKey(await api('POST', '/api/mcp/keys', { name: 'Claude (зміни)', write: true })); } catch (er) { toast(er.message, true); }
     mcpCard();
   };
