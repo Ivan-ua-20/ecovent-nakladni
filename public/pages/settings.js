@@ -44,7 +44,7 @@ async function telCard(data = null) {
   };
 }
 
-// Доступ для Claude (MCP): особисті ключі, з якими ШІ-асистент читає дані сайту без браузера (лише читання).
+// Доступ для Claude (MCP): особисті ключі, з якими ШІ-асистент читає дані сайту без браузера (і, якщо дозволено, змінює).
 async function mcpCard() {
   const box = $('#sMcp');
   if (!box) return;
@@ -53,21 +53,32 @@ async function mcpCard() {
   const active = keys.filter((k) => !k.revoked_at);
   const many = new Set(keys.map((k) => k.user_id)).size > 1;
   box.innerHTML = `<h3>Доступ для Claude (MCP)</h3>
-    <div class="small muted">Ключ дає ШІ-асистенту Claude <b>лише читати</b> дані сайту від вашого імені (з вашими правами) — без браузера й без змін.
-      Кожен ключ можна відкликати будь-коли.</div>
-    ${active.length ? `<div style="overflow-x:auto"><table class="list small"><thead><tr><th>Назва</th>${many ? '<th>Користувач</th>' : ''}<th>Ключ</th><th>Створено</th><th>Останнє використання</th><th></th></tr></thead><tbody>
-      ${active.map((k) => `<tr><td>${esc(k.name)}</td>${many ? `<td>${esc(k.user_name)}</td>` : ''}<td><code>${esc(k.prefix)}…</code></td><td>${esc(fmtDateTime(k.created_at))}</td>
+    <div class="small muted">Ключ дає ШІ-асистенту Claude доступ до сайту від вашого імені (з вашими правами), без браузера.
+      Ключ <b>«лише читання»</b> — Claude бачить дані, але нічого не змінює. Ключ <b>«читання і зміни»</b> — Claude може змінювати дані
+      (ставки й бюджети реклами, замовлення, рахунки…) після вашої згоди в чаті; входи, користувачі, ключі, налаштування й паролі сервісів — лише на сайті.
+      Кожна зміна через Claude записується в журнал змін. Кожен ключ можна відкликати будь-коли.</div>
+    ${active.length ? `<div style="overflow-x:auto"><table class="list small"><thead><tr><th>Назва</th>${many ? '<th>Користувач</th>' : ''}<th>Ключ</th><th>Доступ</th><th>Створено</th><th>Останнє використання</th><th></th></tr></thead><tbody>
+      ${active.map((k) => `<tr><td>${esc(k.name)}</td>${many ? `<td>${esc(k.user_name)}</td>` : ''}<td><code>${esc(k.prefix)}…</code></td>
+        <td>${k.write ? '<span class="badge warn">читання і зміни</span>' : 'лише читання'}</td><td>${esc(fmtDateTime(k.created_at))}</td>
         <td>${k.last_used_at ? esc(fmtDateTime(k.last_used_at)) : '<span class="muted">ще не було</span>'}</td>
         <td><button type="button" class="btn sm" data-revoke="${k.id}">Відкликати</button></td></tr>`).join('')}</tbody></table></div>`
     : '<div class="small muted">Активних ключів немає.</div>'}
-    <div class="btn-row"><button type="button" class="btn" id="sMcpNew">Створити ключ</button></div>`;
+    <div class="btn-row"><button type="button" class="btn" id="sMcpNew">Створити ключ (лише читання)</button>
+      <button type="button" class="btn" id="sMcpNewW">Створити ключ з правом змін</button></div>`;
   $('#sMcpNew').onclick = async (e) => {
     e.currentTarget.disabled = true;
     try { showMcpKey(await api('POST', '/api/mcp/keys', { name: 'Claude' })); } catch (er) { toast(er.message, true); }
     mcpCard();
   };
+  $('#sMcpNewW').onclick = async (e) => {
+    if (!(await confirmDanger('Ключ з правом змін?', 'Claude зможе змінювати дані сайту від вашого імені — зокрема в Розетці, LP-CRM і Telegram — після вашої згоди в чаті. '
+      + 'Входи, користувачі, ключі, налаштування й паролі сервісів Claude не змінює. Кожна зміна — у журналі змін. Ключ можна відкликати будь-коли.', 'Створити'))) return;
+    e.currentTarget.disabled = true;
+    try { showMcpKey(await api('POST', '/api/mcp/keys', { name: 'Claude (зміни)', write: true })); } catch (er) { toast(er.message, true); }
+    mcpCard();
+  };
   $$('#sMcp [data-revoke]').forEach((b) => { b.onclick = async () => {
-    if (!(await confirmDanger('Відкликати ключ?', 'Claude більше не зможе читати дані сайту з цим ключем.', 'Відкликати'))) return;
+    if (!(await confirmDanger('Відкликати ключ?', 'Claude більше не матиме доступу до сайту з цим ключем.', 'Відкликати'))) return;
     try { await api('DELETE', `/api/mcp/keys/${b.dataset.revoke}`); toast('Ключ відкликано'); } catch (er) { toast(er.message, true); }
     mcpCard();
   }; });
@@ -75,8 +86,9 @@ async function mcpCard() {
 // Новий ключ показується один раз: скопіювати й зберегти на своєму комп'ютері.
 function showMcpKey(k) {
   const cmd = `[Environment]::SetEnvironmentVariable('ECOVENT_MCP_KEY', '${k.key}', 'User')`;
-  modal('Ключ для Claude створено', `<div class="form-stack">
+  modal(k.write ? 'Ключ для Claude (з правом змін) створено' : 'Ключ для Claude створено', `<div class="form-stack">
     <div class="alert warn small">Ключ показується <b>лише зараз</b>. Не надсилайте його в чат і нікому не передавайте.</div>
+    ${k.write ? '<div class="small">Цей ключ замінить попередній на комп\'ютері (та сама змінна). Старий ключ «лише читання» після цього можна відкликати.</div>' : ''}
     <label class="f"><span>Ключ</span><div style="display:flex;gap:6px"><input readonly value="${esc(k.key)}" style="flex:1;min-width:0;font-family:monospace"><button type="button" class="btn" data-copy="${esc(k.key)}">Копіювати</button></div></label>
     <div class="small"><b>Як підключити в Claude (застосунок на Windows):</b>
       <ol style="margin:6px 0;padding-left:20px">
