@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'market',
-  version: 19,
+  version: 20,
   tables: [
   // Реклама Розетки: товари (оголошення), прибрані зі списку кампанії в сервісі (у Розетці — на паузі / завершені / як є).
   `CREATE TABLE IF NOT EXISTS mp_ads_hidden (
@@ -163,6 +163,29 @@ export const schema = {
     PRIMARY KEY (mp, account_id, id)
   )`,
   `CREATE INDEX IF NOT EXISTS mp_reviews_order ON mp_reviews (mp, account_id, order_id)`,
+  // Реклама Епіцентру (Epicentr Ads): API реклами немає — статистику кампанії завантажують файлом CSV з кабінету (epcads.js).
+  // Кампанія — дата старту реклами (вводять при першому завантаженні, далі береться звідси).
+  `CREATE TABLE IF NOT EXISTS mp_epc_ads_camp (
+    account_id INTEGER NOT NULL,
+    campaign_id TEXT NOT NULL,
+    title TEXT DEFAULT '',
+    start_date TEXT DEFAULT '',
+    updated_at TEXT DEFAULT '',
+    PRIMARY KEY (account_id, campaign_id)
+  )`,
+  // Кожне завантаження файлу: статистика за весь час кампанії станом на period_to. campaign, items — JSON з файлу.
+  `CREATE TABLE IF NOT EXISTS mp_epc_ads_upload (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL,
+    campaign_id TEXT NOT NULL,
+    period_from TEXT DEFAULT '',
+    period_to TEXT DEFAULT '',
+    uploaded_at TEXT DEFAULT '',
+    by TEXT DEFAULT '',
+    campaign TEXT DEFAULT '{}',
+    items TEXT DEFAULT '[]'
+  )`,
+  `CREATE INDEX IF NOT EXISTS mp_epc_ads_upload_c ON mp_epc_ads_upload (account_id, campaign_id, period_to)`,
   ],
   // після додавання колонок: дублі (кілька замовлень одного покупця) — пошук за останніми 9 цифрами телефону й за активними
   after: [
