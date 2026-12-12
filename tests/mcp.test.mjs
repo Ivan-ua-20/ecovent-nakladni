@@ -1,4 +1,4 @@
-// Доступ для Claude (MCP): ключі, вхід, протокол JSON-RPC, лише читання, приховування секретів, права власника ключа.
+// Доступ для Claude (MCP): ключі, вхід, протокол JSON-RPC, лише читання, ключ з правом змін, приховування секретів, права власника ключа.
 import assert from 'node:assert/strict';
 import { openDb } from '../src/core/db-node.js';
 import { migrate } from '../src/migrate.js';
@@ -118,6 +118,81 @@ const batch = await raw('POST', '/api/mcp', { body: [{ jsonrpc: '2.0', id: 1, me
 assert.equal(batch.j.length, 2);
 assert.equal((await raw('POST', '/api/mcp', { body: undefined, headers: K3 })).status, 400);
 
+// ---------- ключ лише для читання: api_write немає і не працює
+assert.ok(!(await rpc('tools/list', {}, K3)).j.result.tools.some((t) => t.name === 'api_write'), 'у ключа читання немає api_write');
+{
+  const r = await call('api_write', { method: 'PUT', path: '/api/templates/x', body: {} }, K3);
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /лише читання/);
+}
+
+// ---------- ключ з правом змін
+const kw = (await raw('POST', '/api/mcp/keys', { body: { name: 'w', write: true } })).j;
+assert.equal(kw.write, true);
+assert.equal((await raw('GET', '/api/mcp/keys')).j.find((k) => k.id === kw.id).write, true, 'у списку видно вид ключа');
+assert.ok((await raw('GET', '/api/audit')).j.some((a) => a.kind === 'mcp' && a.action.includes('читання і зміни')), 'створення ключа з правом змін — у журналі');
+const KW = { ...K, Authorization: `Bearer ${kw.key}` };
+{
+  const init2 = (await rpc('initialize', { protocolVersion: '2025-06-18' }, KW)).j.result;
+  assert.match(init2.serverInfo.title, /зміни/);
+  assert.match(init2.instructions, /згоди/);
+  const t = (await rpc('tools/list', {}, KW)).j.result.tools.find((x) => x.name === 'api_write');
+  assert.ok(t, 'api_write є');
+  assert.equal(t.annotations.destructiveHint, true);
+  assert.equal(t.annotations.readOnlyHint, false);
+  assert.equal(JSON.parse(await text('whoami', {}, KW)).read_only, false);
+  const wr = (await text('routes', { method: 'write' }, KW)).split('\n');
+  assert.ok(wr.some((x) => x.startsWith('POST /api/mp/ads/')), 'маршрути змін реклами видно');
+  assert.ok(!wr.some((x) => /\/api\/(users|settings|auth|mcp|admin)|\/accounts|-settings/.test(x)), 'заборонені маршрути змін не показуються');
+}
+// дозволена зміна: проходить від імені власника ключа і записується в журнал
+{
+  const before = (await db.get(`SELECT COUNT(*) AS n FROM audit_log WHERE kind = 'mcp' AND action LIKE 'Claude:%'`)).n;
+  const r = await call('api_write', { method: 'POST', path: '/api/templates', body: { name: 'Шаблон від Claude' } }, KW);
+  assert.ok(!r.isError, r.content[0].text);
+  assert.ok(JSON.parse(r.content[0].text).id > 0);
+  assert.ok(await db.get(`SELECT id FROM templates WHERE name = 'Шаблон від Claude'`), 'зміна справді внесена');
+  const after = await db.all(`SELECT * FROM audit_log WHERE kind = 'mcp' AND action LIKE 'Claude:%' ORDER BY id DESC`);
+  assert.equal(after.length, before + 1, 'кожна зміна через Claude — у журналі');
+  assert.equal(after[0].action, 'Claude: POST /api/templates → HTTP 200');
+  assert.match(after[0].user_name, /\(Claude\)$/);
+  assert.equal(after[0].ref_id, String(kw.id));
+  // помилка маршруту теж у журналі, з текстом помилки
+  const bad = await call('api_write', { method: 'PUT', path: '/api/an/targets', body: { month: 'x' } }, KW);
+  assert.equal(bad.isError, true);
+  assert.match((await db.get(`SELECT action FROM audit_log WHERE kind = 'mcp' ORDER BY id DESC LIMIT 1`)).action, /HTTP 400/);
+}
+// заборонені зміни — і в інструменті, і в перевірці входу
+for (const [m, p] of [['PUT', '/api/settings'], ['POST', '/api/users'], ['PUT', '/api/users/1'], ['POST', '/api/mcp/keys'], ['DELETE', '/api/mcp/keys/1'],
+  ['PUT', '/api/me/password'], ['POST', '/api/admin/import'], ['POST', '/api/rz/accounts'], ['PUT', '/api/an/settings'], ['POST', '/api/fops'], ['POST', '/api/auth/logout']]) {
+  const r = await call('api_write', { method: m, path: p, body: {} }, KW);
+  assert.equal(r.isError, true, `${m} ${p}`);
+}
+assert.equal((await call('api_write', { method: 'GET', path: '/api/rahunky' }, KW)).isError, true, 'GET — не через api_write');
+assert.equal((await call('api_write', { method: 'POST', path: '/api/templates', body: 'x' }, KW)).isError, true, 'body — лише обʼєкт');
+{
+  const { API_USER } = await import('../src/core/common.js');
+  const owner = await db.get(`SELECT * FROM users WHERE login = 'owner'`);
+  const w = { ...owner, mcp_key_id: kw.id, mcp_write: true };
+  const r = await mk().request('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ retention_days: '9' }) }, { [API_USER]: w });
+  assert.equal(r.status, 403, 'навіть ключ з правом змін не змінює налаштувань');
+  const r2 = await mk().request('/api/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login: 'evil', password: 'pass1234', role: 'owner' }) }, { [API_USER]: w });
+  assert.equal(r2.status, 403, 'і не створює користувачів');
+}
+// права власника ключа діють і для змін: менеджер з ключем змін не робить того, чого не може сам
+await raw('POST', '/api/users', { body: { login: 'man2', password: 'pass1234', role: 'admin_lite', name: 'Адмін2' } });
+const L2 = await login('man2', 'pass1234');
+const kw2 = (await raw('POST', '/api/mcp/keys', { body: { write: true }, headers: L2 })).j;
+await db.run(`UPDATE users SET role = 'viewer' WHERE login = 'man2'`);
+{
+  const r = await call('api_write', { method: 'POST', path: '/api/templates', body: { name: 'не можна' } }, { ...K, Authorization: `Bearer ${kw2.key}` });
+  assert.equal(r.isError, true, 'перегляд з ключем змін — без прав refs.edit');
+  assert.ok(!(await db.get(`SELECT id FROM templates WHERE name = 'не можна'`)));
+}
+// відкликаний ключ змін не діє
+assert.equal((await raw('DELETE', `/api/mcp/keys/${kw.id}`)).status, 200);
+assert.equal((await rpc('tools/list', {}, KW)).status, 401);
+
 // ---------- допоміжні
 assert.deepEqual(redact({ key: 'abcdef0123456789abcd', shop: { key: 'rozetka:1' }, token: '12', list: [{ api_key: 'zzzzzzzzzzzzzzzzzz' }], name: 'abcdef0123456789abcd' }),
   { key: '[приховано]', shop: { key: 'rozetka:1' }, token: '12', list: [{ api_key: '[приховано]' }], name: 'abcdef0123456789abcd' });
@@ -127,4 +202,4 @@ assert.throws(() => cleanPath('/api/mcp'), /недоступний/);
 assert.throws(() => cleanPath('/api/b2b/p'), /недоступний/);
 assert.throws(() => cleanPath('/api/x/../users'), /Некоректний/);
 
-console.log('OK — доступ для Claude (MCP): ключі, протокол, лише читання');
+console.log('OK — доступ для Claude (MCP): ключі, протокол, лише читання, ключ з правом змін');

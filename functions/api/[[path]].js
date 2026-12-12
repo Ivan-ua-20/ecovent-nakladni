@@ -2072,6 +2072,312 @@ var deleteCookie = (c, name, opt) => {
   return deletedCookie;
 };
 
+// src/modules/mcp/index.js
+var PREFIX = "ecm_";
+var MAX_KEYS = 5;
+var MAX_TEXT = 6e4;
+var PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+var BLOCKED = ["/api/auth/", "/api/cron/", "/api/v1/", "/api/mcp", "/api/admin/export", "/api/b2b/p/"];
+var under = (p, list) => list.some((b) => b.endsWith("/") ? p.startsWith(b) : p === b || p.startsWith(`${b}/`));
+var isBlocked = (p) => under(p, BLOCKED);
+var WRITE_BLOCKED = [
+  ...BLOCKED,
+  "/api/me/",
+  "/api/users",
+  "/api/admin/",
+  "/api/jobs/key",
+  "/api/lpcrm/proxy-test",
+  "/api/tg/me",
+  "/api/tg/link",
+  "/api/tg/hook",
+  "/api/odb/hook",
+  "/api/rzs/hook",
+  "/api/mp/rz/me",
+  "/api/mp/rz/require",
+  "/api/checks/cashiers",
+  "/api/checks/lpweb",
+  "/api/fops",
+  "/api/inv-fops"
+];
+var WRITE_BLOCKED_RE = /\/(accounts|settings|[\w-]+-settings)(\/|$)/;
+var writeBlocked = (path) => {
+  const p = String(path || "").split("?")[0];
+  return under(p, WRITE_BLOCKED) || WRITE_BLOCKED_RE.test(p);
+};
+var WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
+var sha2562 = async (s3) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s3)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+var userName2 = (u) => u?.name || u?.login || "";
+var SECRET_FIELD = /(^|_)(key|token|secret|password|passwd|hash|cookie|pass)$/i;
+var SECRET_VALUE = /^[A-Za-z0-9_\-.=+/:]{12,}$/;
+function redact(v, field = "") {
+  if (Array.isArray(v)) return v.map((x) => redact(x, field));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact(x, k)]));
+  if (typeof v === "string" && SECRET_FIELD.test(field) && SECRET_VALUE.test(v) && !/^[a-z]+:\d+$/.test(v)) return "[\u043F\u0440\u0438\u0445\u043E\u0432\u0430\u043D\u043E]";
+  return v;
+}
+function cleanPath(raw2, query, write = false) {
+  let p = String(raw2 || "").trim().replace(/^https?:\/\/[^/]+/i, "");
+  if (!p.startsWith("/")) p = `/${p}`;
+  if (!p.startsWith("/api/")) p = `/api${p}`;
+  const [path, qs = ""] = p.split("?");
+  if (/(^|\/)\.\.?(\/|$)/.test(path) || /[\\\s]/.test(path)) throw fail(400, "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 \u0448\u043B\u044F\u0445.");
+  if (isBlocked(path) || isBlocked(`${path}/`)) {
+    throw fail(403, `\u041C\u0430\u0440\u0448\u0440\u0443\u0442 ${path} \u0447\u0435\u0440\u0435\u0437 MCP \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439.`);
+  }
+  if (write && (writeBlocked(path) || writeBlocked(`${path}/`))) {
+    throw fail(403, `\u0417\u043C\u0456\u043D\u0438 \u0432 ${path} \u0447\u0435\u0440\u0435\u0437 Claude \u0437\u0430\u0431\u043E\u0440\u043E\u043D\u0435\u043D\u0456 (\u0432\u0445\u043E\u0434\u0438, \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0456, \u043A\u043B\u044E\u0447\u0456, \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u0439 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0438 \u0437 \u043F\u0430\u0440\u043E\u043B\u044F\u043C\u0438) \u2014 \u0446\u0435 \u0440\u043E\u0431\u0438\u0442\u044C \u043B\u044E\u0434\u0438\u043D\u0430 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456.`);
+  }
+  const sp = new URLSearchParams(qs);
+  if (query && typeof query === "object") {
+    for (const [k, v] of Object.entries(query)) if (v !== void 0 && v !== null && v !== "") sp.set(k, String(v));
+  }
+  const s3 = sp.toString();
+  return s3 ? `${path}?${s3}` : path;
+}
+var TOOLS = [
+  {
+    name: "whoami",
+    description: "\u0412\u0456\u0434 \u0447\u0438\u0439\u043E\u0433\u043E \u0456\u043C\u0435\u043D\u0456 \u043F\u0440\u0430\u0446\u044E\u0454 \u043A\u043B\u044E\u0447: \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447, \u0440\u043E\u043B\u044C, \u043F\u0440\u0430\u0432\u0430 \u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u0434\u043E \u0440\u043E\u0437\u0434\u0456\u043B\u0456\u0432 \u0441\u0430\u0439\u0442\u0443.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "routes",
+    description: '\u041F\u0435\u0440\u0435\u043B\u0456\u043A \u043C\u0430\u0440\u0448\u0440\u0443\u0442\u0456\u0432 \u0441\u0430\u0439\u0442\u0443. \u0417\u0430 \u0437\u0430\u043C\u043E\u0432\u0447\u0443\u0432\u0430\u043D\u043D\u044F\u043C \u2014 GET (\u0447\u0438\u0442\u0430\u043D\u043D\u044F \u0447\u0435\u0440\u0435\u0437 api_get); method "write" \u2014 \u043C\u0430\u0440\u0448\u0440\u0443\u0442\u0438 \u0437\u043C\u0456\u043D (\u0434\u043B\u044F api_write, \u044F\u043A\u0449\u043E \u043A\u043B\u044E\u0447 \u0437 \u043F\u0440\u0430\u0432\u043E\u043C \u0437\u043C\u0456\u043D). contains \u2014 \u0444\u0456\u043B\u044C\u0442\u0440 \u0437\u0430 \u0447\u0430\u0441\u0442\u0438\u043D\u043E\u044E \u0448\u043B\u044F\u0445\u0443 (\u043D\u0430\u043F\u0440. "b2b", "mp/ads").',
+    inputSchema: { type: "object", properties: { contains: { type: "string" }, method: { type: "string", enum: ["GET", "write"] } } }
+  },
+  {
+    name: "api_get",
+    description: '\u041F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u0438 \u0431\u0443\u0434\u044C-\u044F\u043A\u0438\u0439 GET-\u043C\u0430\u0440\u0448\u0440\u0443\u0442 \u0441\u0430\u0439\u0442\u0443 (\u044F\u043A \u0439\u043E\u0433\u043E \u0431\u0430\u0447\u0438\u0442\u044C \u0431\u0440\u0430\u0443\u0437\u0435\u0440), \u043D\u0430\u043F\u0440. "/api/mp/orders" \u0437 query {"status":"new"}. \u041F\u0440\u0430\u0432\u0430 \u2014 \u044F\u043A \u0443 \u0432\u043B\u0430\u0441\u043D\u0438\u043A\u0430 \u043A\u043B\u044E\u0447\u0430. \u041B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F. \u042F\u043A\u0449\u043E \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \xAB\u041E\u0431\u0440\u043E\u0431\u043A\u0430 \u0442\u0440\u0438\u0432\u0430\u0454\xBB \u2014 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0442\u043E\u0439 \u0441\u0430\u043C\u0438\u0439 \u0432\u0438\u043A\u043B\u0438\u043A.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "\u0428\u043B\u044F\u0445, \u0449\u043E \u043F\u043E\u0447\u0438\u043D\u0430\u0454\u0442\u044C\u0441\u044F \u0437 /api/, \u043C\u043E\u0436\u043D\u0430 \u0437 ?\u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u0430\u043C\u0438" },
+        query: { type: "object", description: "\u041F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u0438 \u0437\u0430\u043F\u0438\u0442\u0443 (\u0434\u043E\u0434\u0430\u044E\u0442\u044C\u0441\u044F \u0434\u043E \u0448\u043B\u044F\u0445\u0443)", additionalProperties: true }
+      },
+      required: ["path"]
+    }
+  },
+  {
+    name: "search",
+    description: "\u041F\u043E\u0448\u0443\u043A \u043F\u043E \u0432\u0441\u044C\u043E\u043C\u0443 \u0441\u0430\u0439\u0442\u0443 (\u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0456, \u0440\u0430\u0445\u0443\u043D\u043A\u0438, B2B, \u0440\u0456\u0442\u0435\u0439\u043B) \u2014 \u044F\u043A \u0440\u044F\u0434\u043E\u043A \u043F\u043E\u0448\u0443\u043A\u0443 \u0432\u0433\u043E\u0440\u0456 \u0441\u0430\u0439\u0442\u0443.",
+    inputSchema: { type: "object", properties: { q: { type: "string", description: "\u041D\u043E\u043C\u0435\u0440 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F, \u0422\u0422\u041D, \u0442\u0435\u043B\u0435\u0444\u043E\u043D, \u043D\u0430\u0437\u0432\u0430\u2026" } }, required: ["q"] }
+  },
+  {
+    name: "attention",
+    description: "\u0427\u0435\u0440\u0433\u0430 \xAB\u041F\u043E\u0442\u0440\u0435\u0431\u0443\u0454 \u0434\u0456\u0439\xBB \u0437 \u0433\u043E\u043B\u043E\u0432\u043D\u043E\u0457 \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0438: \u0449\u043E \u0447\u0435\u043A\u0430\u0454 \u0434\u0456\u0439 \u0443 \u0432\u0441\u0456\u0445 \u0440\u043E\u0437\u0434\u0456\u043B\u0430\u0445.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "errors",
+    description: "\u0416\u0443\u0440\u043D\u0430\u043B \u043F\u043E\u043C\u0438\u043B\u043E\u043A (\u043E\u0441\u0442\u0430\u043D\u043D\u0456 300) \u0456 \u0434\u0436\u0435\u0440\u0435\u043B\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A. source \u2014 \u043B\u0438\u0448\u0435 \u043E\u0434\u043D\u0435 \u0434\u0436\u0435\u0440\u0435\u043B\u043E.",
+    inputSchema: { type: "object", properties: { source: { type: "string" } } }
+  },
+  {
+    name: "jobs",
+    description: "\u0424\u043E\u043D\u043E\u0432\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 (cron): \u0447\u0438 \u043F\u0440\u0430\u0446\u044E\u0454 \u0440\u043E\u0437\u043A\u043B\u0430\u0434, \u043A\u043E\u043B\u0438 \u0439 \u0437 \u044F\u043A\u0438\u043C \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u043E\u043C \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u043B\u0430\u0441\u044C \u043A\u043E\u0436\u043D\u0430 \u0437\u0430\u0434\u0430\u0447\u0430.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "audit",
+    description: "\u0416\u0443\u0440\u043D\u0430\u043B \u0437\u043C\u0456\u043D (\u043E\u0441\u0442\u0430\u043D\u043D\u0456 100). kind \u0456 ref \u2014 \u0444\u0456\u043B\u044C\u0442\u0440 \u0437\u0430 \u0442\u0438\u043F\u043E\u043C \u0456 \u043E\u0431'\u0454\u043A\u0442\u043E\u043C.",
+    inputSchema: { type: "object", properties: { kind: { type: "string" }, ref: { type: "string" } } }
+  }
+].map((t) => ({ ...t, annotations: { readOnlyHint: true, openWorldHint: false } }));
+var WRITE_TOOL = {
+  name: "api_write",
+  description: '\u0417\u041C\u0406\u041D\u0418\u0422\u0418 \u0434\u0430\u043D\u0456 \u0441\u0430\u0439\u0442\u0443: POST/PUT/PATCH/DELETE \u0434\u043E \u043C\u0430\u0440\u0448\u0440\u0443\u0442\u0443 (\u044F\u043A \u043A\u043D\u043E\u043F\u043A\u0430 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456), body \u2014 JSON. \u041F\u0440\u0430\u0432\u0430 \u2014 \u044F\u043A \u0443 \u0432\u043B\u0430\u0441\u043D\u0438\u043A\u0430 \u043A\u043B\u044E\u0447\u0430. \u041F\u0435\u0440\u0435\u0434 \u041A\u041E\u0416\u041D\u0418\u041C \u0432\u0438\u043A\u043B\u0438\u043A\u043E\u043C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0439\u0442\u0435 \u043F\u043E\u0442\u043E\u0447\u043D\u0456 \u0434\u0430\u043D\u0456, \u043F\u043E\u043A\u0430\u0436\u0456\u0442\u044C \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0443, \u0449\u043E \u0441\u0430\u043C\u0435 \u0437\u043C\u0456\u043D\u0438\u0442\u044C\u0441\u044F, \u0456 \u0432\u0438\u043A\u043E\u043D\u0443\u0439\u0442\u0435 \u043B\u0438\u0448\u0435 \u043F\u0456\u0441\u043B\u044F \u0439\u043E\u0433\u043E \u044F\u0432\u043D\u043E\u0457 \u0437\u0433\u043E\u0434\u0438. \u0417\u043C\u0456\u043D\u0438 \u0432 \u0420\u043E\u0437\u0435\u0442\u0446\u0456, LP-CRM, Telegram, \u041D\u043E\u0432\u0456\u0439 \u043F\u043E\u0448\u0442\u0456 \u0442\u043E\u0449\u043E \u0439\u0434\u0443\u0442\u044C \u043E\u0434\u0440\u0430\u0437\u0443 \u0432 \u0446\u0456 \u0441\u0435\u0440\u0432\u0456\u0441\u0438 \u2014 \u0436\u0438\u0432\u0456 \u0434\u0430\u043D\u0456. \u041D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E: \u0432\u0445\u0456\u0434 \u0456 \u043F\u0430\u0440\u043E\u043B\u0456, \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0456 \u0439 \u0440\u043E\u043B\u0456, \u043A\u043B\u044E\u0447\u0456, \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u0439 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0438 \u0437 \u043F\u0430\u0440\u043E\u043B\u044F\u043C\u0438. \u041C\u0430\u0440\u0448\u0440\u0443\u0442\u0438 \u0437\u043C\u0456\u043D \u2014 routes \u0437 method "write". \u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \xAB\u041E\u0431\u0440\u043E\u0431\u043A\u0430 \u0442\u0440\u0438\u0432\u0430\u0454\xBB \u2014 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0442\u043E\u0439 \u0441\u0430\u043C\u0438\u0439 \u0432\u0438\u043A\u043B\u0438\u043A.',
+  inputSchema: {
+    type: "object",
+    properties: {
+      method: { type: "string", enum: WRITE_METHODS },
+      path: { type: "string", description: "\u0428\u043B\u044F\u0445, \u0449\u043E \u043F\u043E\u0447\u0438\u043D\u0430\u0454\u0442\u044C\u0441\u044F \u0437 /api/, \u043C\u043E\u0436\u043D\u0430 \u0437 ?\u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u0430\u043C\u0438" },
+      body: { type: "object", description: "\u0422\u0456\u043B\u043E \u0437\u0430\u043F\u0438\u0442\u0443 (JSON), \u044F\u043A \u0439\u043E\u0433\u043E \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u0454 \u0441\u0430\u0439\u0442", additionalProperties: true }
+    },
+    required: ["method", "path"]
+  },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+};
+var toolsFor = (user) => user.mcp_write ? [...TOOLS, WRITE_TOOL] : TOOLS;
+var INSTRUCTIONS = "\u0421\u0435\u0440\u0432\u0456\u0441 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0438\u0445 \u0415\u043A\u043E\u0432\u0435\u043D\u0442 (\u0432\u043D\u0443\u0442\u0440\u0456\u0448\u043D\u0456\u0439): \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F LP-CRM, \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0456, \u0440\u0430\u0445\u0443\u043D\u043A\u0438, B2B, \u043C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0438, \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F, \u0430\u043D\u0430\u043B\u0456\u0442\u0438\u043A\u0430. \u0414\u043E\u0441\u0442\u0443\u043F \u0432\u0456\u0434 \u0456\u043C\u0435\u043D\u0456 \u0432\u043B\u0430\u0441\u043D\u0438\u043A\u0430 \u043A\u043B\u044E\u0447\u0430: \u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F \u0430\u0431\u043E (\u043A\u043B\u044E\u0447 \u0437 \u043F\u0440\u0430\u0432\u043E\u043C \u0437\u043C\u0456\u043D) \u0447\u0438\u0442\u0430\u043D\u043D\u044F \u0456 \u0437\u043C\u0456\u043D\u0438 \u0447\u0435\u0440\u0435\u0437 api_write. \u041F\u043E\u0447\u043D\u0456\u0442\u044C \u0437 routes (\u043F\u0435\u0440\u0435\u043B\u0456\u043A \u043C\u0430\u0440\u0448\u0440\u0443\u0442\u0456\u0432) \u0430\u0431\u043E search. \u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \xAB\u041E\u0431\u0440\u043E\u0431\u043A\u0430 \u0442\u0440\u0438\u0432\u0430\u0454\xBB \u043E\u0437\u043D\u0430\u0447\u0430\u0454 \u043B\u0456\u043C\u0456\u0442 Cloudflare \u2014 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0442\u043E\u0439 \u0441\u0430\u043C\u0438\u0439 \u0432\u0438\u043A\u043B\u0438\u043A.";
+var INSTRUCTIONS_WRITE = `${INSTRUCTIONS} \u0426\u0435\u0439 \u043A\u043B\u044E\u0447 \u043C\u0430\u0454 \u043F\u0440\u0430\u0432\u043E \u0437\u043C\u0456\u043D: \u0434\u0430\u043D\u0456 \u0436\u0438\u0432\u0456 (\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F, \u0420\u043E\u0437\u0435\u0442\u043A\u0430, LP-CRM, Telegram). \u041F\u0435\u0440\u0435\u0434 \u043A\u043E\u0436\u043D\u043E\u044E \u0437\u043C\u0456\u043D\u043E\u044E \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0439\u0442\u0435 \u043F\u043E\u0442\u043E\u0447\u043D\u0456 \u0434\u0430\u043D\u0456, \u043F\u043E\u043A\u0430\u0436\u0456\u0442\u044C \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0443, \u0449\u043E \u0441\u0430\u043C\u0435 \u0437\u043C\u0456\u043D\u0438\u0442\u044C\u0441\u044F, \u0456 \u0432\u0438\u043A\u043E\u043D\u0443\u0439\u0442\u0435 \u043B\u0438\u0448\u0435 \u043F\u0456\u0441\u043B\u044F \u0439\u043E\u0433\u043E \u044F\u0432\u043D\u043E\u0457 \u0437\u0433\u043E\u0434\u0438; \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439\u0442\u0435 \u0431\u0456\u043B\u044C\u0448\u0435, \u043D\u0456\u0436 \u0432\u0456\u043D \u0434\u043E\u0437\u0432\u043E\u043B\u0438\u0432. \u041A\u043E\u0436\u043D\u0430 \u0437\u043C\u0456\u043D\u0430 \u0437\u0430\u043F\u0438\u0441\u0443\u0454\u0442\u044C\u0441\u044F \u0432 \u0436\u0443\u0440\u043D\u0430\u043B \u0437\u043C\u0456\u043D \u0441\u0430\u0439\u0442\u0443.`;
+function mountMcp(app, { db }) {
+  const keyRow = (k) => ({ id: k.id, user_id: k.user_id, user_name: k.user_name || "", name: k.name, prefix: k.prefix, write: Boolean(k.can_write), created_by: k.created_by, created_at: k.created_at, last_used_at: k.last_used_at || "", revoked_at: k.revoked_at || "" });
+  app.get("/api/mcp/keys", async (c) => {
+    need(c, "users");
+    const u = c.get("user");
+    const all = can(u, "people");
+    const rows = await db.all(`SELECT k.*, COALESCE(NULLIF(us.name, ''), us.login) AS user_name FROM mcp_keys k LEFT JOIN users us ON us.id = k.user_id
+      ${all ? "" : "WHERE k.user_id = ?"} ORDER BY COALESCE(k.revoked_at, '') != '', k.id DESC LIMIT 100`, all ? [] : [u.id]);
+    return c.json(rows.map(keyRow));
+  });
+  app.post("/api/mcp/keys", async (c) => {
+    need(c, "users");
+    const u = c.get("user");
+    if (u.mcp_key_id || u.api_key_id) throw fail(403, "\u041A\u043B\u044E\u0447\u0456 \u0441\u0442\u0432\u043E\u0440\u044E\u044E\u0442\u044C\u0441\u044F \u043B\u0438\u0448\u0435 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456.");
+    const n = (await db.get(`SELECT COUNT(*) AS n FROM mcp_keys WHERE user_id = ? AND COALESCE(revoked_at, '') = ''`, [u.id])).n;
+    if (n >= MAX_KEYS) throw fail(400, `\u0423\u0436\u0435 ${MAX_KEYS} \u0430\u043A\u0442\u0438\u0432\u043D\u0438\u0445 \u043A\u043B\u044E\u0447\u0456\u0432 \u2014 \u0432\u0456\u0434\u043A\u043B\u0438\u0447\u0442\u0435 \u043D\u0435\u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0438\u0439.`);
+    const b = await c.req.json().catch(() => ({}));
+    const title = String(b.name || "").trim().replace(/\s+/g, " ").slice(0, 60) || "Claude";
+    const write2 = b.write === true;
+    const key = `${PREFIX}${randomToken(24)}`;
+    const now = nowIso();
+    const r = await db.run(
+      `INSERT INTO mcp_keys (user_id, name, prefix, hash, created_by, created_at, can_write) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [u.id, title, key.slice(0, 10), await sha2562(key), userName2(u), now, write2 ? 1 : 0]
+    );
+    await db.run(
+      `INSERT INTO audit_log (at, user_id, user_name, kind, ref_id, action, changes) VALUES (?, ?, ?, 'mcp', ?, ?, '[]')`,
+      [now, u.id, userName2(u), String(r.lastId), `\u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E \u043A\u043B\u044E\u0447 Claude (MCP) \xAB${title}\xBB (${key.slice(0, 10)}\u2026), ${write2 ? "\u0447\u0438\u0442\u0430\u043D\u043D\u044F \u0456 \u0437\u043C\u0456\u043D\u0438" : "\u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F"}`]
+    );
+    return c.json({ id: r.lastId, name: title, key, prefix: key.slice(0, 10), write: write2, created_at: now });
+  });
+  app.delete("/api/mcp/keys/:id", async (c) => {
+    need(c, "users");
+    const u = c.get("user");
+    if (u.mcp_key_id) throw fail(403, "\u041A\u043B\u044E\u0447\u0456 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u044E\u0442\u044C\u0441\u044F \u043B\u0438\u0448\u0435 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456.");
+    const id = Number(c.req.param("id"));
+    const k = await db.get(`SELECT * FROM mcp_keys WHERE id = ? AND COALESCE(revoked_at, '') = ''`, [id]);
+    if (!k || k.user_id !== u.id && !can(u, "people")) throw fail(404, "\u041A\u043B\u044E\u0447 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0430\u0431\u043E \u0432\u0436\u0435 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u043E.");
+    const now = nowIso();
+    await db.run(`UPDATE mcp_keys SET revoked_at = ?, revoked_by = ? WHERE id = ?`, [now, userName2(u), id]);
+    await db.run(
+      `INSERT INTO audit_log (at, user_id, user_name, kind, ref_id, action, changes) VALUES (?, ?, ?, 'mcp', ?, ?, '[]')`,
+      [now, u.id, userName2(u), String(id), `\u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u043E \u043A\u043B\u044E\u0447 Claude (MCP) \xAB${k.name}\xBB (${k.prefix}\u2026)`]
+    );
+    return c.json({ ok: true });
+  });
+  async function keyUser(c) {
+    const auth = c.req.header("authorization") || "";
+    const key = (auth.match(/^Bearer\s+(\S+)$/i)?.[1] || "").trim();
+    if (!key.startsWith(PREFIX)) throw fail(401, "\u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u043A\u043B\u044E\u0447: \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A Authorization: Bearer ecm_\u2026 (\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u0414\u043E\u0441\u0442\u0443\u043F \u0434\u043B\u044F Claude).");
+    const k = await db.get(`SELECT * FROM mcp_keys WHERE hash = ? AND COALESCE(revoked_at, '') = ''`, [await sha2562(key)]);
+    const row = k && await db.get(`SELECT * FROM users WHERE id = ? AND active = 1 AND role != 'partner'`, [k.user_id]);
+    if (!row) throw fail(401, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u0430\u0431\u043E \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u0438\u0439 \u043A\u043B\u044E\u0447.");
+    if (!k.last_used_at || Date.now() - Date.parse(k.last_used_at) > 6e4) {
+      await db.run(`UPDATE mcp_keys SET last_used_at = ?, last_ip = ? WHERE id = ?`, [nowIso(), (c.req.header("cf-connecting-ip") || "").slice(0, 64), k.id]);
+    }
+    return { ...row, name: `${userName2(row)} (Claude)`, mcp_key_id: k.id, mcp_write: Boolean(k.can_write) };
+  }
+  async function get(c, user, path, method = "GET", body = void 0) {
+    let ctx;
+    try {
+      ctx = c.executionCtx;
+    } catch {
+      ctx = void 0;
+    }
+    const init = { method };
+    if (method !== "GET" && body !== void 0) {
+      init.body = JSON.stringify(body);
+      init.headers = { "Content-Type": "application/json" };
+    }
+    const r = await app.request(path, init, { ...c.env || {}, [API_USER]: user }, ctx);
+    const type = r.headers.get("content-type") || "";
+    if (!type.includes("json")) {
+      const size = (await r.arrayBuffer()).byteLength;
+      return { isError: r.status >= 400, text: `HTTP ${r.status}: \u043D\u0435 JSON (${type || "\u043D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0442\u0438\u043F"}, ${size} \u0431\u0430\u0439\u0442) \u2014 \u0444\u0430\u0439\u043B \u0430\u0431\u043E \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0430, \u0439\u043E\u0433\u043E \u0432\u043C\u0456\u0441\u0442 \u0447\u0435\u0440\u0435\u0437 MCP \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u0454\u0442\u044C\u0441\u044F.` };
+    }
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 202 && j.pending) return { pending: true, text: "\u041E\u0431\u0440\u043E\u0431\u043A\u0430 \u0442\u0440\u0438\u0432\u0430\u0454 (\u043B\u0456\u043C\u0456\u0442 \u0437\u043E\u0432\u043D\u0456\u0448\u043D\u0456\u0445 \u0437\u0430\u043F\u0438\u0442\u0456\u0432 Cloudflare \u043D\u0430 \u043E\u0434\u043D\u0435 \u0437\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F). \u041F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0442\u043E\u0439 \u0441\u0430\u043C\u0438\u0439 \u0432\u0438\u043A\u043B\u0438\u043A \u2014 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u044C\u0441\u044F \u0437 \u043C\u0456\u0441\u0446\u044F \u0437\u0443\u043F\u0438\u043D\u043A\u0438." };
+    if (r.status >= 400) return { isError: true, status: r.status, text: `HTTP ${r.status}: ${j.error || "\u041F\u043E\u043C\u0438\u043B\u043A\u0430"}` };
+    return { status: r.status, text: JSON.stringify(redact(j)) };
+  }
+  async function write(c, user, a) {
+    if (!user.mcp_write) throw fail(403, "\u0426\u0435\u0439 \u043A\u043B\u044E\u0447 \u2014 \u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F. \u0414\u043B\u044F \u0437\u043C\u0456\u043D \u0441\u0442\u0432\u043E\u0440\u0456\u0442\u044C \u043D\u0430 \u0441\u0430\u0439\u0442\u0456 \u043A\u043B\u044E\u0447 \xAB\u0437 \u043F\u0440\u0430\u0432\u043E\u043C \u0437\u043C\u0456\u043D\xBB (\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u0414\u043E\u0441\u0442\u0443\u043F \u0434\u043B\u044F Claude).");
+    const method = String(a.method || "").toUpperCase();
+    if (!WRITE_METHODS.includes(method)) throw fail(400, `\u041C\u0435\u0442\u043E\u0434 \u2014 \u043E\u0434\u0438\u043D \u0437: ${WRITE_METHODS.join(", ")}.`);
+    if (a.body !== void 0 && (a.body === null || typeof a.body !== "object")) throw fail(400, "body \u2014 JSON-\u043E\u0431'\u0454\u043A\u0442 \u0430\u0431\u043E \u043C\u0430\u0441\u0438\u0432.");
+    const path = cleanPath(a.path, void 0, true);
+    const r = await get(c, user, path, method, a.body);
+    if (!r.pending) {
+      const res = r.isError ? r.text.slice(0, 200) : `HTTP ${r.status || 200}`;
+      await db.run(
+        `INSERT INTO audit_log (at, user_id, user_name, kind, ref_id, action, changes) VALUES (?, ?, ?, 'mcp', ?, ?, '[]')`,
+        [nowIso(), user.id, user.name, String(user.mcp_key_id), `Claude: ${method} ${path.slice(0, 200)} \u2192 ${res}`]
+      ).catch(() => 0);
+    }
+    return r;
+  }
+  const getRoutes = () => [...new Set(app.routes.filter((r) => r.method === "GET" && r.path.startsWith("/api/") && !r.path.includes("*")).map((r) => r.path))].filter((p) => !isBlocked(p)).sort();
+  const writeRoutes = () => [...new Set(app.routes.filter((r) => WRITE_METHODS.includes(r.method) && r.path.startsWith("/api/") && !r.path.includes("*")).map((r) => `${r.method} ${r.path}`))].filter((x) => {
+    const p = x.split(" ")[1];
+    return !isBlocked(p) && !writeBlocked(p);
+  }).sort((a, b) => (a.split(" ")[1] + a).localeCompare(b.split(" ")[1] + b));
+  async function callTool(c, user, name, a = {}) {
+    switch (name) {
+      case "whoami": {
+        const p = publicUser(user);
+        return { text: JSON.stringify({ name: p.name, login: p.login, role: p.role, role_name: p.role_name, perms: p.perms, access: p.access, read_only: !user.mcp_write }) };
+      }
+      case "routes": {
+        const f = String(a.contains || "").toLowerCase();
+        const all = a.method === "write" ? writeRoutes() : getRoutes();
+        return { text: all.filter((p) => !f || p.toLowerCase().includes(f)).join("\n") || "\u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E." };
+      }
+      case "api_get":
+        return get(c, user, cleanPath(a.path, a.query));
+      case "api_write":
+        return write(c, user, a);
+      case "search":
+        return get(c, user, cleanPath("/api/search", { q: a.q }));
+      case "attention":
+        return get(c, user, "/api/home");
+      case "errors":
+        return get(c, user, cleanPath("/api/errors", { source: a.source }));
+      case "jobs":
+        return get(c, user, "/api/jobs");
+      case "audit":
+        return get(c, user, cleanPath("/api/audit", { kind: a.kind, ref: a.ref }));
+      default:
+        throw Object.assign(new Error(`\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442: ${name}`), { rpc: -32602 });
+    }
+  }
+  async function handle2(c, user, msg) {
+    const reply = (result) => ({ jsonrpc: "2.0", id: msg.id, result });
+    const error = (code, message) => ({ jsonrpc: "2.0", id: msg.id ?? null, error: { code, message } });
+    if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return error(-32600, "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 \u0437\u0430\u043F\u0438\u0442 JSON-RPC.");
+    if (msg.id === void 0) return null;
+    const p = msg.params || {};
+    switch (msg.method) {
+      case "initialize":
+        return reply({
+          protocolVersion: PROTOCOLS.includes(p.protocolVersion) ? p.protocolVersion : PROTOCOLS[0],
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "ecovent-nakladni", title: `\u0421\u0435\u0440\u0432\u0456\u0441 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0438\u0445 \u0415\u043A\u043E\u0432\u0435\u043D\u0442 (${user.mcp_write ? "\u0447\u0438\u0442\u0430\u043D\u043D\u044F \u0456 \u0437\u043C\u0456\u043D\u0438" : "\u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F"})`, version: "1.1.0" },
+          instructions: user.mcp_write ? INSTRUCTIONS_WRITE : INSTRUCTIONS
+        });
+      case "ping":
+        return reply({});
+      case "tools/list":
+        return reply({ tools: toolsFor(user) });
+      case "tools/call": {
+        try {
+          const r = await callTool(c, user, String(p.name || ""), p.arguments || {});
+          const text = r.text.length > MAX_TEXT ? `${r.text.slice(0, MAX_TEXT)}
+\u2026[\u043E\u0431\u0440\u0456\u0437\u0430\u043D\u043E: \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u043E ${MAX_TEXT} \u0437 ${r.text.length} \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432 \u2014 \u0437\u0432\u0443\u0437\u044C\u0442\u0435 \u0437\u0430\u043F\u0438\u0442 \u0444\u0456\u043B\u044C\u0442\u0440\u0430\u043C\u0438 \u0430\u0431\u043E \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0430\u043C\u0438]` : r.text;
+          return reply({ content: [{ type: "text", text }], ...r.isError ? { isError: true } : {} });
+        } catch (e) {
+          if (e.rpc) return error(e.rpc, e.message);
+          if (e.pending) return reply({ content: [{ type: "text", text: "\u041E\u0431\u0440\u043E\u0431\u043A\u0430 \u0442\u0440\u0438\u0432\u0430\u0454 \u2014 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0442\u043E\u0439 \u0441\u0430\u043C\u0438\u0439 \u0432\u0438\u043A\u043B\u0438\u043A." }] });
+          return reply({ content: [{ type: "text", text: e.message || String(e) }], isError: true });
+        }
+      }
+      default:
+        return error(-32601, `\u041C\u0435\u0442\u043E\u0434 ${msg.method} \u043D\u0435 \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u0454\u0442\u044C\u0441\u044F.`);
+    }
+  }
+  app.post("/api/mcp", async (c) => {
+    const user = await keyUser(c);
+    const body = await c.req.json().catch(() => void 0);
+    if (body === void 0) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 JSON." } }, 400);
+    const out = Array.isArray(body) ? (await Promise.all(body.slice(0, 20).map((m) => handle2(c, user, m)))).filter(Boolean) : await handle2(c, user, body);
+    if (!out || Array.isArray(out) && !out.length) return c.body(null, 202);
+    return c.json(out);
+  });
+  app.get("/api/mcp", (c) => c.json({ error: "\u041B\u0438\u0448\u0435 POST (MCP Streamable HTTP \u0431\u0435\u0437 \u0441\u0435\u0441\u0456\u0439)." }, 405, { Allow: "POST" }));
+  app.delete("/api/mcp", (c) => c.json({ error: "\u0421\u0435\u0441\u0456\u0439 \u043D\u0435\u043C\u0430\u0454." }, 405, { Allow: "POST" }));
+  return {};
+}
+
 // src/modules/auth/index.js
 function mountAuth(app, { db, runCleanup, onCleanup }) {
   onCleanup(() => db.run(`DELETE FROM sessions WHERE created_at < ?`, [new Date(Date.now() - 90 * 864e5).toISOString()]));
@@ -2144,7 +2450,10 @@ function mountAuth(app, { db, runCleanup, onCleanup }) {
     if (c.req.path.startsWith("/api/auth/") || c.req.path === "/api/odb/hook" || c.req.path === "/api/tg/hook" || c.req.path.startsWith("/api/cron/") || c.req.path.startsWith("/api/rzs/hook/")) return next();
     const user = c.env?.[API_USER] || await sessionUser(c);
     if (!user) throw fail(401, "\u041F\u043E\u0442\u0440\u0456\u0431\u043D\u043E \u0443\u0432\u0456\u0439\u0442\u0438.");
-    if (user.mcp_key_id && c.req.method !== "GET" && c.req.method !== "HEAD") throw fail(403, "\u0414\u043E\u0441\u0442\u0443\u043F \u0434\u043B\u044F Claude \u2014 \u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F.");
+    if (user.mcp_key_id && c.req.method !== "GET" && c.req.method !== "HEAD") {
+      if (!user.mcp_write) throw fail(403, "\u0414\u043E\u0441\u0442\u0443\u043F \u0434\u043B\u044F Claude \u2014 \u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F.");
+      if (writeBlocked(c.req.path)) throw fail(403, "\u0426\u044E \u0437\u043C\u0456\u043D\u0443 Claude \u0440\u043E\u0431\u0438\u0442\u0438 \u043D\u0435 \u043C\u043E\u0436\u0435 \u2014 \u0437\u0440\u043E\u0431\u0456\u0442\u044C \u0457\u0457 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456.");
+    }
     c.set("user", user);
     if (user.role === "partner" && !PARTNER_PATHS.some((p) => c.req.path === p || c.req.path.startsWith(`${p}/`))) {
       throw fail(403, "\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043D\u044C\u043E \u043F\u0440\u0430\u0432 \u0434\u043B\u044F \u0446\u0456\u0454\u0457 \u0434\u0456\u0457.");
@@ -4358,7 +4667,7 @@ var AI_MODELS = [
 var MAX_ROUNDS = 6;
 var MAX_HISTORY = 10;
 var r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-var TOOLS = [
+var TOOLS2 = [
   {
     name: "query_analytics",
     description: "\u041F\u0456\u0434\u0441\u0443\u043C\u043A\u0438 \u043F\u0440\u043E\u0434\u0430\u0436\u0456\u0432 (\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F LP-CRM) \u0437\u0430 \u043F\u0435\u0440\u0456\u043E\u0434 \u0437 \u0444\u0456\u043B\u044C\u0442\u0440\u0430\u043C\u0438 \u2014 \u0442\u0435 \u0441\u0430\u043C\u0435, \u0449\u043E \u043F\u043E\u043A\u0430\u0437\u0443\u0454 \u0434\u0430\u0448\u0431\u043E\u0440\u0434 \u0430\u043D\u0430\u043B\u0456\u0442\u0438\u043A\u0438. \u041F\u043E\u0432\u0435\u0440\u0442\u0430\u0454: KPI (\u0441\u0443\u043C\u0430, \u043E\u0431\u043E\u0440\u043E\u0442 \u0431\u0435\u0437 \u0432\u0456\u0434\u043C\u043E\u0432, \u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C, \u0432\u0456\u0434\u043C\u043E\u0432\u0438, \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0456, \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0456), \u0440\u043E\u0437\u0431\u0438\u0432\u043A\u0438 \u0437\u0430 \u0432\u0456\u0434\u0434\u0456\u043B\u0430\u043C\u0438, \u0434\u0436\u0435\u0440\u0435\u043B\u0430\u043C\u0438 (\xAB\u041F\u043E\u043B\u0435 1\xBB), \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0430\u043C\u0438, \u0433\u0440\u0443\u043F\u0430\u043C\u0438 \u0441\u0442\u0430\u0442\u0443\u0441\u0456\u0432, \u0441\u043B\u0443\u0436\u0431\u0430\u043C\u0438 \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0438, \u0431\u0440\u0435\u043D\u0434\u0430\u043C\u0438, \u043A\u0430\u0442\u0435\u0433\u043E\u0440\u0456\u044F\u043C\u0438, \u0442\u043E\u043F \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u0456 \u0434\u0430\u043D\u0456 \u043F\u043E \u0434\u043D\u044F\u0445. \u042F\u043A\u0449\u043E \u0437\u0430\u0434\u0430\u0442\u0438 \u043F\u0435\u0440\u0456\u043E\u0434 \u043F\u043E\u0440\u0456\u0432\u043D\u044F\u043D\u043D\u044F, \u043A\u043E\u0436\u0435\u043D \u0440\u044F\u0434\u043E\u043A \u043C\u0430\u0454 \u0449\u0435 \u0439 prev-\u0437\u043D\u0430\u0447\u0435\u043D\u043D\u044F. \u0424\u0456\u043B\u044C\u0442\u0440\u0438 \u2014 id \u0437 \u0434\u043E\u0432\u0456\u0434\u043D\u0438\u043A\u0430 \u0432 \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u0438\u0445 \u0456\u043D\u0441\u0442\u0440\u0443\u043A\u0446\u0456\u044F\u0445 (\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0438 \u2014 \u043B\u043E\u0433\u0456\u043D).",
@@ -4556,7 +4865,7 @@ function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay3, addDays: addDay
       `\u041A\u0430\u0442\u0435\u0433\u043E\u0440\u0456\u0457 (id: \u043D\u0430\u0437\u0432\u0430): ${list(o.cats, (x) => `${x.id}: ${x.name}`)}.`
     ].join("\n");
     const admin = changes.allowed(c);
-    const tools = admin ? [...TOOLS, ...CHANGE_TOOLS] : TOOLS;
+    const tools = admin ? [...TOOLS2, ...CHANGE_TOOLS] : TOOLS2;
     const sys = admin ? `${system}
 ${[
       "\u0422\u0438 \u0442\u0430\u043A\u043E\u0436 \u043C\u043E\u0436\u0435\u0448 \u043D\u0430\u043B\u0430\u0448\u0442\u043E\u0432\u0443\u0432\u0430\u0442\u0438 \u0430\u043D\u0430\u043B\u0456\u0442\u0438\u043A\u0443: get_settings \u2014 \u043F\u043E\u0442\u043E\u0447\u043D\u0456 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u0439 \u043D\u0435\u0440\u043E\u0437\u043F\u043E\u0434\u0456\u043B\u0435\u043D\u0435, get_products \u2014 \u0442\u043E\u0432\u0430\u0440\u0438, propose_changes \u2014 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0432\u0430\u0442\u0438 \u0437\u043C\u0456\u043D\u0438.",
@@ -7189,7 +7498,7 @@ function toB64(bytes) {
   return btoa(bin);
 }
 var fromB64 = (s3) => Uint8Array.from(atob(s3), (ch) => ch.charCodeAt(0));
-var userName2 = (u) => u?.name || u?.login || "";
+var userName3 = (u) => u?.name || u?.login || "";
 function mountB2bOrders(app, { db, services, myPartner, partnerPrice: partnerPrice2, onCleanup, hooks = {} }) {
   onCleanup(async () => {
     const t = today();
@@ -7217,7 +7526,7 @@ function mountB2bOrders(app, { db, services, myPartner, partnerPrice: partnerPri
   });
   const log = (orderId, user, action) => db.run(
     `INSERT INTO b2b_order_log (order_id, at, user_name, action) VALUES (?, ?, ?, ?)`,
-    [orderId, nowIso(), userName2(user), String(action).slice(0, 2e3)]
+    [orderId, nowIso(), userName3(user), String(action).slice(0, 2e3)]
   );
   const itemsTxt = (items) => items.filter((i) => i.qty > 0).map((i) => `${i.name} \xD7 ${i.qty}${i.price != null ? ` \u043F\u043E ${uah3(i.price)}` : ""}`).join("; ");
   const itemsDiff = (before, after) => {
@@ -7288,7 +7597,7 @@ function mountB2bOrders(app, { db, services, myPartner, partnerPrice: partnerPri
         const n = (await db.get(`SELECT COUNT(*) AS n FROM b2b_couriers WHERE partner_id = ? AND active = 1`, [partnerId])).n;
         if (n < 50) x.courier_id = (await db.run(
           `INSERT INTO b2b_couriers (partner_id, name, phone, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-          [partnerId, x.name, x.phone, "", userName2(user), nowIso()]
+          [partnerId, x.name, x.phone, "", userName3(user), nowIso()]
         )).lastId;
       }
     }
@@ -7458,24 +7767,24 @@ ${e.email}` : ""}`;
     if (draft) {
       const r3 = await db.run(
         `INSERT INTO b2b_orders (partner_id, kind, status, entity_id, entity, total, comment, created_by, created_at, updated_at, delivery, pay_terms, pay_days) VALUES (?, 'supply', 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [p.id, e.id, entityText(e), total, String(b.comment || "").trim().slice(0, 1e3), userName2(c.get("user")), now, now, deliveryOf(b.delivery), terms, payDays]
+        [p.id, e.id, entityText(e), total, String(b.comment || "").trim().slice(0, 1e3), userName3(c.get("user")), now, now, deliveryOf(b.delivery), terms, payDays]
       );
       await db.batch([...itemRows(r3.lastId, items), ...pkRows(r3.lastId), [`INSERT INTO b2b_order_log (order_id, at, user_name, action) VALUES (?, ?, ?, ?)`, [
         r3.lastId,
         now,
-        userName2(c.get("user")),
+        userName3(c.get("user")),
         `\u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0443 \u043D\u0430 ${uah3(total)}${pk ? ` (\u0441\u0430\u043C\u043E\u0432\u0438\u0432\u0456\u0437, \u0437\u0430\u0431\u0438\u0440\u0430\u0454: ${pickupTxt(pk)})` : ""}: ${itemsTxt(items)}`.slice(0, 2e3)
       ]]]);
       return c.json({ id: r3.lastId, number: orderNo(r3.lastId), total, draft: true });
     }
     const r = await db.run(
       `INSERT INTO b2b_orders (partner_id, kind, status, entity_id, entity, total, comment, created_by, created_at, updated_at, delivery, pay_terms, pay_days, author_id) VALUES (?, 'supply', 'invoice_wait', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [p.id, e.id, entityText(e), total, String(b.comment || "").trim().slice(0, 1e3), userName2(c.get("user")), now, now, deliveryOf(b.delivery), terms, payDays, c.get("user")?.id || null]
+      [p.id, e.id, entityText(e), total, String(b.comment || "").trim().slice(0, 1e3), userName3(c.get("user")), now, now, deliveryOf(b.delivery), terms, payDays, c.get("user")?.id || null]
     );
     if (pk || ship) await db.batch(pkRows(r.lastId));
     await db.batch([...itemRows(r.lastId, items), [
       `INSERT INTO b2b_order_log (order_id, at, user_name, action) VALUES (?, ?, ?, ?)`,
-      [r.lastId, now, userName2(c.get("user")), `\u043E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u043E \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u043D\u0430 ${uah3(total)}${deliveryOf(b.delivery) === "pickup" ? ` (\u0441\u0430\u043C\u043E\u0432\u0438\u0432\u0456\u0437${pk ? `, \u0437\u0430\u0431\u0438\u0440\u0430\u0454: ${pickupTxt(pk)}` : ""})` : ""}: ${itemsTxt(items)}`.slice(0, 2e3)]
+      [r.lastId, now, userName3(c.get("user")), `\u043E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u043E \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u043D\u0430 ${uah3(total)}${deliveryOf(b.delivery) === "pickup" ? ` (\u0441\u0430\u043C\u043E\u0432\u0438\u0432\u0456\u0437${pk ? `, \u0437\u0430\u0431\u0438\u0440\u0430\u0454: ${pickupTxt(pk)}` : ""})` : ""}: ${itemsTxt(items)}`.slice(0, 2e3)]
     ]]);
     const full = orderText("\u{1F195} \u041D\u043E\u0432\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F", { id: r.lastId, entity: entityText(e), total, comment: b.comment, delivery: deliveryOf(b.delivery), ship_to: ship ? JSON.stringify(ship) : "", pay_terms: terms, pay_days: payDays, pickup_by: pk ? JSON.stringify(pk) : "" }, p, items) + await authorLine(c.get("user")?.id);
     await tgAdmins(`${full}
@@ -7627,7 +7936,7 @@ ${link(c, `b2borders/${o.id}`)}`);
     const x = courierIn(await c.req.json());
     if (await db.get(`SELECT id FROM b2b_couriers WHERE partner_id = ? AND phone = ? AND active = 1`, [p.id, x.phone])) throw fail(400, "\u041A\u0443\u0440\u2019\u0454\u0440 \u0456\u0437 \u0446\u0438\u043C \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u043E\u043C \u0443\u0436\u0435 \u0454 \u0432 \u0441\u043F\u0438\u0441\u043A\u0443.");
     if ((await db.get(`SELECT COUNT(*) AS n FROM b2b_couriers WHERE partner_id = ? AND active = 1`, [p.id])).n >= 50) throw fail(400, "\u0423 \u0441\u043F\u0438\u0441\u043A\u0443 \u0432\u0436\u0435 50 \u043A\u0443\u0440\u2019\u0454\u0440\u0456\u0432 \u2014 \u043F\u0440\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0442\u0438\u0445, \u0445\u0442\u043E \u0431\u0456\u043B\u044C\u0448\u0435 \u043D\u0435 \u0437\u0430\u0431\u0438\u0440\u0430\u0454.");
-    const r = await db.run(`INSERT INTO b2b_couriers (partner_id, name, phone, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`, [p.id, x.name, x.phone, x.note, userName2(c.get("user")), nowIso()]);
+    const r = await db.run(`INSERT INTO b2b_couriers (partner_id, name, phone, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`, [p.id, x.name, x.phone, x.note, userName3(c.get("user")), nowIso()]);
     return c.json({ id: r.lastId });
   });
   app.put("/api/b2b/p/couriers/:id", async (c) => {
@@ -8053,14 +8362,14 @@ ${link(c, `b2borders/${o.id}`)}`);
     const r = await db.run(
       `INSERT INTO b2b_orders (partner_id, kind, status, entity_id, entity, total, comment, created_by, created_at, updated_at, delivery, pay_terms, pay_days, ship_to)
        VALUES (?, 'supply', 'confirm', NULL, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [p.id, total, clean(b.comment, 1e3), userName2(u), now, now, delivery, terms, payDays, ship ? JSON.stringify(ship) : ""]
+      [p.id, total, clean(b.comment, 1e3), userName3(u), now, now, delivery, terms, payDays, ship ? JSON.stringify(ship) : ""]
     );
     await db.batch([
       ...itemRows(r.lastId, items),
       [`INSERT INTO b2b_order_log (order_id, at, user_name, action) VALUES (?, ?, ?, ?)`, [
         r.lastId,
         now,
-        userName2(u),
+        userName3(u),
         `\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u0441\u0442\u0432\u043E\u0440\u0438\u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u043D\u0430 ${uah3(total)} (${terms === "postpay" ? `\u0432\u0456\u0434\u0441\u0442\u0440\u043E\u0447\u043A\u0430 ${payDays} \u0434\u043D.` : "\u043F\u0435\u0440\u0435\u0434\u043E\u043F\u043B\u0430\u0442\u0430"}; ${DELIVERY[delivery]}) \u2014 \u0447\u0435\u043A\u0430\u0454 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430: ${itemsTxt(items)}`.slice(0, 2e3)
       ]],
       ...ship ? [[`UPDATE b2b_partners SET wh_name = ?, wh_phone = ?, wh_address = ? WHERE id = ?`, [ship.name, ship.phone, ship.address, p.id]]] : []
@@ -8266,7 +8575,7 @@ ${link(c, `porders/${o.id}`)}`);
       return c.json({ ok: true, applied: true, total: r.rp.total });
     }
     const rp = await repriceFor(o, delivery);
-    const req2 = { from: "admin", delivery, ship_to: ship, by: userName2(c.get("user")), at: nowIso(), total_now: round2(o.total), total_new: rp.total, changed: rp.changed.length, kept: rp.kept };
+    const req2 = { from: "admin", delivery, ship_to: ship, by: userName3(c.get("user")), at: nowIso(), total_now: round2(o.total), total_new: rp.total, changed: rp.changed.length, kept: rp.kept };
     await db.run(`UPDATE b2b_orders SET delivery_req = ?, updated_at = ? WHERE id = ?`, [JSON.stringify(req2), nowIso(), o.id]);
     await log(o.id, c.get("user"), `\u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u043E\u0432\u0430\u043D\u043E \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u0441\u043F\u043E\u0441\u0456\u0431 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u044F \u043D\u0430 \xAB${deliveryLine(delivery, ship, null)}\xBB${rp.changed.length ? ` (\u0441\u0443\u043C\u0430 ${uah3(o.total)} \u2192 ${uah3(rp.total)})` : ""} \u2014 \u0447\u0435\u043A\u0430\u0454 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430${prev && prev.from === "partner" ? "; \u0437\u0430\u043F\u0438\u0442 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430 \u0437\u043D\u044F\u0442\u043E" : ""}`);
     const text = `\u{1F501} <b>\u0417\u043C\u0456\u043D\u0430 \u0441\u043F\u043E\u0441\u043E\u0431\u0443 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u044F \u2014 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0435 \u0432\u0430\u0448\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F</b>
@@ -8327,7 +8636,7 @@ ${link(c, `b2borders/${o.id}`)}`);
     await deliveryGuard(o, delivery);
     const pk = delivery === "pickup" ? await resolvePickup(p.id, b.pickup_by, c.get("user")) : null;
     const rp = await repriceFor(o, delivery);
-    const req2 = { from: "partner", delivery, ship_to: ship, pickup_by: pk, by: userName2(c.get("user")), at: nowIso(), total_now: round2(o.total), total_new: rp.total, changed: rp.changed.length, kept: rp.kept };
+    const req2 = { from: "partner", delivery, ship_to: ship, pickup_by: pk, by: userName3(c.get("user")), at: nowIso(), total_now: round2(o.total), total_new: rp.total, changed: rp.changed.length, kept: rp.kept };
     await db.run(`UPDATE b2b_orders SET delivery_req = ?, updated_at = ? WHERE id = ?`, [JSON.stringify(req2), nowIso(), o.id]);
     await log(o.id, c.get("user"), `\u0437\u0430\u043F\u0438\u0442 \u043D\u0430 \u0437\u043C\u0456\u043D\u0443 \u0441\u043F\u043E\u0441\u043E\u0431\u0443 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u044F: \xAB${deliveryLine(delivery, ship, pk)}\xBB${rp.changed.length ? ` (\u0441\u0443\u043C\u0430 ${uah3(o.total)} \u2192 ${uah3(rp.total)})` : ""} \u2014 \u0447\u0435\u043A\u0430\u0454 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0430`);
     await tgAdmins(`\u{1F501} <b>\u0417\u0430\u043F\u0438\u0442 \u043D\u0430 \u0437\u043C\u0456\u043D\u0443 \u0441\u043F\u043E\u0441\u043E\u0431\u0443 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u044F</b> \u2014 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(o.id)} (\xAB${h3(p.name)}\xBB)
@@ -8387,7 +8696,7 @@ ${link(c, `porders/${o.id}`)}`);
       await log(o.id, u, "\u0441\u0442\u0430\u0442\u0443\u0441: \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB (\u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0456\u0437 \xAB\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E\xBB)");
     } else if (status === "paid") {
       if (note.length < 3) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u043A\u043E\u043C\u0435\u043D\u0442\u0430\u0440: \u0447\u043E\u043C\u0443 \u043E\u043F\u043B\u0430\u0442\u0443 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E \u0432\u0440\u0443\u0447\u043D\u0443 (\u043D\u0430\u043F\u0440., \xAB\u0433\u0430\u0440\u0430\u043D\u0442\u0456\u0439\u043D\u0430 \u0437\u0430\u043C\u0456\u043D\u0430 \u2014 \u0442\u043E\u0432\u0430\u0440 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E\xBB).");
-      await db.run(`UPDATE b2b_orders SET status = 'paid', paid_amount = total, paid_at = ?, paid_by = ?, paid_note = ?, updated_at = ? WHERE id = ?`, [now, userName2(u), note, now, o.id]);
+      await db.run(`UPDATE b2b_orders SET status = 'paid', paid_amount = total, paid_at = ?, paid_by = ?, paid_note = ?, updated_at = ? WHERE id = ?`, [now, userName3(u), note, now, o.id]);
       await log(o.id, u, `\u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB \u0432\u0440\u0443\u0447\u043D\u0443: ${note}`);
       const msg = `\u2705 <b>\u041E\u043F\u043B\u0430\u0442\u0443 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E</b>: \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(o.id)}${o.invoice_no ? `, \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u2116 ${h3(o.invoice_no)}` : ""} \u2014 ${uah3(o.total)}
 \u{1F4AC} ${h3(note)}`;
@@ -8496,7 +8805,7 @@ ${link(c, `porders/${o.id}`)}`);
     const parts = Math.ceil(bytes.length / PART);
     const r = await db.run(
       `INSERT INTO b2b_files (order_id, kind, name, mime, size, parts, created_by, created_at, hash, ttn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [o.id, kind, name, mime, bytes.length, parts, userName2(u), nowIso(), hash2, ttn]
+      [o.id, kind, name, mime, bytes.length, parts, userName3(u), nowIso(), hash2, ttn]
     );
     const st = [];
     for (let n = 0; n < parts; n++) st.push([`INSERT INTO b2b_file_parts (file_id, n, data) VALUES (?, ?, ?)`, [r.lastId, n, toB64(bytes.subarray(n * PART, (n + 1) * PART))]]);
@@ -11369,7 +11678,7 @@ ${h5(firstLine2(o.entity))}
 
 // src/modules/b2b/odbpay.js
 var DUE_EPS = 1;
-var userName3 = (u) => u?.name || u?.login || "";
+var userName4 = (u) => u?.name || u?.login || "";
 function purposeHasNo(purpose, invoiceNo) {
   const digits = String(invoiceNo || "").replace(/\D/g, "").replace(/^0+/, "");
   if (!digits) return false;
@@ -11405,7 +11714,7 @@ function mountB2bPay(app, { db, services, orders, hooks }) {
       [sum, sum ? s3.at : "", sum ? "Opendatabot" : "", status, nowIso(), o.id]
     );
     if (status === o.status && sum === round2(o.paid_amount)) return;
-    const who = user ? ` (${userName3(user)})` : " (Opendatabot)";
+    const who = user ? ` (${userName4(user)})` : " (Opendatabot)";
     const url = (hash2) => base2 ? `
 ${link(base2, hash2)}` : "";
     if (status === "paid") {
@@ -11514,14 +11823,14 @@ ${link(base2, `b2borders/${pool[0].id}`)}` : ""}`);
     if (ex) {
       await db.run(
         `UPDATE b2b_payments SET order_id = ?, dismissed = 0, auto = 0, created_by = ?, account = COALESCE(NULLIF(account, ''), ?) WHERE tx_id = ?`,
-        [o.id, userName3(c.get("user")), tx?.account || "", txId]
+        [o.id, userName4(c.get("user")), tx?.account || "", txId]
       );
     } else {
       const [t] = services.payments?.txs ? await services.payments.txs([txId]) : [];
       if (!t) throw fail(404, "\u041F\u043B\u0430\u0442\u0456\u0436 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E (\u0430\u0431\u043E \u0432\u0456\u043D \u0443\u0436\u0435 \u043F\u0440\u0438\u0432\u2019\u044F\u0437\u0430\u043D\u0438\u0439 \u0434\u043E \u043F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F \u043D\u0430 \u043E\u043F\u043B\u0430\u0442\u0443).");
       await db.run(
         `INSERT INTO b2b_payments (tx_id, order_id, candidates, amount, date, payer_name, payer_code, purpose, auto, created_at, created_by, account) VALUES (?, ?, '[]', ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-        [t.id, o.id, t.amount, t.date, t.payer_name, t.payer_code, t.purpose, nowIso(), userName3(c.get("user")), t.account || ""]
+        [t.id, o.id, t.amount, t.date, t.payer_name, t.payer_code, t.purpose, nowIso(), userName4(c.get("user")), t.account || ""]
       );
     }
     await log(o.id, c.get("user"), "\u0437\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u043E \u043F\u043B\u0430\u0442\u0456\u0436 \u0432\u0440\u0443\u0447\u043D\u0443");
@@ -11568,7 +11877,7 @@ ${link(base2, `b2borders/${pool[0].id}`)}` : ""}`);
 
 // src/modules/b2b/edits.js
 var INVOICED = ["pay_wait", "partial", "paid", "done"];
-var userName4 = (u) => u?.name || u?.login || "";
+var userName5 = (u) => u?.name || u?.login || "";
 var firstLine = (s3) => String(s3 || "").split("\n")[0];
 function mountB2bEdits(app, { db, orders, hooks, myPartner, partnerPrice: partnerPrice2 }) {
   const { orderOf, supplyLeft, itemRows, totalOf, log, tgPartner, tgGroup, link, uah: uah5, h: h10, rebuildOpen, getOpen, entityText } = orders;
@@ -11737,11 +12046,11 @@ function mountB2bEdits(app, { db, orders, hooks, myPartner, partnerPrice: partne
     for (const i of removed) {
       st.push([
         `INSERT INTO b2b_trash (kind, order_id, partner_id, title, total, data, deleted_by, by_partner, deleted_at) VALUES ('item', ?, ?, ?, ?, ?, ?, 0, ?)`,
-        [o.id, o.partner_id, `${i.name} \xD7 ${i.qty} \u2014 \u0456\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(o.id)}`, round2(i.price * i.qty), JSON.stringify(i), userName4(u), now]
+        [o.id, o.partner_id, `${i.name} \xD7 ${i.qty} \u2014 \u0456\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(o.id)}`, round2(i.price * i.qty), JSON.stringify(i), userName5(u), now]
       ]);
     }
     await db.batch(st);
-    const who = userName4(u) || "\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440";
+    const who = userName5(u) || "\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440";
     await log(o.id, u, `\u0437\u043C\u0456\u043D\u0438\u0432 ${who}: ${changes.join("; ")} \u2014 \u0440\u0430\u0437\u043E\u043C ${uah5(total)}${invoiced ? ` \xB7 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u2116 ${redo} \u0442\u0440\u0435\u0431\u0430 \u043F\u0435\u0440\u0435\u0440\u043E\u0431\u0438\u0442\u0438` : ""}${status !== o.status ? ` \xB7 \u0441\u0442\u0430\u0442\u0443\u0441: ${status === "partial" ? "\xAB\u0427\u0430\u0441\u0442\u043A\u043E\u0432\u043E \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB" : "\xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB"}` : ""}`.slice(0, 1800));
     if (["draft", "open"].includes(o.status)) await priceToClients(o, u, cur, items);
     if (o.status === "open") await rebuildOpen(o.id);
@@ -11776,7 +12085,7 @@ ${link(c, `porders/${o.id}`)}`);
         WHERE id IN (SELECT value FROM json_each(?))`, [nowIso(), JSON.stringify(hit.map((r) => r.order_id))]]
     ]);
     const note = changed.map((i) => `${i.name}: \u0446\u0456\u043D\u0430 ${uah5(i.price)}, \u0420\u0420\u0426 ${uah5(i.rrp)}`).join("; ");
-    for (const r of hit) await log(r.order_id, u, `\u0446\u0456\u043D\u0438 \u0437\u043C\u0456\u043D\u0435\u043D\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(o.id)} (${userName4(u) || "\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440"}): ${note}`.slice(0, 1800));
+    for (const r of hit) await log(r.order_id, u, `\u0446\u0456\u043D\u0438 \u0437\u043C\u0456\u043D\u0435\u043D\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(o.id)} (${userName5(u) || "\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440"}): ${note}`.slice(0, 1800));
   }
   async function toTrash(o, u, { byPartner = false } = {}) {
     const [items, history] = await Promise.all([
@@ -11787,7 +12096,7 @@ ${link(c, `porders/${o.id}`)}`);
     await db.batch([
       [
         `INSERT INTO b2b_trash (kind, order_id, partner_id, title, total, data, deleted_by, by_partner, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [o.kind, o.id, o.partner_id, title, o.total || 0, JSON.stringify({ order: o, items, history }), userName4(u), byPartner ? 1 : 0, nowIso()]
+        [o.kind, o.id, o.partner_id, title, o.total || 0, JSON.stringify({ order: o, items, history }), userName5(u), byPartner ? 1 : 0, nowIso()]
       ],
       [`DELETE FROM b2b_order_items WHERE order_id = ?`, [o.id]],
       [`DELETE FROM b2b_order_log WHERE order_id = ?`, [o.id]],
@@ -11888,8 +12197,8 @@ ${link(c, `porders/${o.id}`)}`);
         [o.id, i.product_id, i.name, i.article || "", i.qty, i.price, i.rrp ?? 0]
       ]),
       ...(d.history || []).map((x) => [`INSERT INTO b2b_order_log (order_id, at, user_name, action) VALUES (?, ?, ?, ?)`, [o.id, x.at, x.user_name, x.action]]),
-      [`INSERT INTO b2b_order_log (order_id, at, user_name, action) VALUES (?, ?, ?, ?)`, [o.id, now, userName4(u), `\u0432\u0456\u0434\u043D\u043E\u0432\u043B\u0435\u043D\u043E \u0437 \u043A\u043E\u0448\u0438\u043A\u0430${openId ? ` (\u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(openId)})` : ""}`]],
-      [`UPDATE b2b_trash SET restored_at = ?, restored_by = ? WHERE id = ?`, [now, userName4(u), t.id]]
+      [`INSERT INTO b2b_order_log (order_id, at, user_name, action) VALUES (?, ?, ?, ?)`, [o.id, now, userName5(u), `\u0432\u0456\u0434\u043D\u043E\u0432\u043B\u0435\u043D\u043E \u0437 \u043A\u043E\u0448\u0438\u043A\u0430${openId ? ` (\u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(openId)})` : ""}`]],
+      [`UPDATE b2b_trash SET restored_at = ?, restored_by = ? WHERE id = ?`, [now, userName5(u), t.id]]
     ]);
     if (openId) await rebuildOpen(openId);
     if (restoreToDraft) await hooks.draftAdjust?.(restoreToDraft, (d.items || []).map((i) => ({ ...i, article: i.article || "" })));
@@ -12896,7 +13205,7 @@ var feedKindOf = (url) => {
   if (/\.(csv|xlsx?)(\?|#|$)|format=(csv|xlsx)/.test(u)) return "csv";
   return "other";
 };
-var userName5 = (u) => u?.name || u?.login || "";
+var userName6 = (u) => u?.name || u?.login || "";
 var h7 = (s3) => String(s3 ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 function mountB2bFeeds(app, { db, myPartner, tgPartner, tgGroup, link }) {
   const feedIn = (b) => {
@@ -12940,7 +13249,7 @@ ${link(c, "pcatalog")}`;
     const now = nowIso();
     const r = await db.run(
       `INSERT INTO b2b_feeds (partner_id, title, kind, url, note, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [pid, f.title, f.kind, f.url, f.note, userName5(c.get("user")), now, now]
+      [pid, f.title, f.kind, f.url, f.note, userName6(c.get("user")), now, now]
     );
     const sent = b.notify ? await notify(c, pid, f, "\u041D\u043E\u0432\u0435 \u043F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F") : 0;
     return c.json({ id: r.lastId, sent });
@@ -12964,23 +13273,23 @@ ${link(c, "pcatalog")}`;
 }
 
 // src/modules/b2b/api.js
-var PREFIX = "ecv_";
-var MAX_KEYS = 5;
-var sha2562 = async (s3) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s3)))].map((b) => b.toString(16).padStart(2, "0")).join("");
-var userName6 = (u) => u?.name || u?.login || "";
+var PREFIX2 = "ecv_";
+var MAX_KEYS2 = 5;
+var sha2563 = async (s3) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s3)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+var userName7 = (u) => u?.name || u?.login || "";
 var isoOk = (s3) => /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/.test(String(s3 || "")) && !Number.isNaN(Date.parse(s3));
 function mountB2bApi(app, { db, myPartner, tgPartner, CLIENT_STATUS: CLIENT_STATUS2, orderNo: orderNo2, payState: payState2, PAY_NAME: PAY_NAME2 }) {
   const keyRow = (k) => ({ id: k.id, name: k.name, prefix: k.prefix, created_by: k.created_by, created_at: k.created_at, last_used_at: k.last_used_at || "", revoked_at: k.revoked_at || "" });
   const keysOf = (partnerId) => db.all(`SELECT * FROM b2b_api_keys WHERE partner_id = ? ORDER BY revoked_at IS NOT NULL AND revoked_at != '', id DESC`, [partnerId]);
   async function createKey(partnerId, name, by) {
     const n = (await db.get(`SELECT COUNT(*) AS n FROM b2b_api_keys WHERE partner_id = ? AND COALESCE(revoked_at, '') = ''`, [partnerId])).n;
-    if (n >= MAX_KEYS) throw fail(400, `\u0423\u0436\u0435 ${MAX_KEYS} \u0430\u043A\u0442\u0438\u0432\u043D\u0438\u0445 \u043A\u043B\u044E\u0447\u0456\u0432 \u2014 \u0432\u0456\u0434\u043A\u043B\u0438\u0447\u0442\u0435 \u043D\u0435\u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0438\u0439.`);
+    if (n >= MAX_KEYS2) throw fail(400, `\u0423\u0436\u0435 ${MAX_KEYS2} \u0430\u043A\u0442\u0438\u0432\u043D\u0438\u0445 \u043A\u043B\u044E\u0447\u0456\u0432 \u2014 \u0432\u0456\u0434\u043A\u043B\u0438\u0447\u0442\u0435 \u043D\u0435\u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0438\u0439.`);
     const title = String(name || "").trim().replace(/\s+/g, " ").slice(0, 60) || "API";
-    const key = `${PREFIX}${randomToken(24)}`;
+    const key = `${PREFIX2}${randomToken(24)}`;
     const now = nowIso();
     const r = await db.run(
       `INSERT INTO b2b_api_keys (partner_id, name, prefix, hash, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      [partnerId, title, key.slice(0, 10), await sha2562(key), by, now]
+      [partnerId, title, key.slice(0, 10), await sha2563(key), by, now]
     );
     await tgPartner(partnerId, `\u{1F511} \u0421\u0442\u0432\u043E\u0440\u0435\u043D\u043E API-\u043A\u043B\u044E\u0447 \xAB${title}\xBB (${key.slice(0, 10)}\u2026) \u2014 ${by}. \u042F\u043A\u0449\u043E \u0446\u0435 \u043D\u0435 \u0432\u0438, \u0432\u0456\u0434\u043A\u043B\u0438\u0447\u0442\u0435 \u0439\u043E\u0433\u043E \u0432 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456: \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 API.`).catch(() => 0);
     return { id: r.lastId, name: title, key, prefix: key.slice(0, 10), created_at: now };
@@ -12998,13 +13307,13 @@ function mountB2bApi(app, { db, myPartner, tgPartner, CLIENT_STATUS: CLIENT_STAT
     const p = await myPartner(c);
     need(c, "b2b.team");
     if (c.get("user")?.api_key_id) throw fail(403, "\u041A\u043B\u044E\u0447\u0456 \u0441\u0442\u0432\u043E\u0440\u044E\u044E\u0442\u044C\u0441\u044F \u043B\u0438\u0448\u0435 \u0432 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456.");
-    return c.json(await createKey(p.id, (await c.req.json().catch(() => ({}))).name, userName6(c.get("user"))));
+    return c.json(await createKey(p.id, (await c.req.json().catch(() => ({}))).name, userName7(c.get("user"))));
   });
   app.delete("/api/b2b/p/api-keys/:id", async (c) => {
     const p = await myPartner(c);
     need(c, "b2b.team");
     if (c.get("user")?.api_key_id) throw fail(403, "\u041A\u043B\u044E\u0447\u0456 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u044E\u0442\u044C\u0441\u044F \u043B\u0438\u0448\u0435 \u0432 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456.");
-    await revokeKey(p.id, c.req.param("id"), userName6(c.get("user")));
+    await revokeKey(p.id, c.req.param("id"), userName7(c.get("user")));
     return c.json({ ok: true });
   });
   app.get("/api/b2b/partners/:id/api-keys", async (c) => {
@@ -13015,19 +13324,19 @@ function mountB2bApi(app, { db, myPartner, tgPartner, CLIENT_STATUS: CLIENT_STAT
     need(c, "b2b.admin");
     const pid = Number(c.req.param("id"));
     if (!await db.get(`SELECT id FROM b2b_partners WHERE id = ? AND active = 1`, [pid])) throw fail(404, "\u041F\u0430\u0440\u0442\u043D\u0435\u0440\u0430 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
-    return c.json(await createKey(pid, (await c.req.json().catch(() => ({}))).name, userName6(c.get("user"))));
+    return c.json(await createKey(pid, (await c.req.json().catch(() => ({}))).name, userName7(c.get("user"))));
   });
   app.delete("/api/b2b/partners/:id/api-keys/:kid", async (c) => {
     need(c, "b2b.admin");
-    await revokeKey(Number(c.req.param("id")), c.req.param("kid"), userName6(c.get("user")));
+    await revokeKey(Number(c.req.param("id")), c.req.param("kid"), userName7(c.get("user")));
     return c.json({ ok: true });
   });
   app.use("/api/v1/*", async (c, next) => {
     const auth = c.req.header("authorization") || "";
     const key = (auth.match(/^Bearer\s+(\S+)$/i)?.[1] || c.req.header("x-api-key") || "").trim();
-    if (!key.startsWith(PREFIX)) throw fail(401, "\u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D API-\u043A\u043B\u044E\u0447: \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A Authorization: Bearer ecv_\u2026");
+    if (!key.startsWith(PREFIX2)) throw fail(401, "\u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D API-\u043A\u043B\u044E\u0447: \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A Authorization: Bearer ecv_\u2026");
     const k = await db.get(`SELECT k.*, p.name AS partner_name FROM b2b_api_keys k JOIN b2b_partners p ON p.id = k.partner_id
-      WHERE k.hash = ? AND COALESCE(k.revoked_at, '') = '' AND p.active = 1`, [await sha2562(key)]);
+      WHERE k.hash = ? AND COALESCE(k.revoked_at, '') = '' AND p.active = 1`, [await sha2563(key)]);
     if (!k) throw fail(401, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u0430\u0431\u043E \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u0438\u0439 API-\u043A\u043B\u044E\u0447.");
     if (!k.last_used_at || Date.now() - Date.parse(k.last_used_at) > 6e4) {
       await db.run(`UPDATE b2b_api_keys SET last_used_at = ?, last_ip = ? WHERE id = ?`, [nowIso(), (c.req.header("cf-connecting-ip") || "").slice(0, 64), k.id]);
@@ -17193,7 +17502,7 @@ var num5 = (v) => {
 var normSeat = (s3) => Object.fromEntries(["lengthCm", "widthCm", "heightCm", "weightKg"].map((k) => [k, num5(s3?.[k]) ?? 0]));
 var goodSeat = (s3) => ["lengthCm", "widthCm", "heightCm", "weightKg"].every((k) => Number(s3?.[k]) > 0);
 var seatOf = (s3) => ({ lengthCm: round2(Number(s3.lengthCm)), widthCm: round2(Number(s3.widthCm)), heightCm: round2(Number(s3.heightCm)), weightKg: round2(Number(s3.weightKg)) });
-var userName7 = (u) => u?.name || u?.login || "";
+var userName8 = (u) => u?.name || u?.login || "";
 var lastTickTry = 0;
 var esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 var NP_REFUSED2 = [102, 103, 108];
@@ -17753,7 +18062,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     const confirmed = JSON.parse(r.products || "[]").map((x) => ({ ...x, ...sent.get(String(x.supplierCode)) }));
     await db.run(
       `UPDATE rzs_orders SET status = ?, products = ?, confirmed_at = COALESCE(NULLIF(confirmed_at, ''), ?), note = ? WHERE id = ?`,
-      [res.status || "confirmed", JSON.stringify(confirmed), nowIso(), `\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432(\u043B\u0430) ${userName7(c.get("user"))}`, r.id]
+      [res.status || "confirmed", JSON.stringify(confirmed), nowIso(), `\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432(\u043B\u0430) ${userName8(c.get("user"))}`, r.id]
     );
     return c.json({ ok: true, status: res.status, warnings: res.warnings.map((w) => w.message || String(w)) });
   });
@@ -17793,7 +18102,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     }
     if (!seats.length || seats.length > 50) throw fail(400, "\u041D\u0435\u043C\u0430\u0454 \u043C\u0456\u0441\u0446\u044C \u0434\u043B\u044F \u0422\u0422\u041D.");
     const res = await rzsCreateTtn(fetchFn, a.token, r.id, seats, { replaceExisting: replace });
-    await db.run(`UPDATE rzs_orders SET ttn = ?, status = ?, ttn_at = ?, note = ? WHERE id = ?`, [res.ttn || r.ttn, res.status || "shipping", nowIso(), `\u0422\u0422\u041D \u0441\u0442\u0432\u043E\u0440\u0438\u0432(\u043B\u0430) ${userName7(c.get("user"))}${res.point ? ` \xB7 ${res.point}` : ""}`, r.id]);
+    await db.run(`UPDATE rzs_orders SET ttn = ?, status = ?, ttn_at = ?, note = ? WHERE id = ?`, [res.ttn || r.ttn, res.status || "shipping", nowIso(), `\u0422\u0422\u041D \u0441\u0442\u0432\u043E\u0440\u0438\u0432(\u043B\u0430) ${userName8(c.get("user"))}${res.point ? ` \xB7 ${res.point}` : ""}`, r.id]);
     return c.json({ ok: true, ttn: res.ttn, point: res.point, seats: seats.length });
   });
   app.post("/api/rzs/markings", async (c) => {
@@ -17879,7 +18188,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
       const found = await getOrdersBatch(fetchFn, { subdomain: s3.lpcrm_subdomain, key: s3.lpcrm_key }, [code]).catch(() => []);
       crmId = String(found.find((x) => String(x.order_id) === code)?.id || "");
     }
-    await db.run(`UPDATE rzs_orders SET crm_id = ?, crm_at = ?, note = ? WHERE id = ?`, [crmId, nowIso(), `\u0443 LP-CRM \u043F\u0435\u0440\u0435\u0434\u0430\u0432(\u043B\u0430) ${userName7(c.get("user"))}`, r.id]);
+    await db.run(`UPDATE rzs_orders SET crm_id = ?, crm_at = ?, note = ? WHERE id = ?`, [crmId, nowIso(), `\u0443 LP-CRM \u043F\u0435\u0440\u0435\u0434\u0430\u0432(\u043B\u0430) ${userName8(c.get("user"))}`, r.id]);
     return c.json({ ok: true, crm_id: crmId, code });
   });
   const normTtn2 = (v) => String(v ?? "").replace(/\s/g, "").toUpperCase();
@@ -17997,7 +18306,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     const r = await orderRow(c.req.param("id"));
     const val = String((await c.req.json().catch(() => ({}))).crm ?? "").replace(/\s/g, "");
     if (!val) {
-      await db.run(`UPDATE rzs_orders SET crm_id = '', crm_code = '', crm_at = '', note = ? WHERE id = ?`, [`\u0432\u0456\u0434\u0432'\u044F\u0437\u0430\u0432(\u043B\u0430) \u0432\u0456\u0434 LP-CRM ${userName7(c.get("user"))}`, r.id]);
+      await db.run(`UPDATE rzs_orders SET crm_id = '', crm_code = '', crm_at = '', note = ? WHERE id = ?`, [`\u0432\u0456\u0434\u0432'\u044F\u0437\u0430\u0432(\u043B\u0430) \u0432\u0456\u0434 LP-CRM ${userName8(c.get("user"))}`, r.id]);
       return c.json({ ok: true, crm_id: "" });
     }
     if (!/^\d{1,20}$/.test(val)) throw fail(400, "\u041D\u043E\u043C\u0435\u0440 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F LP-CRM \u2014 \u043B\u0438\u0448\u0435 \u0446\u0438\u0444\u0440\u0438.");
@@ -18012,7 +18321,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     }
     const other = await db.get(`SELECT order_num FROM rzs_orders WHERE id != ? AND ((crm_id != '' AND crm_id = ?) OR (crm_code != '' AND crm_code = ?)) LIMIT 1`, [r.id, id, code]);
     if (other) throw fail(400, `\u0426\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F LP-CRM \u0443\u0436\u0435 \u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u043D\u0435 \u0434\u043E ${other.order_num}.`);
-    await db.run(`UPDATE rzs_orders SET crm_id = ?, crm_code = ?, crm_at = ?, note = ? WHERE id = ?`, [id, code, nowIso(), `\u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u0432(\u043B\u0430) \u0434\u043E LP-CRM ${userName7(c.get("user"))}`, r.id]);
+    await db.run(`UPDATE rzs_orders SET crm_id = ?, crm_code = ?, crm_at = ?, note = ? WHERE id = ?`, [id, code, nowIso(), `\u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u0432(\u043B\u0430) \u0434\u043E LP-CRM ${userName8(c.get("user"))}`, r.id]);
     return c.json({ ok: true, crm_id: id, code });
   });
   app.get("/api/rzs/products", async (c) => {
@@ -18091,7 +18400,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
       `UPDATE rzs_products SET product_id = ?, name = ?, purchase_price = ?, rrp = ?, stock = ?, seats = ?, updated_at = ? WHERE code = ?`,
       [pid, name || "", price ?? null, rrp ?? null, stock, seats, nowIso(), code]
     );
-    await logChanges(diffOf(cur, { code, product_id: pid, purchase_price: price ?? null, rrp: rrp ?? null, stock, seats }, name || cur.name), { source: "manual", user: userName7(c.get("user")) });
+    await logChanges(diffOf(cur, { code, product_id: pid, purchase_price: price ?? null, rrp: rrp ?? null, stock, seats }, name || cur.name), { source: "manual", user: userName8(c.get("user")) });
     return c.json({ ok: true });
   });
   app.post("/api/rzs/products/import", async (c) => {
@@ -18124,7 +18433,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
       [r.code, r.rz_code, r.name, r.purchase_price, r.rrp, r.stock, r.status, r.brand, now, now]
     ]);
     for (let i = 0; i < st.length; i += 100) await db.batch(st.slice(i, i + 100));
-    await logChanges(changes, { source: "import", user: userName7(c.get("user")), batch });
+    await logChanges(changes, { source: "import", user: userName8(c.get("user")), batch });
     await autoMap(uniq2.map((r) => r.code));
     const unmapped = (await db.get(`SELECT COUNT(*) AS n FROM rzs_products WHERE product_id IS NULL`))?.n || 0;
     await logAudit(db, { user: c.get("user"), kind: "rzs", refId: 0, action: `\u0456\u043C\u043F\u043E\u0440\u0442 \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u0437 \u041A\u0430\u0431\u0456\u043D\u0435\u0442\u0443 \u0420\u043E\u0437\u0435\u0442\u043A\u0438: ${uniq2.length} (\u043D\u043E\u0432\u0438\u0445 ${uniq2.filter((r) => !have.has(r.code)).length})` }).catch(() => 0);
@@ -25174,237 +25483,6 @@ function mountTelephony(app, { db, fetchFn, onCron = () => {
   } };
 }
 
-// src/modules/mcp/index.js
-var PREFIX2 = "ecm_";
-var MAX_KEYS2 = 5;
-var MAX_TEXT = 6e4;
-var PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-var BLOCKED = ["/api/auth/", "/api/cron/", "/api/v1/", "/api/mcp", "/api/admin/export", "/api/b2b/p/"];
-var isBlocked = (p) => BLOCKED.some((b) => b.endsWith("/") ? p.startsWith(b) : p === b || p.startsWith(`${b}/`));
-var sha2563 = async (s3) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s3)))].map((b) => b.toString(16).padStart(2, "0")).join("");
-var userName8 = (u) => u?.name || u?.login || "";
-var SECRET_FIELD = /(^|_)(key|token|secret|password|passwd|hash|cookie|pass)$/i;
-var SECRET_VALUE = /^[A-Za-z0-9_\-.=+/:]{12,}$/;
-function redact(v, field = "") {
-  if (Array.isArray(v)) return v.map((x) => redact(x, field));
-  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact(x, k)]));
-  if (typeof v === "string" && SECRET_FIELD.test(field) && SECRET_VALUE.test(v) && !/^[a-z]+:\d+$/.test(v)) return "[\u043F\u0440\u0438\u0445\u043E\u0432\u0430\u043D\u043E]";
-  return v;
-}
-function cleanPath(raw2, query) {
-  let p = String(raw2 || "").trim().replace(/^https?:\/\/[^/]+/i, "");
-  if (!p.startsWith("/")) p = `/${p}`;
-  if (!p.startsWith("/api/")) p = `/api${p}`;
-  const [path, qs = ""] = p.split("?");
-  if (/(^|\/)\.\.?(\/|$)/.test(path) || /[\\\s]/.test(path)) throw fail(400, "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 \u0448\u043B\u044F\u0445.");
-  if (isBlocked(path) || isBlocked(`${path}/`)) {
-    throw fail(403, `\u041C\u0430\u0440\u0448\u0440\u0443\u0442 ${path} \u0447\u0435\u0440\u0435\u0437 MCP \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439.`);
-  }
-  const sp = new URLSearchParams(qs);
-  if (query && typeof query === "object") {
-    for (const [k, v] of Object.entries(query)) if (v !== void 0 && v !== null && v !== "") sp.set(k, String(v));
-  }
-  const s3 = sp.toString();
-  return s3 ? `${path}?${s3}` : path;
-}
-var TOOLS2 = [
-  {
-    name: "whoami",
-    description: "\u0412\u0456\u0434 \u0447\u0438\u0439\u043E\u0433\u043E \u0456\u043C\u0435\u043D\u0456 \u043F\u0440\u0430\u0446\u044E\u0454 \u043A\u043B\u044E\u0447: \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447, \u0440\u043E\u043B\u044C, \u043F\u0440\u0430\u0432\u0430 \u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u0434\u043E \u0440\u043E\u0437\u0434\u0456\u043B\u0456\u0432 \u0441\u0430\u0439\u0442\u0443.",
-    inputSchema: { type: "object", properties: {} }
-  },
-  {
-    name: "routes",
-    description: '\u041F\u0435\u0440\u0435\u043B\u0456\u043A GET-\u043C\u0430\u0440\u0448\u0440\u0443\u0442\u0456\u0432 \u0441\u0430\u0439\u0442\u0443, \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0445 \u0434\u043B\u044F \u0447\u0438\u0442\u0430\u043D\u043D\u044F \u0447\u0435\u0440\u0435\u0437 api_get. contains \u2014 \u0444\u0456\u043B\u044C\u0442\u0440 \u0437\u0430 \u0447\u0430\u0441\u0442\u0438\u043D\u043E\u044E \u0448\u043B\u044F\u0445\u0443 (\u043D\u0430\u043F\u0440. "b2b", "mp/").',
-    inputSchema: { type: "object", properties: { contains: { type: "string" } } }
-  },
-  {
-    name: "api_get",
-    description: '\u041F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u0438 \u0431\u0443\u0434\u044C-\u044F\u043A\u0438\u0439 GET-\u043C\u0430\u0440\u0448\u0440\u0443\u0442 \u0441\u0430\u0439\u0442\u0443 (\u044F\u043A \u0439\u043E\u0433\u043E \u0431\u0430\u0447\u0438\u0442\u044C \u0431\u0440\u0430\u0443\u0437\u0435\u0440), \u043D\u0430\u043F\u0440. "/api/mp/orders" \u0437 query {"status":"new"}. \u041F\u0440\u0430\u0432\u0430 \u2014 \u044F\u043A \u0443 \u0432\u043B\u0430\u0441\u043D\u0438\u043A\u0430 \u043A\u043B\u044E\u0447\u0430. \u041B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F. \u042F\u043A\u0449\u043E \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \xAB\u041E\u0431\u0440\u043E\u0431\u043A\u0430 \u0442\u0440\u0438\u0432\u0430\u0454\xBB \u2014 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0442\u043E\u0439 \u0441\u0430\u043C\u0438\u0439 \u0432\u0438\u043A\u043B\u0438\u043A.',
-    inputSchema: {
-      type: "object",
-      properties: {
-        path: { type: "string", description: "\u0428\u043B\u044F\u0445, \u0449\u043E \u043F\u043E\u0447\u0438\u043D\u0430\u0454\u0442\u044C\u0441\u044F \u0437 /api/, \u043C\u043E\u0436\u043D\u0430 \u0437 ?\u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u0430\u043C\u0438" },
-        query: { type: "object", description: "\u041F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u0438 \u0437\u0430\u043F\u0438\u0442\u0443 (\u0434\u043E\u0434\u0430\u044E\u0442\u044C\u0441\u044F \u0434\u043E \u0448\u043B\u044F\u0445\u0443)", additionalProperties: true }
-      },
-      required: ["path"]
-    }
-  },
-  {
-    name: "search",
-    description: "\u041F\u043E\u0448\u0443\u043A \u043F\u043E \u0432\u0441\u044C\u043E\u043C\u0443 \u0441\u0430\u0439\u0442\u0443 (\u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0456, \u0440\u0430\u0445\u0443\u043D\u043A\u0438, B2B, \u0440\u0456\u0442\u0435\u0439\u043B) \u2014 \u044F\u043A \u0440\u044F\u0434\u043E\u043A \u043F\u043E\u0448\u0443\u043A\u0443 \u0432\u0433\u043E\u0440\u0456 \u0441\u0430\u0439\u0442\u0443.",
-    inputSchema: { type: "object", properties: { q: { type: "string", description: "\u041D\u043E\u043C\u0435\u0440 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F, \u0422\u0422\u041D, \u0442\u0435\u043B\u0435\u0444\u043E\u043D, \u043D\u0430\u0437\u0432\u0430\u2026" } }, required: ["q"] }
-  },
-  {
-    name: "attention",
-    description: "\u0427\u0435\u0440\u0433\u0430 \xAB\u041F\u043E\u0442\u0440\u0435\u0431\u0443\u0454 \u0434\u0456\u0439\xBB \u0437 \u0433\u043E\u043B\u043E\u0432\u043D\u043E\u0457 \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0438: \u0449\u043E \u0447\u0435\u043A\u0430\u0454 \u0434\u0456\u0439 \u0443 \u0432\u0441\u0456\u0445 \u0440\u043E\u0437\u0434\u0456\u043B\u0430\u0445.",
-    inputSchema: { type: "object", properties: {} }
-  },
-  {
-    name: "errors",
-    description: "\u0416\u0443\u0440\u043D\u0430\u043B \u043F\u043E\u043C\u0438\u043B\u043E\u043A (\u043E\u0441\u0442\u0430\u043D\u043D\u0456 300) \u0456 \u0434\u0436\u0435\u0440\u0435\u043B\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A. source \u2014 \u043B\u0438\u0448\u0435 \u043E\u0434\u043D\u0435 \u0434\u0436\u0435\u0440\u0435\u043B\u043E.",
-    inputSchema: { type: "object", properties: { source: { type: "string" } } }
-  },
-  {
-    name: "jobs",
-    description: "\u0424\u043E\u043D\u043E\u0432\u0456 \u0437\u0430\u0434\u0430\u0447\u0456 (cron): \u0447\u0438 \u043F\u0440\u0430\u0446\u044E\u0454 \u0440\u043E\u0437\u043A\u043B\u0430\u0434, \u043A\u043E\u043B\u0438 \u0439 \u0437 \u044F\u043A\u0438\u043C \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u043E\u043C \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u043B\u0430\u0441\u044C \u043A\u043E\u0436\u043D\u0430 \u0437\u0430\u0434\u0430\u0447\u0430.",
-    inputSchema: { type: "object", properties: {} }
-  },
-  {
-    name: "audit",
-    description: "\u0416\u0443\u0440\u043D\u0430\u043B \u0437\u043C\u0456\u043D (\u043E\u0441\u0442\u0430\u043D\u043D\u0456 100). kind \u0456 ref \u2014 \u0444\u0456\u043B\u044C\u0442\u0440 \u0437\u0430 \u0442\u0438\u043F\u043E\u043C \u0456 \u043E\u0431'\u0454\u043A\u0442\u043E\u043C.",
-    inputSchema: { type: "object", properties: { kind: { type: "string" }, ref: { type: "string" } } }
-  }
-].map((t) => ({ ...t, annotations: { readOnlyHint: true, openWorldHint: false } }));
-var INSTRUCTIONS = "\u0421\u0435\u0440\u0432\u0456\u0441 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0438\u0445 \u0415\u043A\u043E\u0432\u0435\u043D\u0442 (\u0432\u043D\u0443\u0442\u0440\u0456\u0448\u043D\u0456\u0439): \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F LP-CRM, \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0456, \u0440\u0430\u0445\u0443\u043D\u043A\u0438, B2B, \u043C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0438, \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F, \u0430\u043D\u0430\u043B\u0456\u0442\u0438\u043A\u0430. \u0414\u043E\u0441\u0442\u0443\u043F \u043B\u0438\u0448\u0435 \u043D\u0430 \u0447\u0438\u0442\u0430\u043D\u043D\u044F \u0432\u0456\u0434 \u0456\u043C\u0435\u043D\u0456 \u0432\u043B\u0430\u0441\u043D\u0438\u043A\u0430 \u043A\u043B\u044E\u0447\u0430. \u041F\u043E\u0447\u043D\u0456\u0442\u044C \u0437 routes (\u043F\u0435\u0440\u0435\u043B\u0456\u043A \u043C\u0430\u0440\u0448\u0440\u0443\u0442\u0456\u0432) \u0430\u0431\u043E search. \u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \xAB\u041E\u0431\u0440\u043E\u0431\u043A\u0430 \u0442\u0440\u0438\u0432\u0430\u0454\xBB \u043E\u0437\u043D\u0430\u0447\u0430\u0454 \u043B\u0456\u043C\u0456\u0442 Cloudflare \u2014 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0442\u043E\u0439 \u0441\u0430\u043C\u0438\u0439 \u0432\u0438\u043A\u043B\u0438\u043A.";
-function mountMcp(app, { db }) {
-  const keyRow = (k) => ({ id: k.id, user_id: k.user_id, user_name: k.user_name || "", name: k.name, prefix: k.prefix, created_by: k.created_by, created_at: k.created_at, last_used_at: k.last_used_at || "", revoked_at: k.revoked_at || "" });
-  app.get("/api/mcp/keys", async (c) => {
-    need(c, "users");
-    const u = c.get("user");
-    const all = can(u, "people");
-    const rows = await db.all(`SELECT k.*, COALESCE(NULLIF(us.name, ''), us.login) AS user_name FROM mcp_keys k LEFT JOIN users us ON us.id = k.user_id
-      ${all ? "" : "WHERE k.user_id = ?"} ORDER BY COALESCE(k.revoked_at, '') != '', k.id DESC LIMIT 100`, all ? [] : [u.id]);
-    return c.json(rows.map(keyRow));
-  });
-  app.post("/api/mcp/keys", async (c) => {
-    need(c, "users");
-    const u = c.get("user");
-    if (u.mcp_key_id || u.api_key_id) throw fail(403, "\u041A\u043B\u044E\u0447\u0456 \u0441\u0442\u0432\u043E\u0440\u044E\u044E\u0442\u044C\u0441\u044F \u043B\u0438\u0448\u0435 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456.");
-    const n = (await db.get(`SELECT COUNT(*) AS n FROM mcp_keys WHERE user_id = ? AND COALESCE(revoked_at, '') = ''`, [u.id])).n;
-    if (n >= MAX_KEYS2) throw fail(400, `\u0423\u0436\u0435 ${MAX_KEYS2} \u0430\u043A\u0442\u0438\u0432\u043D\u0438\u0445 \u043A\u043B\u044E\u0447\u0456\u0432 \u2014 \u0432\u0456\u0434\u043A\u043B\u0438\u0447\u0442\u0435 \u043D\u0435\u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0438\u0439.`);
-    const title = String((await c.req.json().catch(() => ({}))).name || "").trim().replace(/\s+/g, " ").slice(0, 60) || "Claude";
-    const key = `${PREFIX2}${randomToken(24)}`;
-    const now = nowIso();
-    const r = await db.run(
-      `INSERT INTO mcp_keys (user_id, name, prefix, hash, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      [u.id, title, key.slice(0, 10), await sha2563(key), userName8(u), now]
-    );
-    await db.run(
-      `INSERT INTO audit_log (at, user_id, user_name, kind, ref_id, action, changes) VALUES (?, ?, ?, 'mcp', ?, ?, '[]')`,
-      [now, u.id, userName8(u), String(r.lastId), `\u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E \u043A\u043B\u044E\u0447 Claude (MCP) \xAB${title}\xBB (${key.slice(0, 10)}\u2026), \u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F`]
-    );
-    return c.json({ id: r.lastId, name: title, key, prefix: key.slice(0, 10), created_at: now });
-  });
-  app.delete("/api/mcp/keys/:id", async (c) => {
-    need(c, "users");
-    const u = c.get("user");
-    if (u.mcp_key_id) throw fail(403, "\u041A\u043B\u044E\u0447\u0456 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u044E\u0442\u044C\u0441\u044F \u043B\u0438\u0448\u0435 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456.");
-    const id = Number(c.req.param("id"));
-    const k = await db.get(`SELECT * FROM mcp_keys WHERE id = ? AND COALESCE(revoked_at, '') = ''`, [id]);
-    if (!k || k.user_id !== u.id && !can(u, "people")) throw fail(404, "\u041A\u043B\u044E\u0447 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0430\u0431\u043E \u0432\u0436\u0435 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u043E.");
-    const now = nowIso();
-    await db.run(`UPDATE mcp_keys SET revoked_at = ?, revoked_by = ? WHERE id = ?`, [now, userName8(u), id]);
-    await db.run(
-      `INSERT INTO audit_log (at, user_id, user_name, kind, ref_id, action, changes) VALUES (?, ?, ?, 'mcp', ?, ?, '[]')`,
-      [now, u.id, userName8(u), String(id), `\u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u043E \u043A\u043B\u044E\u0447 Claude (MCP) \xAB${k.name}\xBB (${k.prefix}\u2026)`]
-    );
-    return c.json({ ok: true });
-  });
-  async function keyUser(c) {
-    const auth = c.req.header("authorization") || "";
-    const key = (auth.match(/^Bearer\s+(\S+)$/i)?.[1] || "").trim();
-    if (!key.startsWith(PREFIX2)) throw fail(401, "\u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u043A\u043B\u044E\u0447: \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A Authorization: Bearer ecm_\u2026 (\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u0414\u043E\u0441\u0442\u0443\u043F \u0434\u043B\u044F Claude).");
-    const k = await db.get(`SELECT * FROM mcp_keys WHERE hash = ? AND COALESCE(revoked_at, '') = ''`, [await sha2563(key)]);
-    const row = k && await db.get(`SELECT * FROM users WHERE id = ? AND active = 1 AND role != 'partner'`, [k.user_id]);
-    if (!row) throw fail(401, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u0430\u0431\u043E \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u0438\u0439 \u043A\u043B\u044E\u0447.");
-    if (!k.last_used_at || Date.now() - Date.parse(k.last_used_at) > 6e4) {
-      await db.run(`UPDATE mcp_keys SET last_used_at = ?, last_ip = ? WHERE id = ?`, [nowIso(), (c.req.header("cf-connecting-ip") || "").slice(0, 64), k.id]);
-    }
-    return { ...row, name: `${userName8(row)} (Claude)`, mcp_key_id: k.id };
-  }
-  async function get(c, user, path) {
-    let ctx;
-    try {
-      ctx = c.executionCtx;
-    } catch {
-      ctx = void 0;
-    }
-    const r = await app.request(path, { method: "GET" }, { ...c.env || {}, [API_USER]: user }, ctx);
-    const type = r.headers.get("content-type") || "";
-    if (!type.includes("json")) {
-      const size = (await r.arrayBuffer()).byteLength;
-      return { isError: r.status >= 400, text: `HTTP ${r.status}: \u043D\u0435 JSON (${type || "\u043D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0442\u0438\u043F"}, ${size} \u0431\u0430\u0439\u0442) \u2014 \u0444\u0430\u0439\u043B \u0430\u0431\u043E \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0430, \u0439\u043E\u0433\u043E \u0432\u043C\u0456\u0441\u0442 \u0447\u0435\u0440\u0435\u0437 MCP \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u0454\u0442\u044C\u0441\u044F.` };
-    }
-    const j = await r.json().catch(() => ({}));
-    if (r.status === 202 && j.pending) return { text: "\u041E\u0431\u0440\u043E\u0431\u043A\u0430 \u0442\u0440\u0438\u0432\u0430\u0454 (\u043B\u0456\u043C\u0456\u0442 \u0437\u043E\u0432\u043D\u0456\u0448\u043D\u0456\u0445 \u0437\u0430\u043F\u0438\u0442\u0456\u0432 Cloudflare \u043D\u0430 \u043E\u0434\u043D\u0435 \u0437\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F). \u041F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0442\u043E\u0439 \u0441\u0430\u043C\u0438\u0439 \u0432\u0438\u043A\u043B\u0438\u043A \u2014 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u044C\u0441\u044F \u0437 \u043C\u0456\u0441\u0446\u044F \u0437\u0443\u043F\u0438\u043D\u043A\u0438." };
-    if (r.status >= 400) return { isError: true, text: `HTTP ${r.status}: ${j.error || "\u041F\u043E\u043C\u0438\u043B\u043A\u0430"}` };
-    return { text: JSON.stringify(redact(j)) };
-  }
-  const getRoutes = () => [...new Set(app.routes.filter((r) => r.method === "GET" && r.path.startsWith("/api/") && !r.path.includes("*")).map((r) => r.path))].filter((p) => !isBlocked(p)).sort();
-  async function callTool(c, user, name, a = {}) {
-    switch (name) {
-      case "whoami": {
-        const p = publicUser(user);
-        return { text: JSON.stringify({ name: p.name, login: p.login, role: p.role, role_name: p.role_name, perms: p.perms, access: p.access, read_only: true }) };
-      }
-      case "routes": {
-        const f = String(a.contains || "").toLowerCase();
-        return { text: getRoutes().filter((p) => !f || p.toLowerCase().includes(f)).join("\n") || "\u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E." };
-      }
-      case "api_get":
-        return get(c, user, cleanPath(a.path, a.query));
-      case "search":
-        return get(c, user, cleanPath("/api/search", { q: a.q }));
-      case "attention":
-        return get(c, user, "/api/home");
-      case "errors":
-        return get(c, user, cleanPath("/api/errors", { source: a.source }));
-      case "jobs":
-        return get(c, user, "/api/jobs");
-      case "audit":
-        return get(c, user, cleanPath("/api/audit", { kind: a.kind, ref: a.ref }));
-      default:
-        throw Object.assign(new Error(`\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442: ${name}`), { rpc: -32602 });
-    }
-  }
-  async function handle2(c, user, msg) {
-    const reply = (result) => ({ jsonrpc: "2.0", id: msg.id, result });
-    const error = (code, message) => ({ jsonrpc: "2.0", id: msg.id ?? null, error: { code, message } });
-    if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return error(-32600, "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 \u0437\u0430\u043F\u0438\u0442 JSON-RPC.");
-    if (msg.id === void 0) return null;
-    const p = msg.params || {};
-    switch (msg.method) {
-      case "initialize":
-        return reply({
-          protocolVersion: PROTOCOLS.includes(p.protocolVersion) ? p.protocolVersion : PROTOCOLS[0],
-          capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "ecovent-nakladni", title: "\u0421\u0435\u0440\u0432\u0456\u0441 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0438\u0445 \u0415\u043A\u043E\u0432\u0435\u043D\u0442 (\u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F)", version: "1.0.0" },
-          instructions: INSTRUCTIONS
-        });
-      case "ping":
-        return reply({});
-      case "tools/list":
-        return reply({ tools: TOOLS2 });
-      case "tools/call": {
-        try {
-          const r = await callTool(c, user, String(p.name || ""), p.arguments || {});
-          const text = r.text.length > MAX_TEXT ? `${r.text.slice(0, MAX_TEXT)}
-\u2026[\u043E\u0431\u0440\u0456\u0437\u0430\u043D\u043E: \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u043E ${MAX_TEXT} \u0437 ${r.text.length} \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432 \u2014 \u0437\u0432\u0443\u0437\u044C\u0442\u0435 \u0437\u0430\u043F\u0438\u0442 \u0444\u0456\u043B\u044C\u0442\u0440\u0430\u043C\u0438 \u0430\u0431\u043E \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0430\u043C\u0438]` : r.text;
-          return reply({ content: [{ type: "text", text }], ...r.isError ? { isError: true } : {} });
-        } catch (e) {
-          if (e.rpc) return error(e.rpc, e.message);
-          if (e.pending) return reply({ content: [{ type: "text", text: "\u041E\u0431\u0440\u043E\u0431\u043A\u0430 \u0442\u0440\u0438\u0432\u0430\u0454 \u2014 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0442\u043E\u0439 \u0441\u0430\u043C\u0438\u0439 \u0432\u0438\u043A\u043B\u0438\u043A." }] });
-          return reply({ content: [{ type: "text", text: e.message || String(e) }], isError: true });
-        }
-      }
-      default:
-        return error(-32601, `\u041C\u0435\u0442\u043E\u0434 ${msg.method} \u043D\u0435 \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u0454\u0442\u044C\u0441\u044F.`);
-    }
-  }
-  app.post("/api/mcp", async (c) => {
-    const user = await keyUser(c);
-    const body = await c.req.json().catch(() => void 0);
-    if (body === void 0) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 JSON." } }, 400);
-    const out = Array.isArray(body) ? (await Promise.all(body.slice(0, 20).map((m) => handle2(c, user, m)))).filter(Boolean) : await handle2(c, user, body);
-    if (!out || Array.isArray(out) && !out.length) return c.body(null, 202);
-    return c.json(out);
-  });
-  app.get("/api/mcp", (c) => c.json({ error: "\u041B\u0438\u0448\u0435 POST (MCP Streamable HTTP \u0431\u0435\u0437 \u0441\u0435\u0441\u0456\u0439)." }, 405, { Allow: "POST" }));
-  app.delete("/api/mcp", (c) => c.json({ error: "\u0421\u0435\u0441\u0456\u0439 \u043D\u0435\u043C\u0430\u0454." }, 405, { Allow: "POST" }));
-  return {};
-}
-
 // src/app.js
 function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, odbBase = ODB_BASE, shared: shared2 = {}, sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const app = new Hono3();
@@ -25477,7 +25555,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "bb9757732574" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "a1b3ab2219f9" : "dev" }, 200, { "Cache-Control": "no-store" }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);
@@ -27565,9 +27643,9 @@ var schema18 = {
 // src/modules/mcp/schema.js
 var schema19 = {
   name: "mcp",
-  version: 1,
+  version: 2,
   tables: [
-    // Ключ належить користувачу сайту й діє від його імені, але лише на читання. Зберігається тільки хеш ключа.
+    // Ключ належить користувачу сайту й діє від його імені: лише читання або (can_write) читання і зміни. Зберігається тільки хеш ключа.
     `CREATE TABLE IF NOT EXISTS mcp_keys (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -27583,7 +27661,10 @@ var schema19 = {
   )`,
     `CREATE INDEX IF NOT EXISTS mcp_keys_user ON mcp_keys (user_id)`
   ],
-  columns: []
+  columns: [
+    // Ключ з правом змін (1): Claude може змінювати дані сайту (POST/PUT/DELETE) з правами власника ключа. 0 — лише читання.
+    ["mcp_keys", "can_write", "INTEGER DEFAULT 0"]
+  ]
 };
 
 // src/migrate.js

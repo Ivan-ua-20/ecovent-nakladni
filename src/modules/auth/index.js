@@ -3,6 +3,7 @@
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { ROLES, can, hashPassword, verifyPassword, randomToken, publicUser, crmLogins, accessOf, cleanAccess, ACCESS_ROLES } from '../../core/auth.js';
 import { fail, need, nowIso, API_USER } from '../../core/common.js';
+import { writeBlocked as mcpWriteBlocked } from '../mcp/index.js';
 
 export function mountAuth(app, { db, runCleanup, onCleanup }) {
   // Старі сесії (понад 90 днів) прибираються разом з іншою щогодинною чисткою.
@@ -87,8 +88,11 @@ export function mountAuth(app, { db, runCleanup, onCleanup }) {
     // Внутрішній виклик від імені API-ключа (лише з b2b/api.js): користувач — у env під символом, ззовні недоступним.
     const user = c.env?.[API_USER] || await sessionUser(c);
     if (!user) throw fail(401, 'Потрібно увійти.');
-    // Ключ Claude (MCP) — лише читання: жодних змін, хоч би який маршрут.
-    if (user.mcp_key_id && c.req.method !== 'GET' && c.req.method !== 'HEAD') throw fail(403, 'Доступ для Claude — лише читання.');
+    // Ключ Claude (MCP): звичайний — лише читання; з правом змін — зміни, але не входи, користувачі, ключі й налаштування доступів.
+    if (user.mcp_key_id && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+      if (!user.mcp_write) throw fail(403, 'Доступ для Claude — лише читання.');
+      if (mcpWriteBlocked(c.req.path)) throw fail(403, 'Цю зміну Claude робити не може — зробіть її на сайті.');
+    }
     c.set('user', user);
     // Партнер (B2B) бачить лише свій кабінет: усе інше на сайті для нього закрите.
     if (user.role === 'partner' && !PARTNER_PATHS.some((p) => c.req.path === p || c.req.path.startsWith(`${p}/`))) {
