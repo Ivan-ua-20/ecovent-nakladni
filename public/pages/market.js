@@ -261,7 +261,10 @@ export function createMarketPages({ can }) {
       byKey.set(keyOf(o), o);
       const it = o.items[0];
       const ph = intlPhone(o.phone);
-      const crm = o.crm_id ? `<span class="mp-tag info" title="${esc(o.crm_by || '')}">LP-CRM №${esc(o.crm_id)}${o.crm_status ? ` · ${esc(o.crm_status)}` : ''}</span>` : rz ? '<span class="mp-tag warn">Не в LP-CRM</span>' : '';
+      // Колонка «LP-CRM» (Розетка): номер замовлення в LP-CRM (копіюється) і його статус там.
+      const crm = !rz ? '' : o.crm_id ? `<span class="mp3-c mp3-crm"><span class="num" title="${esc(o.crm_by || '')}">№${esc(o.crm_id)}${cp(o.crm_id, 'Номер у LP-CRM')}</span>${o.crm_status ? `<span class="muted small ell" title="Статус у LP-CRM">${esc(o.crm_status)}</span>` : ''}</span>`
+        : o.crm_code ? `<span class="mp3-c mp3-crm"><span class="muted small" title="${esc(o.crm_by || '')}">передається…</span></span>`
+          : '<span class="mp3-c mp3-crm"><span><span class="mp-tag warn">Не в LP-CRM</span></span></span>';
       const status = rz && String(o.status) === '1' && Number(o.status_group) !== 3 ? `<b>Нове</b> ${waitOf(o)}` : esc(o.status_name || o.status || '—');
       return `<div class="mp3-r${canPick(o) ? ' pick' : ''}${state.sel === keyOf(o) ? ' on' : ''}" data-ok="${esc(keyOf(o))}" tabindex="0">
           ${canPick(o) ? `<label class="mp-pick"><input type="checkbox" data-pick="${esc(keyOf(o))}" ${picked.has(keyOf(o)) ? 'checked' : ''} aria-label="Вибрати ${esc(o.number)}"></label>` : ''}
@@ -269,7 +272,7 @@ export function createMarketPages({ can }) {
           <span class="mp3-c mp3-no"><span class="num">${esc(o.number)}${cp(o.number, 'Номер замовлення')}</span><span class="muted small ell">${esc(hm(o.created_at))}${many ? ` · ${esc(name.get(o.account_id) || '')}` : ''}</span></span>
           <span class="mp3-c"><span class="ell" style="font-weight:500">${it ? esc(it.name) : '—'}${it ? cp(it.name, 'Назва товару') : ''}</span><span class="muted small ell">${it?.qty > 1 ? `× ${it.qty} · ` : ''}${o.items.length > 1 ? `+${o.items.length - 1} товар · ` : ''}${it?.id ? `код ${esc(it.id)}${cp(it.id, 'Код товару')}` : ''}</span></span>
           <span class="mp3-c"><span class="ell">${esc(o.customer || '—')}${o.customer ? cp(o.customer, 'ПІБ') : ''} ${dupTag(o)}</span><span class="muted small ell">${ph ? `${telLink(ph)}${cp(ph, 'Телефон')} · ` : ''}${esc(o.delivery || '')}${o.ttn ? ` · ТТН ${esc(o.ttn)}${cp(o.ttn, 'ТТН')}` : ''}</span></span>
-          <span class="mp3-c mp3-tags">${payTag(o)}${crm}${o.called_at ? `<span class="mp-tag ok" title="${esc(fmtDateTime(o.called_at))}">подзвонив${o.called_by ? ` · ${esc(o.called_by)}` : ''}</span>` : ''}${showRv() ? `<span data-rvcell="${esc(keyOf(o))}" class="small">${rvCell(o)}</span>` : ''}</span>
+          ${crm}<span class="mp3-c mp3-tags">${payTag(o)}${o.called_at ? `<span class="mp-tag ok" title="${esc(fmtDateTime(o.called_at))}">подзвонив${o.called_by ? ` · ${esc(o.called_by)}` : ''}</span>` : ''}${showRv() ? `<span data-rvcell="${esc(keyOf(o))}" class="small">${rvCell(o)}</span>` : ''}</span>
           <span class="mp3-st"><span class="mp3-dot" style="background:${stColor(o)}"></span>${status}</span>
           ${rz ? `<span class="mp3-calls">${callChip(o)}${chatChip(o)}</span>` : ''}
           <span class="mp3-sum${Number(o.status_group) === 3 ? ' x' : ''}">${uah(o.total)}${cp(String(o.total), 'Сума')}</span>
