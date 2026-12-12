@@ -16372,6 +16372,11 @@ async function rzUnreadChats(fetchFn, token, msgType, page = 1) {
   const c = await getContent(fetchFn, token, `/messages/search?${q}`);
   return { chats: Array.isArray(c?.chats) ? c.chats : [], pageCount: Number(c?._meta?.pageCount) || 1 };
 }
+async function rzOrderChats(fetchFn, token, page = 1) {
+  const q = new URLSearchParams({ msgType: "orders", page: String(page), sort: "-updated", expand: "messages" });
+  const c = await getContent(fetchFn, token, `/messages/search?${q}`);
+  return { chats: Array.isArray(c?.chats) ? c.chats : [], pageCount: Number(c?._meta?.pageCount) || 1 };
+}
 async function getJson(fetchFn, token, path) {
   const res = await send(fetchFn, path, { token });
   const j = await res.json().catch(() => null);
@@ -20323,6 +20328,7 @@ function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
     }), by, { onlyEmpty: true });
     return c.json({ ok: true, crm_id: crmId, code });
   });
+  const FIND_BATCH = 150;
   async function findCrm(rows) {
     rows = rows.filter((r) => !r.crm_id && !r.crm_code);
     const out = { checked: rows.length, linked: [], suggest: [], notFound: 0 };
@@ -20372,6 +20378,38 @@ function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
   app.post("/api/mp/crm/find", async (c) => {
     need(c, "market.edit");
     const b = await c.req.json().catch(() => ({}));
+    if (b.period) {
+      const isDay4 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+      const where = [`mp = 'rozetka'`, `crm_id = ''`, `crm_code = ''`];
+      const params = [];
+      const acc = Number(b.account) || 0;
+      if (acc) {
+        if (!shopAllowed(c.get("user"), "rozetka", acc)) throw fail(403, "\u041D\u0435\u043C\u0430\u0454 \u0434\u043E\u0441\u0442\u0443\u043F\u0443 \u0434\u043E \u0446\u044C\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443.");
+        where.push("account_id = ?");
+        params.push(acc);
+      } else {
+        const a = accessOf(c.get("user"));
+        if (a?.shops) {
+          where.push("account_id IN (SELECT value FROM json_each(?))");
+          params.push(J3(a.shops.filter((x) => x.startsWith("rozetka:")).map((x) => Number(x.split(":")[1]))));
+        }
+      }
+      if (isDay4(b.from)) {
+        where.push("created_at >= ?");
+        params.push(b.from);
+      }
+      if (isDay4(b.to)) {
+        where.push("created_at < ?");
+        params.push(`${b.to} 99`);
+      }
+      if (b.before) {
+        where.push("created_at < ?");
+        params.push(String(b.before).slice(0, 19));
+      }
+      const rows2 = await db.all(`SELECT * FROM mp_orders WHERE ${where.join(" AND ")} ORDER BY created_at DESC LIMIT ?`, [...params, FIND_BATCH]);
+      const r = await findCrm(rows2);
+      return c.json({ ...r, next: rows2.length === FIND_BATCH ? rows2[rows2.length - 1].created_at : "" });
+    }
     const list = Array.isArray(b.orders) ? b.orders.slice(0, 300) : [];
     if (!list.length) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F.");
     const rows = [];
@@ -23380,6 +23418,69 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     await putSetting2("rzmsg_seen", seen);
     return out;
   }
+  const CHAT_PAGES = 4;
+  const CHAT_BACK_DAYS = 120;
+  async function rzChatsSync({ now = Date.now() } = {}) {
+    const shops = ((await shopsOf()).rozetka || []).filter((a) => a.active);
+    if (!shops.length) return { skipped: "\u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0438 \u0420\u043E\u0437\u0435\u0442\u043A\u0438 \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E" };
+    const st = await getSetting("rzchat_sync", {});
+    const border = kyivDTms(now - CHAT_BACK_DAYS * 864e5);
+    const out = { shops: 0, chats: 0, orders: 0, errors: 0 };
+    for (const acc of shops) {
+      const s3 = { top: "", back: 2, done: false, ...st[acc.id] || {} };
+      const got = [];
+      try {
+        let top = s3.top;
+        for (let page = 1, pages = 1; page <= pages && page <= CHAT_PAGES; page++) {
+          const r = await rzCall(acc, (t) => rzOrderChats(fetchFn, t, page));
+          pages = r.pageCount;
+          const fresh = r.chats.filter((ch) => !s3.top || String(ch.updated || "") > s3.top);
+          got.push(...fresh);
+          for (const ch of fresh) if (String(ch.updated || "") > top) top = String(ch.updated || "");
+          if (!s3.top || fresh.length < r.chats.length) break;
+        }
+        s3.top = top;
+        for (let i = 0; !s3.done && i < CHAT_PAGES; i++) {
+          const r = await rzCall(acc, (t) => rzOrderChats(fetchFn, t, s3.back));
+          got.push(...r.chats);
+          s3.back++;
+          if (s3.back > r.pageCount || !r.chats.length || r.chats.every((ch) => String(ch.updated || "") < border)) s3.done = true;
+        }
+        out.shops++;
+      } catch (e) {
+        if (!e.pending) out.errors++;
+        if (!got.length) {
+          if (e.pending) break;
+          continue;
+        }
+      }
+      st[acc.id] = s3;
+      const per = /* @__PURE__ */ new Map();
+      for (const ch of got) {
+        const id = String(ch.order_id || "");
+        if (!id) continue;
+        const cur = per.get(id) || { shop: "", buyer: "" };
+        for (const m of Array.isArray(ch.messages) ? ch.messages : []) {
+          const at = String(m.created || "").slice(0, 19);
+          if (!at) continue;
+          if (Number(m.sender) === 2) {
+            if (at > cur.shop) cur.shop = at;
+          } else if (at > cur.buyer) cur.buyer = at;
+        }
+        per.set(id, cur);
+      }
+      out.chats += per.size;
+      const ups = [...per].filter(([, v]) => v.shop || v.buyer).map(([id, v]) => [
+        `UPDATE mp_orders SET chat_at = MAX(chat_at, ?), chat_buyer_at = MAX(chat_buyer_at, ?) WHERE mp = 'rozetka' AND account_id = ? AND id = ? AND (chat_at < ? OR chat_buyer_at < ?)`,
+        [v.shop, v.buyer, acc.id, id, v.shop, v.buyer]
+      ]);
+      if (ups.length) await db.batch(ups);
+      out.orders += ups.length;
+    }
+    await putSetting2("rzchat_sync", st);
+    return out;
+  }
+  onCron("market-chats", "\u0427\u0430\u0442\u0438 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C \u0420\u043E\u0437\u0435\u0442\u043A\u0438: \u0447\u0438 \u043F\u0438\u0441\u0430\u0432 \u043C\u0430\u0433\u0430\u0437\u0438\u043D \u043F\u043E\u043A\u0443\u043F\u0446\u044E (\u0434\u043B\u044F \u0444\u0456\u043B\u044C\u0442\u0440\u0430 \xAB\u0411\u0435\u0437 \u0434\u0437\u0432\u0456\u043D\u043A\u0430 \u0456 \u0431\u0435\u0437 \u0447\u0430\u0442\u0443\xBB)", () => rzChatsSync({ now: shared2.clock ? shared2.clock() : Date.now() }));
   async function cachedCounts() {
     let c = null;
     try {
@@ -23485,9 +23586,6 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
       where.push(RECALL_SQL);
       params.push(recallSince);
     }
-    const crmF = rz ? String(c.req.query("crm") || "") : "";
-    if (crmF === "no") where.push(`crm_id = '' AND crm_code = ''`);
-    if (crmF === "yes") where.push(`(crm_id != '' OR crm_code != '')`);
     const cancel = grp === "cancelled" ? String(c.req.query("cancel") || "") : "";
     if (cancel === "client") where.push(`status IN (${inList2(RZ_CANCEL_CLIENT)})`);
     if (cancel === "auto") where.push(`status IN (${inList2(RZ_CANCEL_AUTO)})`);
@@ -23498,8 +23596,22 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
       where.push(`(search LIKE ? OR number LIKE ? OR customer LIKE ? OR ttn LIKE ?${digits.length >= 5 ? " OR phone LIKE ? OR search LIKE ?" : ""})`);
       params.push(`%${q.toLowerCase()}%`, `%${q}%`, `%${q}%`, `%${q}%`, ...digits.length >= 5 ? [`%${digits.slice(-9)}%`, `%${digits.slice(-9)}%`] : []);
     }
+    const CRM = { no: `(crm_id = '' AND crm_code = '')`, yes: `(crm_id != '' OR crm_code != '')` };
+    const crmF = rz && CRM[c.req.query("crm")] ? c.req.query("crm") : "";
+    const telSql = rz ? await services.telephony?.calledSql?.("mp_orders").catch(() => "") || "" : "";
+    const CALLED = `(called_at != ''${telSql ? ` OR ${telSql}` : ""})`;
+    const CHAT = `(chat_at != '')`;
+    const CONTACT = { none: `(status_group != 3 AND NOT ${CALLED} AND NOT ${CHAT})`, call: CALLED, chat: CHAT };
+    const contact = rz && CONTACT[c.req.query("contact")] ? c.req.query("contact") : "";
+    const core = [...where];
+    const coreParams = [...params];
+    if (crmF) where.push(CRM[crmF]);
+    if (contact) where.push(CONTACT[contact]);
+    const counted = rz && isDay4(dFrom);
     const offset = Math.max(0, Number(c.req.query("offset")) || 0);
     let callN = 0;
+    let contactN = null;
+    let crmN = null;
     let dupsN = 0;
     let recallN = 0;
     const [rows, statusRows, total, rvStats, rvBy] = await Promise.all([
@@ -23513,11 +23625,15 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
       rz ? db.all(`SELECT asked_by AS who, COUNT(*) AS n, SUM(review_n > 0) AS reviewed FROM mp_orders WHERE ${base2.join(" AND ")} AND asked_at != '' GROUP BY asked_by ORDER BY n DESC`, baseParams) : [],
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base2.join(" AND ")} AND ${CALL_SQL}`, [...baseParams, ...callParams()]) : null,
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base2.join(" AND ")} AND ${DUPS_SQL}`, baseParams) : null,
-      rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base2.join(" AND ")} AND ${RECALL_SQL}`, [...baseParams, recallSince]) : null
+      rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base2.join(" AND ")} AND ${RECALL_SQL}`, [...baseParams, recallSince]) : null,
+      counted ? db.get(`SELECT COUNT(*) AS n, SUM(${CONTACT.none}) AS none, SUM(${CALLED}) AS cl, SUM(${CHAT}) AS ch FROM mp_orders WHERE ${[...core, ...crmF ? [CRM[crmF]] : []].join(" AND ")}`, coreParams) : null,
+      counted ? db.get(`SELECT COUNT(*) AS n, SUM(${CRM.no}) AS no FROM mp_orders WHERE ${[...core, ...contact ? [CONTACT[contact]] : []].join(" AND ")}`, coreParams) : null
     ]).then((x) => {
       callN = x[5]?.n || 0;
       dupsN = x[6]?.n || 0;
       recallN = x[7]?.n || 0;
+      contactN = x[8];
+      crmN = x[9];
       return x;
     });
     const okSet = new Set(JSON.parse(okIds));
@@ -23582,7 +23698,9 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
       more: rows.length > 300,
       total: { n: total?.n || 0, sum: Math.round((total?.sum || 0) * 100) / 100 },
       statuses,
-      ...rz ? { groups, cancels, recall: recallN } : {},
+      ...rz ? { groups, cancels, recall: recallN, binotel: Boolean(telSql) } : {},
+      ...contactN ? { contact: { all: contactN.n || 0, none: contactN.none || 0, call: contactN.cl || 0, chat: contactN.ch || 0 } } : {},
+      ...crmN ? { crm: { all: crmN.n || 0, no: crmN.no || 0, yes: (crmN.n || 0) - (crmN.no || 0) } } : {},
       ...rz ? { reviews: { days: rvs.days, stats: Object.fromEntries(Object.entries(rvStats || {}).map(([k, v]) => [k, v || 0])), by: rvBy } } : {}
     });
   });
@@ -23641,6 +23759,7 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     });
     if (!chat?.id || !chat.userId) throw fail(400, "\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u043D\u0435 \u0434\u0430\u043B\u0430 \u0447\u0430\u0442 \u0446\u044C\u043E\u0433\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u2014 \u043D\u0430\u043F\u0438\u0448\u0456\u0442\u044C \u043F\u043E\u043A\u0443\u043F\u0446\u044E \u0443 Viber \u0430\u0431\u043E Telegram.");
     await rzAct(c, acc, (t) => rzSendMessage(fetchFn, t, { chatId: chat.id, receiverId: chat.userId, body: text }));
+    await db.run(`UPDATE mp_orders SET chat_at = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [kyivDTms(Date.now()), o.account_id, o.id]);
     return c.json(await markAsked(o, c.get("user"), "chat"));
   });
   app.get("/api/mp/rz/raw/:account/:id", async (c) => {
@@ -25477,7 +25596,13 @@ function mountTelephony(app, { db, fetchFn, onCron = () => {
     }
     return out;
   }
-  return { marks, step, configured: async () => {
+  async function calledSql(tbl) {
+    const cur = await creds();
+    if (!cur.key || !cur.secret) return "";
+    return `EXISTS (SELECT 1 FROM tel_calls tc WHERE tc.phone9 != '' AND tc.phone9 IN (substr(${tbl}.phone, -9), substr(${tbl}.recipient_phone, -9))
+      AND tc.at >= datetime(${tbl}.created_at, '-${BEFORE_DAYS} days') AND tc.at <= datetime(${tbl}.created_at, '+${AFTER_DAYS} days'))`;
+  }
+  return { marks, calledSql, step, configured: async () => {
     const c = await creds();
     return Boolean(c.key && c.secret);
   } };
@@ -25555,7 +25680,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "58c18d2905b7" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "23788709bcfe" : "dev" }, 200, { "Cache-Control": "no-store" }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);
@@ -27172,7 +27297,7 @@ var schema13 = {
 // src/modules/market/schema.js
 var schema14 = {
   name: "market",
-  version: 18,
+  version: 19,
   tables: [
     // Реклама Розетки: товари (оголошення), прибрані зі списку кампанії в сервісі (у Розетці — на паузі / завершені / як є).
     `CREATE TABLE IF NOT EXISTS mp_ads_hidden (
@@ -27409,7 +27534,10 @@ var schema14 = {
     ["mp_orders", "crm_checked_at", "TEXT DEFAULT ''"],
     // «Подзвонив»: менеджер набрав покупця скасованого / неоплаченого замовлення (група «Передзвонити», ранкове нагадування).
     ["mp_orders", "called_at", "TEXT DEFAULT ''"],
-    ["mp_orders", "called_by", "TEXT DEFAULT ''"]
+    ["mp_orders", "called_by", "TEXT DEFAULT ''"],
+    // Чат замовлення на Розетці (фонова задача market-chats): останнє повідомлення магазину / покупця ('YYYY-MM-DD HH:MM:SS' за Києвом).
+    ["mp_orders", "chat_at", "TEXT DEFAULT ''"],
+    ["mp_orders", "chat_buyer_at", "TEXT DEFAULT ''"]
   ]
 };
 
