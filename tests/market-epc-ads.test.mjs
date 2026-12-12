@@ -161,21 +161,23 @@ assert.equal(r.j.campaigns.length, 0);
 const drop = async (key, body) => { const r0 = await mk().request('/api/epc-ads-drop', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) }); return { status: r0.status, j: await r0.json().catch(() => ({})) }; };
 r = await drop('epa_bad', { text: CSV });
 assert.equal(r.status, 401);
-r = await call('POST', '/api/mp/epc-ads/keys', { account: 1 });
+r = await call('POST', '/api/mp/epc-ads/keys', {});
 assert.equal(r.status, 200);
 const KEY = r.j.key;
 assert.match(KEY, /^epa_[0-9a-f]{48}$/);
 assert.equal((await db.get(`SELECT COUNT(*) AS n FROM mp_epc_ads_keys WHERE hash = ?`, [KEY])).n, 0, 'зберігаємо хеш, не ключ');
-r = await call('GET', '/api/mp/epc-ads/keys?account=1');
+r = await call('GET', '/api/mp/epc-ads/keys');
 assert.equal(r.j.keys.length, 1);
+assert.equal(r.j.keys[0].shop, 'усі магазини');
 assert.equal(r.j.keys[0].prefix, KEY.slice(0, 10));
 // перегляд не створює ключі
-r = await call('POST', '/api/mp/epc-ads/keys', { account: 1 }, HV);
+r = await call('POST', '/api/mp/epc-ads/keys', {}, HV);
 assert.equal(r.status, 403);
 // нова кампанія з папки — без дати старту: зберігаємо, «Усі замовлення» не рахуємо
 r = await drop(KEY, { text: CSV, to: '2026-12-10' });
 assert.equal(r.status, 200, JSON.stringify(r.j));
 assert.equal(r.j.need_start, true);
+assert.equal(r.j.shop, 'Ековент', 'магазин — за товарами: 2 коди в «Ековент», 1 — в «Амстердам»');
 r = await call('GET', '/api/mp/epc-ads?account=1');
 assert.equal(r.j.campaigns[0].need_start, true);
 assert.deepEqual(r.j.campaigns[0].stat.all, { orders: 0, sum: 0 });
@@ -193,8 +195,28 @@ r = await drop(KEY, { text: CSV2 });
 assert.equal(r.j.start, '2026-11-25');
 assert.equal(r.j.to, '2026-12-12');
 assert.equal(r.j.need_start, false);
+// інша кампанія з товаром, що продається лише в «Амстердам» — туди
+const N_AMS = 'Зволожувач Amsterdam Mist (5550001)';
+await ord('a1', '2026-12-05', [{ name: N_AMS, qty: 1, price: 3000 }], 'completed', 2);
+const CSV_AMS = `Дані кампанії\nІдентифікатор,Ім'я,Кількість показів,Кількість кліків,Кількість замовлень,Сума замовлень\n70001,Зволожувачі,100,10,1,3000\n\nДані товарів\n#,Ідентифікатор,Ім'я,Ціна,URL,Зображення,Колір,Середня позиція,Кількість показів,Кількість кліків,Ціна за клік,Витрати,Сума замовлень\n1,0,${N_AMS},3000,,,,,100,10,4 грн.,40,3000\n`;
+r = await drop(KEY, { text: CSV_AMS });
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.equal(r.j.shop, 'Амстердам');
+assert.equal((await call('GET', '/api/mp/epc-ads?account=2')).j.campaigns[0].id, '70001');
+// товари, яких немає в замовленнях жодного магазину — не вгадуємо
+r = await drop(KEY, { text: CSV_AMS.replace('70001', '70002').replaceAll('5550001', '9990009') });
+assert.equal(r.status, 400);
+assert.match(r.j.error, /один раз вручну/);
+// товар продається в обох магазинах порівну — теж не вгадуємо
+await ord('a2', '2026-12-06', [{ name: N_AMS, qty: 1, price: 3000 }], 'completed', 1);
+r = await drop(KEY, { text: CSV_AMS.replace('70001', '70003') });
+assert.equal(r.status, 400);
+assert.match(r.j.error, /кількох магазинах/);
+// а відома кампанія — за пам'яттю, навіть коли товари є в обох
+r = await drop(KEY, { text: CSV_AMS });
+assert.equal(r.j.shop, 'Амстердам');
 // відкликаний ключ більше не працює
-r = await call('DELETE', `/api/mp/epc-ads/keys/${KEY.slice(0, 10)}?account=1`);
+r = await call('DELETE', `/api/mp/epc-ads/keys/${KEY.slice(0, 10)}`);
 assert.equal(r.status, 200);
 r = await drop(KEY, { text: CSV2 });
 assert.equal(r.status, 401);

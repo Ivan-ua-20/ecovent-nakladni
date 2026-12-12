@@ -96,7 +96,7 @@ export function parseEpcAdsCsv(text) {
   return { campaign, items };
 }
 
-export function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
+export function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Date.now() }) {
   async function accFor(c, id, perm = 'market.view') {
     need(c, perm);
     const acc = await accOf('epc', id);
@@ -282,45 +282,85 @@ export function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
     return c.json({ ok: true, start });
   });
 
-  // ---------- папка на ПК: програма-помічник надсилає файли з ключем epa_… (лише для цього; прив'язаний до магазину) ----------
+  // ---------- папка на ПК: програма-помічник надсилає файли з ключем epa_… (лише для цього) ----------
+  // Ключ — на всі магазини Епіцентру (account_id = 0; старі ключі могли бути прив'язані до одного магазину). Магазин файлу
+  // визначаємо самі: за кампанією (уже завантажували) або за кодами товарів у замовленнях магазину.
+  async function keyAdmin(c) {
+    need(c, 'api');
+    const user = c.get('user');
+    const shops = await epcShops();
+    if (!shops.length) throw fail(400, 'Немає магазинів Епіцентру.');
+    if (!shops.every((s) => shopAllowed(user, 'epc', s.id))) throw fail(403, 'Ключ папки працює з усіма магазинами Епіцентру — потрібен доступ до кожного з них.');
+    return { user, shops };
+  }
   app.get('/api/mp/epc-ads/keys', async (c) => {
-    const acc = await accFor(c, c.req.query('account'), 'api');
-    const rows = await db.all(`SELECT prefix, created_at, by, used_at FROM mp_epc_ads_keys WHERE account_id = ? AND revoked_at = '' ORDER BY created_at DESC`, [acc.id]);
-    return c.json({ keys: rows });
+    const { shops } = await keyAdmin(c);
+    const names = new Map(shops.map((s) => [s.id, s.name]));
+    const rows = await db.all(`SELECT prefix, account_id, created_at, by, used_at FROM mp_epc_ads_keys WHERE revoked_at = '' ORDER BY created_at DESC`);
+    return c.json({ keys: rows.map((k) => ({ ...k, shop: k.account_id ? names.get(k.account_id) || `магазин ${k.account_id}` : 'усі магазини' })), shops: shops.map((s) => s.name) });
   });
   app.post('/api/mp/epc-ads/keys', async (c) => {
-    const b = await c.req.json().catch(() => ({}));
-    const acc = await accFor(c, b.account, 'api');
+    const { user } = await keyAdmin(c);
     const bytes = crypto.getRandomValues(new Uint8Array(24));
     const key = `epa_${[...bytes].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
-    const user = c.get('user');
-    await db.run(`INSERT INTO mp_epc_ads_keys (hash, account_id, prefix, created_at, by, used_at, revoked_at) VALUES (?, ?, ?, ?, ?, '', '')`,
-      [await sha256(key), acc.id, key.slice(0, 10), new Date(now()).toISOString(), user?.name || user?.login || '']);
-    await logAudit(db, { user, kind: 'epc-ads', refId: `${acc.id}:key`, action: `Реклама Епіцентру: створено ключ для папки на ПК (${key.slice(0, 10)}…)` }).catch(() => 0);
+    await db.run(`INSERT INTO mp_epc_ads_keys (hash, account_id, prefix, created_at, by, used_at, revoked_at) VALUES (?, 0, ?, ?, ?, '', '')`,
+      [await sha256(key), key.slice(0, 10), new Date(now()).toISOString(), user?.name || user?.login || '']);
+    await logAudit(db, { user, kind: 'epc-ads', refId: 'key', action: `Реклама Епіцентру: створено ключ для папки на ПК (${key.slice(0, 10)}…)` }).catch(() => 0);
     return c.json({ key, prefix: key.slice(0, 10) });
   });
   app.delete('/api/mp/epc-ads/keys/:prefix', async (c) => {
-    const acc = await accFor(c, c.req.query('account'), 'api');
-    const r = await db.run(`UPDATE mp_epc_ads_keys SET revoked_at = ? WHERE account_id = ? AND prefix = ? AND revoked_at = ''`, [new Date(now()).toISOString(), acc.id, c.req.param('prefix')]);
+    await keyAdmin(c);
+    const r = await db.run(`UPDATE mp_epc_ads_keys SET revoked_at = ? WHERE prefix = ? AND revoked_at = ''`, [new Date(now()).toISOString(), c.req.param('prefix')]);
     if (!r.changes) throw fail(404, 'Ключ не знайдено.');
-    await logAudit(db, { user: c.get('user'), kind: 'epc-ads', refId: `${acc.id}:key`, action: `Реклама Епіцентру: відкликано ключ папки на ПК (${c.req.param('prefix')}…)` }).catch(() => 0);
+    await logAudit(db, { user: c.get('user'), kind: 'epc-ads', refId: 'key', action: `Реклама Епіцентру: відкликано ключ папки на ПК (${c.req.param('prefix')}…)` }).catch(() => 0);
     return c.json({ ok: true });
   });
+
+  // Магазин для файлу: 1) кампанію вже завантажували в одному з магазинів; 2) коди товарів файлу є в замовленнях лише одного
+  // магазину (або в одному щонайменше вдвічі більше). Інакше — null з поясненням.
+  async function shopForFile(shops, parsed) {
+    const ids = shops.map((s) => s.id);
+    const known = await db.all(`SELECT account_id FROM mp_epc_ads_camp WHERE campaign_id = ? AND account_id IN (SELECT value FROM json_each(?))`, [parsed.campaign.id, JSON.stringify(ids)]);
+    if (known.length === 1) return { acc: shops.find((s) => s.id === known[0].account_id), how: 'кампанія' };
+    if (known.length > 1) return { error: `Кампанія ${parsed.campaign.id} є в кількох магазинах Епіцентру` };
+    const codes = [...new Set(parsed.items.map((x) => x.code).filter(Boolean))];
+    if (!codes.length) return { error: 'У назвах товарів файлу немає кодів у дужках' };
+    const rows = await db.all(
+      `SELECT DISTINCT o.account_id AS acc, json_extract(j.value, '$.name') AS name FROM mp_orders o, json_each(o.items) j
+       WHERE o.mp = 'epc' AND o.account_id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)]);
+    const want = new Set(codes);
+    const hits = new Map();
+    for (const r of rows) {
+      const code = epcCode(r.name);
+      if (!want.has(code)) continue;
+      if (!hits.has(r.acc)) hits.set(r.acc, new Set());
+      hits.get(r.acc).add(code);
+    }
+    const ranked = [...hits.entries()].map(([acc, set]) => [acc, set.size]).sort((x, y) => y[1] - x[1]);
+    if (ranked.length && (ranked.length === 1 || ranked[0][1] >= 2 * ranked[1][1])) return { acc: shops.find((s) => s.id === ranked[0][0]), how: 'товари' };
+    return { error: ranked.length ? 'Товари файлу продаються в кількох магазинах Епіцентру' : 'Товарів файлу ще немає в замовленнях жодного магазину Епіцентру' };
+  }
+
   // Файл з папки на ПК: Authorization: Bearer epa_…, тіло { text, to }. Вхід на сайт не потрібен (виняток у auth/index.js).
   app.post('/api/epc-ads-drop', async (c) => {
     const key = String(c.req.header('authorization') || '').replace(/^Bearer\s+/i, '').trim();
     const k = /^epa_[0-9a-f]{48}$/.test(key) ? await db.get(`SELECT * FROM mp_epc_ads_keys WHERE hash = ? AND revoked_at = ''`, [await sha256(key)]) : null;
     if (!k) throw fail(401, 'Ключ папки недійсний або відкликаний — створіть новий на сторінці «Реклама Епіцентру».');
-    const acc = await accOf('epc', k.account_id);
     const b = await c.req.json().catch(() => ({}));
     const parsed = parseEpcAdsCsv(b.text);
+    const shops = k.account_id ? [await accOf('epc', k.account_id)] : await epcShops();
+    const found = k.account_id ? { acc: shops[0] } : await shopForFile(shops, parsed);
+    if (!found.acc) {
+      throw fail(400, `${found.error} — не вдалося визначити, з якого магазину файл кампанії «${parsed.campaign.title || parsed.campaign.id}». Завантажте цей файл один раз вручну на порталі (Маркетплейси → Реклама Епіцентру → оберіть магазин → «Завантажити файл статистики»); далі файли цієї кампанії розпізнаватимуться самі.`);
+    }
+    const acc = found.acc;
     const today = kyivDay(now());
     const to = DAY_RE.test(String(b.to || '')) && String(b.to) <= today ? String(b.to) : today;
     const known = await campOf(acc, parsed.campaign.id);
     const start = known?.start && known.start <= to ? known.start : '';
     await db.run(`UPDATE mp_epc_ads_keys SET used_at = ? WHERE hash = ?`, [new Date(now()).toISOString(), k.hash]);
     const who = { name: `Папка на ПК (${k.by || 'ключ'})` };
-    return c.json(await saveUpload(acc, parsed, { start, to, by: who.name, user: who, how: ' (папка на ПК)' }));
+    return c.json({ ...(await saveUpload(acc, parsed, { start, to, by: who.name, user: who, how: ' (папка на ПК)' })), shop: acc.name });
   });
 
   // Видалити завантаження (помилковий файл). Останнє завантаження кампанії видаляє і саму кампанію зі списку.

@@ -69,7 +69,7 @@ while ($true) {
             -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 60
           if ($r.pending) { continue } # портал просить повторити — наступного разу
           Move-To $f $done
-          $msg = "Завантажено: $($f.Name) → кампанія $($r.campaign), станом на $($r.to)"
+          $msg = "Завантажено: $($f.Name) → $(if ($r.shop) { "магазин «$($r.shop)», " })кампанія $($r.campaign), станом на $($r.to)"
           if ($r.need_start) { $msg += '. Нова кампанія — вкажіть дату старту реклами на порталі (Маркетплейси → Реклама Епіцентру).' }
           Write-Log $msg
           Show-Note 'Реклама Епіцентру' $msg
