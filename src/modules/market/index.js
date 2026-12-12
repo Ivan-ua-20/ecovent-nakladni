@@ -4,7 +4,7 @@
 // синхронізації — по кілька сторінок за раз; незавершений прохід продовжується з наступної сторінки.
 import { fail, need, nowIso } from '../../core/common.js';
 import { shopAllowed, accessOf } from '../../core/auth.js';
-import { rzOrdersSearch, rzItemComments, rzSuccessStatuses, rzOrderChat, rzSendMessage, rzMessageCounts, rzUnreadChats, rzSetOrderStatus, rzGetOrder, rzAdsGet } from '../../integrations/rozetka.js';
+import { rzOrdersSearch, rzItemComments, rzSuccessStatuses, rzOrderChat, rzSendMessage, rzMessageCounts, rzUnreadChats, rzOrderChats, rzSetOrderStatus, rzGetOrder, rzAdsGet } from '../../integrations/rozetka.js';
 import { promOrders } from '../../integrations/prom.js';
 import { epcOrdersPage } from '../../integrations/epicentr.js';
 import { mountMarketCrm, payInfoOf } from './crm.js';
@@ -650,6 +650,69 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     return out;
   }
 
+  // ---------- чати замовлень Розетки: чи писав магазин покупцю (для фільтра «Без дзвінка і без чату») ----------
+  // Кожен запуск: нові чати (від найсвіжіших до вже бачених) і кілька сторінок історії — поки не дійдемо до CHAT_BACK_DAYS.
+  // Записуємо в замовлення час останнього повідомлення магазину (sender 2) і покупця. Нічого не позначаємо прочитаним.
+  const CHAT_PAGES = 4;
+  const CHAT_BACK_DAYS = 120;
+  async function rzChatsSync({ now = Date.now() } = {}) {
+    const shops = ((await shopsOf()).rozetka || []).filter((a) => a.active);
+    if (!shops.length) return { skipped: 'магазини Розетки не підключено' };
+    const st = await getSetting('rzchat_sync', {});
+    const border = kyivDTms(now - CHAT_BACK_DAYS * 86400e3);
+    const out = { shops: 0, chats: 0, orders: 0, errors: 0 };
+    for (const acc of shops) {
+      const s = { top: '', back: 2, done: false, ...(st[acc.id] || {}) };
+      const got = [];
+      try {
+        // нове: сторінки від найсвіжіших, поки не дійдемо до вже баченого (перший запуск — лише перша сторінка)
+        let top = s.top;
+        for (let page = 1, pages = 1; page <= pages && page <= CHAT_PAGES; page++) {
+          const r = await rzCall(acc, (t) => rzOrderChats(fetchFn, t, page));
+          pages = r.pageCount;
+          const fresh = r.chats.filter((ch) => !s.top || String(ch.updated || '') > s.top);
+          got.push(...fresh);
+          for (const ch of fresh) if (String(ch.updated || '') > top) top = String(ch.updated || '');
+          if (!s.top || fresh.length < r.chats.length) break;
+        }
+        s.top = top;
+        // історія: далі вглиб, поки чати не стануть давнішими за CHAT_BACK_DAYS
+        for (let i = 0; !s.done && i < CHAT_PAGES; i++) {
+          const r = await rzCall(acc, (t) => rzOrderChats(fetchFn, t, s.back));
+          got.push(...r.chats);
+          s.back++;
+          if (s.back > r.pageCount || !r.chats.length || r.chats.every((ch) => String(ch.updated || '') < border)) s.done = true;
+        }
+        out.shops++;
+      } catch (e) {
+        if (!e.pending) out.errors++;
+        if (!got.length) { if (e.pending) break; continue; }
+      }
+      st[acc.id] = s;
+      const per = new Map();
+      for (const ch of got) {
+        const id = String(ch.order_id || '');
+        if (!id) continue;
+        const cur = per.get(id) || { shop: '', buyer: '' };
+        for (const m of Array.isArray(ch.messages) ? ch.messages : []) {
+          const at = String(m.created || '').slice(0, 19);
+          if (!at) continue;
+          if (Number(m.sender) === 2) { if (at > cur.shop) cur.shop = at; } else if (at > cur.buyer) cur.buyer = at;
+        }
+        per.set(id, cur);
+      }
+      out.chats += per.size;
+      const ups = [...per].filter(([, v]) => v.shop || v.buyer).map(([id, v]) => [
+        `UPDATE mp_orders SET chat_at = MAX(chat_at, ?), chat_buyer_at = MAX(chat_buyer_at, ?) WHERE mp = 'rozetka' AND account_id = ? AND id = ? AND (chat_at < ? OR chat_buyer_at < ?)`,
+        [v.shop, v.buyer, acc.id, id, v.shop, v.buyer]]);
+      if (ups.length) await db.batch(ups);
+      out.orders += ups.length;
+    }
+    await putSetting('rzchat_sync', st);
+    return out;
+  }
+  onCron('market-chats', 'Чати замовлень Розетки: чи писав магазин покупцю (для фільтра «Без дзвінка і без чату»)', () => rzChatsSync({ now: shared.clock ? shared.clock() : Date.now() }));
+
   // ---------- для сторінки «Маркетплейси» ----------
   // Кількість замовлень у магазинах — з кешу на 30 хв (повний підрахунок читає всі рядки, а з історією їх десятки тисяч).
   async function cachedCounts() {
@@ -720,10 +783,6 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     // «Передзвонити»: скасовані за останні дні, кому ще не дзвонили і хто не замовив знову (remind.js)
     const recallSince = kyivDT(Date.now() - RECALL_DAYS * 86400e3);
     if (rz && c.req.query('grp') === 'recall') { where.push(RECALL_SQL); params.push(recallSince); }
-    // LP-CRM: no — ще не внесені/не прив'язані, yes — прив'язані
-    const crmF = rz ? String(c.req.query('crm') || '') : '';
-    if (crmF === 'no') where.push(`crm_id = '' AND crm_code = ''`);
-    if (crmF === 'yes') where.push(`(crm_id != '' OR crm_code != '')`);
     const cancel = grp === 'cancelled' ? String(c.req.query('cancel') || '') : '';
     if (cancel === 'client') where.push(`status IN (${inList(RZ_CANCEL_CLIENT)})`);
     if (cancel === 'auto') where.push(`status IN (${inList(RZ_CANCEL_AUTO)})`);
@@ -735,8 +794,26 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
       where.push(`(search LIKE ? OR number LIKE ? OR customer LIKE ? OR ttn LIKE ?${digits.length >= 5 ? ' OR phone LIKE ? OR search LIKE ?' : ''})`);
       params.push(`%${q.toLowerCase()}%`, `%${q}%`, `%${q}%`, `%${q}%`, ...(digits.length >= 5 ? [`%${digits.slice(-9)}%`, `%${digits.slice(-9)}%`] : []));
     }
+    // LP-CRM: no — ще не внесені/не прив'язані, yes — прив'язані
+    const CRM = { no: `(crm_id = '' AND crm_code = '')`, yes: `(crm_id != '' OR crm_code != '')` };
+    const crmF = rz && CRM[c.req.query('crm')] ? c.req.query('crm') : '';
+    // Контакт з покупцем (Розетка): дзвінок Binotel з номером замовлення або позначка «Подзвонив»; повідомлення магазину в чаті замовлення.
+    // «none» — ні того, ні іншого (скасовані не показуємо).
+    const telSql = rz ? (await services.telephony?.calledSql?.('mp_orders').catch(() => '')) || '' : '';
+    const CALLED = `(called_at != ''${telSql ? ` OR ${telSql}` : ''})`;
+    const CHAT = `(chat_at != '')`;
+    const CONTACT = { none: `(status_group != 3 AND NOT ${CALLED} AND NOT ${CHAT})`, call: CALLED, chat: CHAT };
+    const contact = rz && CONTACT[c.req.query('contact')] ? c.req.query('contact') : '';
+    const core = [...where];
+    const coreParams = [...params];
+    if (crmF) where.push(CRM[crmF]);
+    if (contact) where.push(CONTACT[contact]);
+    // лічильники для фільтрів — лише за обмежений період (за «увесь час» це десятки тисяч рядків)
+    const counted = rz && isDay(dFrom);
     const offset = Math.max(0, Number(c.req.query('offset')) || 0);
     let callN = 0;
+    let contactN = null;
+    let crmN = null;
     let dupsN = 0;
     let recallN = 0;
     const [rows, statusRows, total, rvStats, rvBy] = await Promise.all([
@@ -751,7 +828,9 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base.join(' AND ')} AND ${CALL_SQL}`, [...baseParams, ...callParams()]) : null,
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base.join(' AND ')} AND ${DUPS_SQL}`, baseParams) : null,
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base.join(' AND ')} AND ${RECALL_SQL}`, [...baseParams, recallSince]) : null,
-    ]).then((x) => { callN = x[5]?.n || 0; dupsN = x[6]?.n || 0; recallN = x[7]?.n || 0; return x; });
+      counted ? db.get(`SELECT COUNT(*) AS n, SUM(${CONTACT.none}) AS none, SUM(${CALLED}) AS cl, SUM(${CHAT}) AS ch FROM mp_orders WHERE ${[...core, ...(crmF ? [CRM[crmF]] : [])].join(' AND ')}`, coreParams) : null,
+      counted ? db.get(`SELECT COUNT(*) AS n, SUM(${CRM.no}) AS no FROM mp_orders WHERE ${[...core, ...(contact ? [CONTACT[contact]] : [])].join(' AND ')}`, coreParams) : null,
+    ]).then((x) => { callN = x[5]?.n || 0; dupsN = x[6]?.n || 0; recallN = x[7]?.n || 0; contactN = x[8]; crmN = x[9]; return x; });
     // статуси (для фільтра) — по коду; групи й «хто скасував» — з кодів і status_group
     const okSet = new Set(JSON.parse(okIds));
     const groups = Object.fromEntries(RZ_GROUPS.map((g) => [g, 0]));
@@ -807,7 +886,9 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
       more: rows.length > 300,
       total: { n: total?.n || 0, sum: Math.round((total?.sum || 0) * 100) / 100 },
       statuses,
-      ...(rz ? { groups, cancels, recall: recallN } : {}),
+      ...(rz ? { groups, cancels, recall: recallN, binotel: Boolean(telSql) } : {}),
+      ...(contactN ? { contact: { all: contactN.n || 0, none: contactN.none || 0, call: contactN.cl || 0, chat: contactN.ch || 0 } } : {}),
+      ...(crmN ? { crm: { all: crmN.n || 0, no: crmN.no || 0, yes: (crmN.n || 0) - (crmN.no || 0) } } : {}),
       ...(rz ? { reviews: { days: rvs.days, stats: Object.fromEntries(Object.entries(rvStats || {}).map(([k, v]) => [k, v || 0])), by: rvBy } } : {}),
     });
   });
@@ -868,6 +949,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     const chat = await rzCall(acc, (t) => rzOrderChat(fetchFn, t, o.id)).catch((e) => { if (e.pending) throw e; return null; });
     if (!chat?.id || !chat.userId) throw fail(400, 'Розетка не дала чат цього замовлення — напишіть покупцю у Viber або Telegram.');
     await rzAct(c, acc, (t) => rzSendMessage(fetchFn, t, { chatId: chat.id, receiverId: chat.userId, body: text }));
+    await db.run(`UPDATE mp_orders SET chat_at = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [kyivDTms(Date.now()), o.account_id, o.id]);
     return c.json(await markAsked(o, c.get('user'), 'chat'));
   });
 

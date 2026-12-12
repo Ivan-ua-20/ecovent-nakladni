@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'market',
-  version: 19,
+  version: 20,
   tables: [
   // Реклама Розетки: товари (оголошення), прибрані зі списку кампанії в сервісі (у Розетці — на паузі / завершені / як є).
   `CREATE TABLE IF NOT EXISTS mp_ads_hidden (
@@ -265,5 +265,8 @@ export const schema = {
     // «Подзвонив»: менеджер набрав покупця скасованого / неоплаченого замовлення (група «Передзвонити», ранкове нагадування).
     ['mp_orders', 'called_at', "TEXT DEFAULT ''"],
     ['mp_orders', 'called_by', "TEXT DEFAULT ''"],
+    // Чат замовлення на Розетці (фонова задача market-chats): останнє повідомлення магазину / покупця ('YYYY-MM-DD HH:MM:SS' за Києвом).
+    ['mp_orders', 'chat_at', "TEXT DEFAULT ''"],
+    ['mp_orders', 'chat_buyer_at', "TEXT DEFAULT ''"],
   ],
 };

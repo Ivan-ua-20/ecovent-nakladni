@@ -179,5 +179,14 @@ export function mountTelephony(app, { db, fetchFn, onCron = () => {}, onCleanup 
     return out;
   }
 
-  return { marks, step, configured: async () => { const c = await creds(); return Boolean(c.key && c.secret); } };
+  // SQL-умова «був дзвінок Binotel з номером замовлення (30 днів до і після створення)» — для фільтрів у списках інших модулів.
+  // tbl — таблиця з колонками phone, recipient_phone, created_at. Binotel не налаштовано — '' (умову не застосовувати).
+  async function calledSql(tbl) {
+    const cur = await creds();
+    if (!cur.key || !cur.secret) return '';
+    return `EXISTS (SELECT 1 FROM tel_calls tc WHERE tc.phone9 != '' AND tc.phone9 IN (substr(${tbl}.phone, -9), substr(${tbl}.recipient_phone, -9))
+      AND tc.at >= datetime(${tbl}.created_at, '-${BEFORE_DAYS} days') AND tc.at <= datetime(${tbl}.created_at, '+${AFTER_DAYS} days'))`;
+  }
+
+  return { marks, calledSql, step, configured: async () => { const c = await creds(); return Boolean(c.key && c.secret); } };
 }
