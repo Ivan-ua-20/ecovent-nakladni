@@ -54,6 +54,17 @@ const ico = (k, size = 22) => `<svg aria-hidden="true" width="${size}" height="$
 // Знак Binotel: синє коло з білою слухавкою.
 const BINOTEL = '<svg class="mp3-bt" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#1D6FD1"/><path d="M8 7.5h2.2l1 2.6-1.4 1a7.5 7.5 0 0 0 3.1 3.1l1-1.4 2.6 1V16a1.3 1.3 0 0 1-1.3 1.3A9.6 9.6 0 0 1 6.7 8.8 1.3 1.3 0 0 1 8 7.5" fill="#fff"/></svg>';
 const hm = (s) => String(s || '').slice(11, 16);
+// Період списку: дні від сьогодні ('' — увесь час); «Рік» — лише Розетка (там є історія).
+const PERIODS = [['0', 'Сьогодні'], ['7', 'Тиждень'], ['30', '30 днів'], ['365', 'Рік'], ['', 'Увесь час']];
+// Контакт з покупцем (Розетка): ключ, кнопка, підказка, заголовок списку.
+const CONTACTS = [
+  ['', 'Усі', 'Усі замовлення за період', ''],
+  ['none', '⚠ Без дзвінка і без чату', 'Ні дзвінка Binotel з номером покупця чи отримувача (30 днів до й після), ні позначки «Подзвонив», ні повідомлення магазину в чаті Розетки. Скасовані сюди не потрапляють.', 'Без дзвінка і без чату'],
+  ['call', 'Був дзвінок', 'Дзвінок Binotel (зокрема без відповіді) або позначка «Подзвонив»', 'Був дзвінок'],
+  ['chat', 'Писали в чат Розетки', 'Магазин писав покупцю в чат замовлення на Розетці', 'Писали в чат Розетки'],
+];
+// Без жодного контакту: не скасоване, без дзвінків, без «Подзвонив» і без повідомлення магазину в чаті.
+const noContact = (o) => Number(o.status_group) !== 3 && !o.called_at && !o.chat_at && !(o.calls && (o.calls.before.n || o.calls.after.n));
 // Плашка дзвінка Binotel у рядку: зелена — розмова, жовта — без відповіді, помаранчева — дзвінків не було.
 const callChip = (o) => {
   if (!o.calls) return '<span class="muted small" title="Binotel не підключено">—</span>';
@@ -64,6 +75,12 @@ const callChip = (o) => {
   const when = `${String(x.at).slice(0, 10) === String(o.created_at).slice(0, 10) ? '' : `${dt(x.at).slice(0, 5)} `}${hm(x.at)}`;
   const tip = [b.n ? `до замовлення: ${b.n}` : '', a.n ? `після: ${a.n}, з розмовою ${a.answered}` : ''].filter(Boolean).join(' · ');
   return `<span class="mp3-call ${talk ? 'ok' : 'miss'}" title="${esc(tip)}">${BINOTEL}${when} <span class="d">· ${talk ? `${mmss(x.billsec)}${x.who ? ` · ${esc(x.who)}` : ''}` : `без відповіді${a.n > 1 ? ` ×${a.n}` : ''}`}${!a.n ? ' · до замовл.' : ''}</span></span>`;
+};
+// Плашка чату замовлення на Розетці: магазин писав покупцю / писав лише покупець / чату не було.
+const chatChip = (o) => {
+  if (o.chat_at) return `<span class="mp3-call chat" title="Останнє повідомлення магазину в чаті Розетки: ${esc(dt(o.chat_at))}">💬 чат · ${esc(dt(o.chat_at).slice(0, 5))} ${esc(hm(o.chat_at))}</span>`;
+  if (o.chat_buyer_at) return `<span class="mp3-call miss" title="Покупець писав у чат Розетки ${esc(dt(o.chat_buyer_at))}, магазин не відповідав">💬 писав покупець</span>`;
+  return '<span class="mp3-call nochat" title="У чаті Розетки магазин покупцю не писав">💬 без чату</span>';
 };
 // Колір крапки статусу Розетки (група за кодом).
 const stColor = (o) => {
@@ -89,7 +106,7 @@ async function copyText(text) {
 }
 
 export function createMarketPages({ can }) {
-  const state = { status: '', q: '', from: '', to: '', rv: '', grp: '', cancel: '', sel: '', crm: '' };
+  const state = { status: '', q: '', from: '', to: '', rv: '', grp: '', cancel: '', sel: '', crm: '', contact: '' };
   const picked = new Set(); // вибрані «Нові» для групового переведення в обробку
   // Бічна панель: згорнуті групи і вузький режим — пам'ятаємо в цьому браузері.
   const pref = {
@@ -103,7 +120,7 @@ export function createMarketPages({ can }) {
 
   async function viewMarket(mp, account = '') {
     // за замовчуванням — останні 30 днів (історія Розетки — десятки тисяч замовлень, «Увесь час» — кнопкою)
-    if (mp !== lastMp) { Object.assign(state, { status: '', q: '', from: addDays(todayKyiv(), -30), to: '', rv: '', grp: '', cancel: '', sel: '', crm: '' }); lastMp = mp; }
+    if (mp !== lastMp) { Object.assign(state, { status: '', q: '', from: addDays(todayKyiv(), -30), to: '', rv: '', grp: '', cancel: '', sel: '', crm: '', contact: '' }); lastMp = mp; }
     pump++;
     const rz = mp === 'rozetka';
     const [all, rvSet] = await Promise.all([api('GET', '/api/mp/shops'), rz ? api('GET', '/api/mp/review/settings') : null]);
@@ -160,19 +177,22 @@ export function createMarketPages({ can }) {
           <div class="mp3-top"><div class="mp3-title"><h2 id="mpTitle">${esc(m.title)}</h2><span id="mpTotal" class="muted"></span></div>
           <div class="mp3-tools">
             <label class="mp3-search"><span class="sr-only">Пошук</span>${ico('search', 16)}<input id="mpQ" type="search" placeholder="№ замовлення, клієнт, телефон або ТТН" value="${esc(state.q)}"></label>
-            <div class="mp3-seg" role="group" aria-label="Період"><button type="button" data-per="30">30 днів</button>${mp === 'rozetka' ? '<button type="button" data-per="365">Рік</button>' : ''}<button type="button" data-per="">Увесь час</button></div>
+            <div class="mp3-seg" role="group" aria-label="Період">${PERIODS.filter(([k]) => k !== '365' || mp === 'rozetka').map(([k, t]) => `<button type="button" data-per="${k}">${t}</button>`).join('')}</div>
             <label class="small muted mp3-date">з <input type="date" id="mpFrom" value="${esc(state.from)}"></label>
             <label class="small muted mp3-date">по <input type="date" id="mpTo" value="${esc(state.to)}"></label>
           </div></div>
           <div id="mpGrpHead"></div>
           <div id="mpStatuses" class="f-chips"></div>
           ${rz ? `<div class="f-chips" id="mpCrmF" style="align-items:center"><span class="small muted">LP-CRM:</span>
-            ${[['', 'Усі'], ['no', 'Не в LP-CRM'], ['yes', 'У LP-CRM']].map(([k, t]) => `<button class="chip ${state.crm === k ? 'on' : ''}" data-crmf="${k}">${t}</button>`).join('')}
-            ${can('market.edit') ? '<button class="btn sm" id="mpCrmFind" title="Знайти в LP-CRM замовлення зі списку, які ще не прив\'язані: за ТТН — прив\'язуються одразу, за телефоном — пропозиції">Знайти в LP-CRM</button>' : ''}</div>` : ''}
+            ${[['', 'Усі'], ['no', 'Не в LP-CRM'], ['yes', 'У LP-CRM']].map(([k, t]) => `<button class="chip ${state.crm === k ? 'on' : ''}" data-crmf="${k}">${t}<span data-crmn="${k}"></span></button>`).join('')}
+            ${can('market.edit') ? '<button class="btn sm" id="mpCrmFind" title="Знайти в LP-CRM замовлення Розетки, внесені туди не через сервіс (вручну), за обраний період: за ТТН — прив\'язуються одразу, за телефоном — пропозиції">Знайти в LP-CRM…</button>' : ''}</div>` : ''}
           ${rz ? `<div id="mpRvBox"><div class="f-chips" style="align-items:center"><span class="small muted">Відгуки:</span><span id="mpRv" class="f-chips"></span>
             ${can('api') ? '<button class="btn sm" id="mpRvSet">Текст нагадування</button>' : ''}</div><div id="mpRvStats" class="small muted"></div></div>` : ''}
-          ${rz ? `<div class="mp3-legend small muted">${BINOTEL} Дзвінок Binotel (30 днів до замовлення й після):
-            <span class="mp3-call ok">розмова</span><span class="mp3-call miss">без відповіді</span><span class="mp3-call no">без дзвінка</span></div>` : ''}
+          ${rz ? `<div class="mp3-contact"><div class="f-chips" id="mpContact" style="align-items:center"><span class="small muted">📞 Контакт з покупцем:</span>
+            ${CONTACTS.map(([k, t, tip]) => `<button class="chip${k === 'none' ? ' chip-urgent' : ''} ${state.contact === k ? 'on' : ''}" data-contact="${k}" title="${esc(tip)}">${t}<span data-contactn="${k}"></span></button>`).join('')}</div>
+            <div class="mp3-legend small muted">${BINOTEL} Binotel (30 днів до й після):
+            <span class="mp3-call ok">розмова</span><span class="mp3-call miss">без відповіді</span><span class="mp3-call no">без дзвінка</span>
+            <span class="mp3-call chat">💬 чат</span><span class="mp3-call nochat">💬 без чату</span></div></div>` : ''}
         </div>
         <div id="mpBulk"></div>
         <div id="mpList" class="mp3-list${rz ? ' rz' : ''}"><div class="mp-empty"><span class="spinner"></span> Завантажую…</div></div>
@@ -251,15 +271,15 @@ export function createMarketPages({ can }) {
           <span class="mp3-c"><span class="ell">${esc(o.customer || '—')}${o.customer ? cp(o.customer, 'ПІБ') : ''} ${dupTag(o)}</span><span class="muted small ell">${ph ? `${telLink(ph)}${cp(ph, 'Телефон')} · ` : ''}${esc(o.delivery || '')}${o.ttn ? ` · ТТН ${esc(o.ttn)}${cp(o.ttn, 'ТТН')}` : ''}</span></span>
           <span class="mp3-c mp3-tags">${payTag(o)}${crm}${o.called_at ? `<span class="mp-tag ok" title="${esc(fmtDateTime(o.called_at))}">подзвонив${o.called_by ? ` · ${esc(o.called_by)}` : ''}</span>` : ''}${showRv() ? `<span data-rvcell="${esc(keyOf(o))}" class="small">${rvCell(o)}</span>` : ''}</span>
           <span class="mp3-st"><span class="mp3-dot" style="background:${stColor(o)}"></span>${status}</span>
-          ${rz ? `<span>${callChip(o)}</span>` : ''}
+          ${rz ? `<span class="mp3-calls">${callChip(o)}${chatChip(o)}</span>` : ''}
           <span class="mp3-sum${Number(o.status_group) === 3 ? ' x' : ''}">${uah(o.total)}${cp(String(o.total), 'Сума')}</span>
         </div>`;
     };
     const dayLabel = (day) => { const t = todayKyiv(); return day === t ? 'Сьогодні' : day === addDays(t, -1) ? 'Вчора' : dDay(day); };
     const dayHead = (day, rows) => {
       const sum = rows.reduce((a, o) => a + (Number(o.total) || 0), 0);
-      const nocall = rz ? rows.filter((o) => o.calls && !o.calls.before.n && !o.calls.after.n).length : 0;
-      return `<div class="mp3-day"><b>${esc(dayLabel(day))}</b><span class="muted">${rows.length} замовл. · ${uah(sum)}</span>${nocall ? `<span class="muted" style="margin-left:auto">без дзвінка ${nocall}</span>` : ''}</div>`;
+      const nocall = rz ? rows.filter(noContact).length : 0;
+      return `<div class="mp3-day"><b>${esc(dayLabel(day))}</b><span class="muted">${rows.length} замовл. · ${uah(sum)}</span>${nocall ? `<span class="muted" style="margin-left:auto" title="Ні дзвінка Binotel, ні позначки «Подзвонив», ні повідомлення магазину в чаті Розетки (скасовані не враховано)">без дзвінка і без чату ${nocall}</span>` : ''}</div>`;
     };
     let lastDay = '';
     const listHtml = (rows, cont = false) => {
@@ -282,7 +302,7 @@ export function createMarketPages({ can }) {
       offset = more ? offset + 300 : 0;
       const qs = new URLSearchParams({ mp, offset: String(offset), ...(acc ? { account: acc.id } : {}), ...(state.status ? { status: state.status } : {}),
         ...(state.q ? { q: state.q } : {}), ...(state.from ? { from: state.from } : {}), ...(state.to ? { to: state.to } : {}), ...(state.rv ? { rv: state.rv } : {}),
-        ...(state.grp ? { grp: state.grp } : {}), ...(state.cancel ? { cancel: state.cancel } : {}), ...(state.crm ? { crm: state.crm } : {}) });
+        ...(state.grp ? { grp: state.grp } : {}), ...(state.cancel ? { cancel: state.cancel } : {}), ...(state.crm ? { crm: state.crm } : {}), ...(state.contact ? { contact: state.contact } : {}) });
       const d = await api('GET', `/api/mp/orders?${qs}`);
       renderNav(d);
       // підстатуси: у групі Розетки — лише її статуси; Prom і Епіцентр — статуси в бічній панелі
@@ -302,10 +322,15 @@ export function createMarketPages({ can }) {
         $('#mpRvStats').innerHTML = s.done ? `Виконано ${s.done} замовлень · з відгуком на товар <b>${s.reviewed}</b> (${pct}%) · нагадали ${s.asked}, з них залишили відгук <b>${s.asked_reviewed}</b>${
           d.reviews.by.length ? ` · ${d.reviews.by.map((m) => `${esc(m.who || 'без імені')}: ${m.n} (відгуків ${m.reviewed})`).join(', ')}` : ''}` : '';
       }
+      // лічильники фільтрів «Контакт з покупцем» і LP-CRM — за обраний період (за «увесь час» не рахуємо)
+      const setN = (attr, m) => $$(`[${attr}]`).forEach((el) => { const v = m?.[el.getAttribute(attr)]; el.textContent = v === undefined ? '' : ` · ${v}`; });
+      setN('data-contactn', d.contact ? { '': d.contact.all, none: d.contact.none, call: d.contact.call, chat: d.contact.chat } : null);
+      setN('data-crmn', d.crm ? { '': d.crm.all, no: d.crm.no, yes: d.crm.yes } : null);
+      $$('[data-contact]').forEach((b) => b.classList.toggle('on', b.dataset.contact === state.contact));
       const tot = d.total || { n: 0, sum: 0 };
       $('#mpTotal').innerHTML = tot.n ? `${tot.n} замовл. · ${uah(tot.sum)}` : '';
       $$('[data-per]').forEach((b) => b.classList.toggle('on', (b.dataset.per ? addDays(todayKyiv(), -Number(b.dataset.per)) : '') === state.from && !state.to));
-      $('#mpTitle').textContent = rz ? (state.grp === 'recall' ? 'Передзвонити' : state.grp === 'success' && state.rv === 'ask' ? 'Відгуки: можна нагадати' : GROUPS.find(([k]) => k === state.grp)?.[1] || 'Усі замовлення') : (d.statuses.find((x) => x.status === state.status)?.status_name || 'Усі замовлення');
+      $('#mpTitle').textContent = rz && state.contact ? CONTACTS.find(([k]) => k === state.contact)[3] : rz ? (state.grp === 'recall' ? 'Передзвонити' : state.grp === 'success' && state.rv === 'ask' ? 'Відгуки: можна нагадати' : GROUPS.find(([k]) => k === state.grp)?.[1] || 'Усі замовлення') : (d.statuses.find((x) => x.status === state.status)?.status_name || 'Усі замовлення');
       const moreBtn = d.more ? '<div class="mp-more"><button class="btn sm" id="mpMore">Показати ще</button></div>' : '';
       if (more) {
         $('#mpMore')?.parentElement.insertAdjacentHTML('beforebegin', listHtml(d.rows, true));
@@ -717,20 +742,46 @@ export function createMarketPages({ can }) {
         catch (er) { toast(er.message, true); }
       };
     };
+    $$('[data-contact]').forEach((b) => (b.onclick = () => { state.contact = b.dataset.contact; load(); }));
     $$('[data-crmf]').forEach((b) => (b.onclick = () => { state.crm = b.dataset.crmf; $$('[data-crmf]').forEach((x) => x.classList.toggle('on', x === b)); load(); }));
-    if ($('#mpCrmFind')) $('#mpCrmFind').onclick = async (e) => {
-      const list = [...byKey.values()].filter((o) => !o.crm_id && !o.crm_code).slice(0, 300).map((o) => ({ account: o.account_id, id: o.id }));
-      if (!list.length) { toast('У списку немає замовлень без LP-CRM'); return; }
-      const b = e.currentTarget;
-      b.disabled = true; b.innerHTML = '<span class="spinner"></span> Шукаю…';
-      try {
-        const r = await api('POST', '/api/mp/crm/find', { orders: list });
-        modal('Пошук у LP-CRM', `<div class="small">Перевірено ${r.checked}. За ТТН прив'язано одразу: <b>${r.linked.length}</b>${r.linked.length ? ` (${r.linked.map((x) => `№${esc(x.number)} → ${esc(x.crm_id)}`).join(', ')})` : ''}.<br>
-          Схожі за телефоном (прив'язати вручну в картці): <b>${r.suggest.length}</b>${r.suggest.length ? `<div style="margin-top:6px">${r.suggest.map((x) => `№${esc(x.number)} — LP-CRM ${x.crm.map((y) => `№${esc(y.id)}`).join(', ')}`).join('<br>')}</div>` : ''}<br>Не знайдено: ${r.notFound}.</div>`,
-        { footer: '<button class="btn primary" data-close>Зрозуміло</button>' });
-        if (r.linked.length) load();
-      } catch (er) { toast(er.message, true); }
-      b.disabled = false; b.textContent = 'Знайти в LP-CRM';
+    // Знайти в LP-CRM замовлення, внесені туди не через сервіс: за обраний період (як фільтр списку), порціями по 150.
+    if ($('#mpCrmFind')) $('#mpCrmFind').onclick = () => {
+      const today = todayKyiv();
+      const md = modal('Знайти в LP-CRM', `<form id="crmFindF" class="form-stack">
+        <div class="small muted">Замовлення Розетки${acc ? ` магазину «${esc(acc.name)}»` : ''}, які ще не прив'язані до LP-CRM (менеджер вніс їх у LP-CRM вручну, не через сервіс).
+          За ТТН прив'язуються одразу, за телефоном — показуємо пропозиції. У LP-CRM нічого не змінюється.</div>
+        <div class="mp3-seg" role="group" aria-label="Період пошуку" style="align-self:flex-start">${PERIODS.map(([k, t]) => `<button type="button" data-fper="${k}">${t}</button>`).join('')}</div>
+        <div class="btn-row" style="flex-wrap:wrap">
+          <label class="f"><span>З</span><input type="date" name="from" max="${today}" value="${esc(state.from)}"></label>
+          <label class="f"><span>По</span><input type="date" name="to" max="${today}" value="${esc(state.to)}"></label>
+        </div>
+        <div id="crmFindOut" class="small"></div>
+      </form>`, { footer: '<button class="btn" data-close>Закрити</button><button class="btn primary" id="crmFindGo">Шукати</button>' });
+      const f = $('#crmFindF', md.el);
+      const mark = () => $$('[data-fper]', md.el).forEach((x) => x.classList.toggle('on', (x.dataset.fper ? addDays(today, -Number(x.dataset.fper)) : '') === f.from.value && !f.to.value));
+      $$('[data-fper]', md.el).forEach((x) => (x.onclick = () => { f.from.value = x.dataset.fper ? addDays(today, -Number(x.dataset.fper)) : ''; f.to.value = ''; mark(); }));
+      f.from.onchange = mark; f.to.onchange = mark;
+      mark();
+      $('#crmFindGo', md.el).onclick = async (e) => {
+        const b = e.currentTarget;
+        const out = $('#crmFindOut', md.el);
+        const sum = { checked: 0, linked: [], suggest: [], notFound: 0 };
+        b.disabled = true;
+        try {
+          let before = '';
+          do {
+            out.innerHTML = `<span class="spinner"></span> Шукаю… перевірено ${sum.checked}`;
+            const r = await api('POST', '/api/mp/crm/find', { period: true, from: f.from.value, to: f.to.value, before, ...(acc ? { account: acc.id } : {}) });
+            sum.checked += r.checked; sum.linked.push(...r.linked); sum.suggest.push(...r.suggest); sum.notFound += r.notFound;
+            before = r.next;
+          } while (before && document.body.contains(out));
+          out.innerHTML = `Перевірено замовлень без LP-CRM: ${sum.checked}.<br>За ТТН прив'язано одразу: <b>${sum.linked.length}</b>${sum.linked.length ? ` (${sum.linked.slice(0, 50).map((x) => `№${esc(x.number)} → ${esc(x.crm_id)}`).join(', ')}${sum.linked.length > 50 ? '…' : ''})` : ''}.<br>
+            Схожі за телефоном (прив'язати вручну в картці): <b>${sum.suggest.length}</b>${sum.suggest.length ? `<div style="margin-top:6px;max-height:220px;overflow:auto">${sum.suggest.map((x) => `№${esc(x.number)}${x.customer ? ` · ${esc(x.customer)}` : ''} — LP-CRM ${x.crm.map((y) => `№${esc(y.id)}`).join(', ')}`).join('<br>')}</div>` : ''}
+            Не знайдено в LP-CRM: <b>${sum.notFound}</b>${sum.notFound ? ' — їх видно у фільтрі «Не в LP-CRM».' : ''}`;
+          if (sum.linked.length) load();
+        } catch (er) { out.innerHTML = ''; toast(er.message, true); }
+        b.disabled = false;
+      };
     };
     // Період історії: типово 4 роки до сьогодні; можна давніший (старий кабінет) або інший відрізок.
     $$('[data-hstart]').forEach((b) => (b.onclick = () => {

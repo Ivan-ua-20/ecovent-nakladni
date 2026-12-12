@@ -1051,6 +1051,11 @@ main.mp-wide { max-width: none; }
 .mp3-call.miss { background: #fff1de; color: #8a4b00; }
 .mp3-call.no { background: #ffe9d6; color: #9a3412; box-shadow: inset 0 0 0 1px #f5b98a; }
 .mp3-legend .mp3-call { padding-left: 8px; }
+.mp3-call.chat { background: #e6f0ff; color: #1d4ed8; padding-left: 8px; }
+.mp3-call.nochat { background: #f1f3f2; color: #66706c; padding-left: 8px; font-weight: 500; }
+.mp3-calls { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.mp3-contact { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.mp3-contact .f-chips { margin: 0; }
 .mp3-bt { flex: none; vertical-align: middle; }
 .mp3 .mp-cp { opacity: .55; }
 .mp3-r:hover .mp-cp, .mp3-detail .mp-cp, .mp3 .mp-cp:focus-visible { opacity: 1; }

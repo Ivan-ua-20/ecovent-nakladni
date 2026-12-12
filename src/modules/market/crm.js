@@ -5,7 +5,7 @@
 // • статус замовлення в LP-CRM для прив'язаних (фоном, раз на 10 хв).
 // Товар Розетки → товар LP-CRM: довідник mp_items і правила прив'язки — в items.js (лише однозначний збіг, інакше порожньо).
 import { fail, need, nowIso, loadSettings } from '../../core/common.js';
-import { shopAllowed } from '../../core/auth.js';
+import { shopAllowed, accessOf } from '../../core/auth.js';
 import { addNewOrder, getOrdersBatch, getStatuses } from '../../integrations/lpcrm.js';
 import { ttnOf } from '../analytics/index.js';
 
@@ -326,6 +326,7 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
   });
 
   // ---------- знайти в LP-CRM ----------
+  const FIND_BATCH = 150; // замовлень за одне звернення (LP-CRM — один пакетний запит)
   async function findCrm(rows) {
     rows = rows.filter((r) => !r.crm_id && !r.crm_code);
     const out = { checked: rows.length, linked: [], suggest: [], notFound: 0 };
@@ -371,6 +372,27 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
   app.post('/api/mp/crm/find', async (c) => {
     need(c, 'market.edit');
     const b = await c.req.json().catch(() => ({}));
+    // За період: усі не прив'язані замовлення Розетки за датою створення (від нових до давніших), порціями;
+    // before — курсор (created_at останнього перевіреного), браузер повторює запит, поки next не порожній.
+    if (b.period) {
+      const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+      const where = [`mp = 'rozetka'`, `crm_id = ''`, `crm_code = ''`];
+      const params = [];
+      const acc = Number(b.account) || 0;
+      if (acc) {
+        if (!shopAllowed(c.get('user'), 'rozetka', acc)) throw fail(403, 'Немає доступу до цього магазину.');
+        where.push('account_id = ?'); params.push(acc);
+      } else {
+        const a = accessOf(c.get('user'));
+        if (a?.shops) { where.push('account_id IN (SELECT value FROM json_each(?))'); params.push(J(a.shops.filter((x) => x.startsWith('rozetka:')).map((x) => Number(x.split(':')[1])))); }
+      }
+      if (isDay(b.from)) { where.push('created_at >= ?'); params.push(b.from); }
+      if (isDay(b.to)) { where.push('created_at < ?'); params.push(`${b.to} 99`); }
+      if (b.before) { where.push('created_at < ?'); params.push(String(b.before).slice(0, 19)); }
+      const rows = await db.all(`SELECT * FROM mp_orders WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ?`, [...params, FIND_BATCH]);
+      const r = await findCrm(rows);
+      return c.json({ ...r, next: rows.length === FIND_BATCH ? rows[rows.length - 1].created_at : '' });
+    }
     const list = Array.isArray(b.orders) ? b.orders.slice(0, 300) : [];
     if (!list.length) throw fail(400, 'Оберіть замовлення.');
     const rows = [];

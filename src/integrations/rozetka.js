@@ -264,6 +264,13 @@ export async function rzUnreadChats(fetchFn, token, msgType, page = 1) {
   return { chats: Array.isArray(c?.chats) ? c.chats : [], pageCount: Number(c?._meta?.pageCount) || 1 };
 }
 
+// Усі чати по замовленнях (прочитані й ні), найсвіжіші першими — щоб знати, чи писав магазин покупцю.
+export async function rzOrderChats(fetchFn, token, page = 1) {
+  const q = new URLSearchParams({ msgType: 'orders', page: String(page), sort: '-updated', expand: 'messages' });
+  const c = await getContent(fetchFn, token, `/messages/search?${q}`);
+  return { chats: Array.isArray(c?.chats) ? c.chats : [], pageCount: Number(c?._meta?.pageCount) || 1 };
+}
+
 // ---------------------------------------------------------------- повернення
 async function getJson(fetchFn, token, path) {
   const res = await send(fetchFn, path, { token });
