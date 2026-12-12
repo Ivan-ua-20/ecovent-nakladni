@@ -3,6 +3,7 @@
 import { esc, money } from '../invoice.js';
 import { $, $$, main, api, toast, modal, confirmDanger, fmtDateTime, takeHashQuery, setTabBadge } from '../core/ui.js';
 import { downloadXlsx } from '../core/xlsx.js';
+import { icon } from '../core/icons.js';
 import { fpLayout, wireFp, fpGroup, fpBtn, fpKpi } from './b2b-shared.js';
 
 const ST_CLS = { new: 'warn', updated: 'warn', confirmed: 'info', shipping: 'info', problem: 'bad', closed: 'ok', delivery_refused: 'bad', deleted: 'bad', shipped_from_rozetka: 'ok' };
@@ -18,6 +19,40 @@ function ctlWhy(o) {
   if (/не знайдено/i.test(o.crm_status || '')) return 'Не знайдено в LP-CRM (перевірте номер або передайте знову)';
   return o.crm_ttn ? `У LP-CRM інша ТТН: ${o.crm_ttn}` : 'ТТН не внесена в LP-CRM';
 }
+// Копіювання: кнопка біля поля (№, ПІБ, телефон, ТТН, рахунок, № LP-CRM…) і «усе замовлення» одним текстом.
+// Обробник один на документ (фаза перехоплення) — клік по кнопці не відкриває картку рядка.
+const cp = (v, what, { label = icon('copy'), cls = '' } = {}) => (v || v === 0 ? `<button type="button" class="ret-cp rz-cp ${cls}" data-rcp="${esc(v)}" data-rcpw="${esc(what)}" title="Копіювати ${esc(what)}" aria-label="Копіювати ${esc(what)}">${label}</button>` : '');
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* немає доступу до буфера — старий спосіб */ }
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.append(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* */ }
+  ta.remove();
+  return ok;
+}
+document.addEventListener?.('click', async (e) => {
+  const b = e.target?.closest?.('[data-rcp]');
+  if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  if (await copyText(b.dataset.rcp)) {
+    toast(`Скопійовано ${b.dataset.rcpw}${b.dataset.rcp.length < 60 ? `: ${b.dataset.rcp}` : ''}`);
+    b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 1200);
+  } else toast('Не вдалося скопіювати — виділіть текст і натисніть Ctrl+C', true);
+}, true);
+const prodText = (o) => o.products.map((p) => `${p.name || p.supplierCode} × ${p.quantity} (арт. ${p.supplierCode})`).join('; ');
+const addrText = (o) => [o.city, o.street].filter(Boolean).join(', ') + (o.address_id ? ` · відд. ${o.address_id}` : '');
+// Усе замовлення одним текстом (для месенджера, листа, LP-CRM).
+const orderText = (o) => [
+  ['№ Розетки', o.order_num], ['Дата', o.created_at ? fmtDateTime(String(o.created_at).replace(' ', 'T')) : ''], ['Клієнт', o.customer], ['Телефон', o.phone],
+  ['Адреса', addrText(o)], ['Товари', prodText(o)], ['Післяплата', o.cod ? `${money(o.cod)} грн` : ''], ['ТТН', o.ttn], ['ТТН повернення', o.return_ttn || o.ret_ttn],
+  ['Статус', o.status_name], ['Рахунок Вчасно', o.invoice_no], ['LP-CRM', o.crm_id ? `№ ${o.crm_id}` : ''],
+].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n');
+// Вибрані замовлення — таблицею (вставляється в Excel / Google Таблиці по колонках).
+const ordersTsv = (list) => [['№ Розетки', 'Дата', 'Клієнт', 'Телефон', 'Адреса', 'Товари', 'Післяплата', 'ТТН', 'ТТН повернення', 'Статус', 'Рахунок Вчасно', '№ LP-CRM'].join('\t'),
+  ...list.map((o) => [o.order_num, String(o.created_at || '').slice(0, 16), o.customer, o.phone, addrText(o), prodText(o), o.cod || '', o.ttn, o.return_ttn || o.ret_ttn || '', o.status_name, o.invoice_no, o.crm_id]
+    .map((v) => String(v ?? '').replace(/[\t\n]+/g, ' ')).join('\t'))].join('\n');
 const isCtl = () => String(globalThis.location?.hash || '').startsWith('#/rzctl');
 const isRet = (o) => !!(o.return_ttn || o.ret_ttn || o.status === 'delivery_refused' || [102, 103, 108].includes(Number(o.tracking_code)));
 const retTtn = (o) => o.return_ttn || o.ret_ttn || '';
@@ -116,16 +151,16 @@ export function createRetailPages(ctx) {
         <th>№ / дата</th><th>Клієнт</th><th class="hide-m">Товари</th><th class="r">Післяплата</th><th>Статус</th><th>ТТН</th><th>Рахунок (Вчасно)</th><th>Документи</th><th class="hide-m">LP-CRM</th></tr></thead><tbody>
         ${rows.map((o) => `<tr class="click" data-o="${esc(o.id)}">
           <td data-nosel><input type="checkbox" data-sel="${esc(o.id)}" aria-label="Обрати"></td>
-          <td><b>${esc(o.order_num || o.id.slice(0, 8))}</b><div class="small muted">${esc(fmtDateTime(o.created_at.replace(' ', 'T')))}</div>${accounts.length > 1 ? `<div class="small muted">${esc(o.account || '')}</div>` : ''}</td>
-          <td>${esc(o.customer)}<div class="small muted">${esc([o.city, o.phone].filter(Boolean).join(' · '))}</div></td>
+          <td><b>${esc(o.order_num || o.id.slice(0, 8))}</b>${cp(o.order_num, '№ замовлення')}${cp(orderText(o), 'усе замовлення', { label: '📋', cls: 'rz-cp-all' })}<div class="small muted">${esc(fmtDateTime(o.created_at.replace(' ', 'T')))}</div>${accounts.length > 1 ? `<div class="small muted">${esc(o.account || '')}</div>` : ''}</td>
+          <td>${esc(o.customer)}${cp(o.customer, 'ПІБ')}<div class="small muted">${esc(o.city || '')}${o.city && o.phone ? ' · ' : ''}${esc(o.phone || '')}${cp(o.phone, 'телефон')}</div></td>
           <td class="small hide-m">${o.products.map((p) => `${esc(p.name || p.supplierCode)} × ${p.quantity}`).join('<br>')}</td>
           <td class="r nowrap">${o.cod ? money(o.cod) : '—'}</td>
           <td><span class="badge ${ST_CLS[o.status] || ''}">${esc(o.status_name)}</span>${o.uzd_name ? `<div><span class="badge ${UZD_CLS[o.uzd_status] || ''}">${esc(o.uzd_name)}</span></div>` : ''}</td>
-          <td class="small" style="min-width:170px;max-width:250px">${o.ttn ? `<b class="nowrap">${esc(o.ttn)}</b>${o.tracking_status ? `<div class="muted">${esc(o.tracking_status)}</div>` : ''}` : '—'}${retTtn(o) || isRet(o) ? `<div class="badge ${o.ret_got_at ? 'ok' : 'bad'}">${o.ret_got_at ? '✅ повернення отримано' : '↩ повернення'}${retTtn(o) ? ` ${esc(retTtn(o))}` : ''}</div>${o.ret_status ? `<div class="muted">${esc(o.ret_status)}</div>` : ''}` : ''}</td>
-          <td class="small nowrap">${o.invoice_no ? `<b>${esc(o.invoice_no)}</b>` : '<span class="muted">—</span>'}</td>
+          <td class="small" style="min-width:170px;max-width:250px">${o.ttn ? `<b class="nowrap">${esc(o.ttn)}</b>${cp(o.ttn, 'ТТН')}${o.tracking_status ? `<div class="muted">${esc(o.tracking_status)}</div>` : ''}` : '—'}${retTtn(o) || isRet(o) ? `<div class="badge ${o.ret_got_at ? 'ok' : 'bad'}">${o.ret_got_at ? '✅ повернення отримано' : '↩ повернення'}${retTtn(o) ? ` ${esc(retTtn(o))}` : ''}</div>${cp(retTtn(o), 'ТТН повернення')}${o.ret_status ? `<div class="muted">${esc(o.ret_status)}</div>` : ''}` : ''}</td>
+          <td class="small nowrap">${o.invoice_no ? `<b>${esc(o.invoice_no)}</b>${cp(o.invoice_no, '№ рахунку')}` : '<span class="muted">—</span>'}</td>
           <td class="small" data-nosel>${o.document_link ? `<a class="badge ok" href="${esc(o.document_link)}" target="_blank" rel="noopener">📄 є</a>` : '<span class="muted">ще немає</span>'}
             ${o.docs_at ? `<div class="muted">${esc(fmtDateTime(o.docs_at))}</div>` : ''}</td>
-          <td class="small hide-m">${o.crm_id ? `№ <b>${esc(o.crm_id)}</b>` : o.crm_code ? 'передано' : '—'}${o.crm_status ? `<div><span class="badge ${o.crm_new ? 'warn' : 'info'}">${esc(o.crm_status)}</span></div>` : ''}${ctlWhy(o) ? `<div><span class="badge bad">⚠ ${esc(ctlWhy(o))}</span></div>` : ''}</td>
+          <td class="small hide-m">${o.crm_id ? `№ <b>${esc(o.crm_id)}</b>${cp(o.crm_id, '№ LP-CRM')}` : o.crm_code ? 'передано' : '—'}${o.crm_status ? `<div><span class="badge ${o.crm_new ? 'warn' : 'info'}">${esc(o.crm_status)}</span></div>` : ''}${ctlWhy(o) ? `<div><span class="badge bad">⚠ ${esc(ctlWhy(o))}</span></div>` : ''}</td>
         </tr>`).join('')}</tbody></table></div>`
         : `<div class="card empty"><div class="big">Замовлень немає</div>${filter.view || filter.q ? 'Змініть фільтр або пошук.' : 'Нові замовлення Розетки з’являються тут автоматично (вебхук) або кнопкою «Оновити з Розетки».'}</div>`}`, { summary: [VIEWS[filter.view] || statuses[filter.view] || 'Усі', filter.q].filter(Boolean).join(' · ') })}`;
     wireFp();
@@ -175,6 +210,7 @@ export function createRetailPages(ctx) {
         <button class="btn sm" data-b="mark">🏷 Маркування (PDF)</button>
         ${can('retail.edit') ? '<button class="btn sm" data-b="crm">➕ У LP-CRM</button><button class="btn sm" data-b="find">🔗 Знайти в LP-CRM</button>' : ''}
         ${can('retail.edit') && filter.view === 'ret_wait' ? '<button class="btn sm" data-b="retgot">📦 Повернення отримано</button>' : ''}
+        <button class="btn sm" data-b="_copy" title="Таблицею: вставляється в Excel / Google Таблиці по колонках">📋 Копіювати</button><button class="btn sm" data-b="_copyttn">📋 ТТН</button>
         <button class="btn sm" data-b="_clear">Зняти вибір</button>` : '';
       $$('[data-b]', bar).forEach((b) => (b.onclick = () => run(b.dataset.b)));
       const all = $('#rzAll');
@@ -190,6 +226,13 @@ export function createRetailPages(ctx) {
     };
     async function run(k) {
       const ids = sel();
+      if (k === '_copy' || k === '_copyttn') {
+        const list = ids.map((id) => byId.get(id)).filter(Boolean);
+        const text = k === '_copy' ? ordersTsv(list) : [...new Set(list.map((o) => o.ttn).filter(Boolean))].join('\n');
+        if (!text) { toast('У вибраних замовленнях немає ТТН', true); return; }
+        toast(await copyText(text) ? (k === '_copy' ? `Скопійовано замовлень: ${list.length} — вставте в Excel або Google Таблиці` : `Скопійовано ТТН: ${text.split('\n').length}`) : 'Не вдалося скопіювати', !text);
+        return;
+      }
       if (k === '_clear') { $$('[data-sel]').forEach((x) => { x.checked = false; }); draw(); return; }
       if (k === 'find') return findCrm(ids);
       if (k === 'mark') {
@@ -293,18 +336,19 @@ export function createRetailPages(ctx) {
     const unitSeats = (p) => (p.own_seats?.length ? p.own_seats : p.cargoSeats);
     let seats = o.products.flatMap((p) => Array.from({ length: p.quantity }, () => unitSeats(p).map((s) => ({ ...s })))).flat();
     const m = modal(`Розетка ${o.order_num || ''}`, `<div class="form-stack">
+        <div class="btn-row" style="align-items:center"><span class="small muted">№ ${esc(o.order_num || '')}${cp(o.order_num, '№ замовлення')}</span><button type="button" class="btn sm" data-rcp="${esc(orderText(o))}" data-rcpw="усе замовлення" title="№, клієнт, телефон, адреса, товари, ТТН, рахунок, LP-CRM — одним текстом">📋 Копіювати все</button></div>
         ${stepsHtml(o)}
-        <div class="grid2"><div><b>${esc(o.customer)}</b><div class="small">${esc(o.phone)}</div><div class="small">${esc([o.city, o.street].filter(Boolean).join(', '))}${o.address_id ? ` · відд. ${esc(o.address_id)}` : ''}</div>
+        <div class="grid2"><div><b>${esc(o.customer)}</b>${cp(o.customer, 'ПІБ')}<div class="small">${esc(o.phone)}${cp(o.phone, 'телефон')}</div><div class="small">${esc(addrText(o))}${cp(addrText(o), 'адресу')}</div>
             <div class="small muted">${esc([o.delivery_type, o.delivery_company].filter(Boolean).join(' · '))}${o.cod ? ` · післяплата <b>${money(o.cod)} грн</b>` : ''}</div></div>
           <div><span class="badge ${ST_CLS[o.status] || ''}">${esc(o.status_name)}</span> ${o.uzd_name ? `<span class="badge ${UZD_CLS[o.uzd_status] || ''}">${esc(o.uzd_name)}</span>` : ''}
-            <div class="small">ТТН: ${o.ttn ? `<b>${esc(o.ttn)}</b>${o.tracking_status ? ` · ${esc(o.tracking_status)}` : ''}` : '—'}</div>
-            <div class="small">Документи: ${o.document_link ? `<a href="${esc(o.document_link)}" target="_blank" rel="noopener">📄 відкрити</a>` : 'ще немає'}${o.docs_at ? ` · з ${esc(fmtDateTime(o.docs_at))}` : ''}${o.invoice_no ? ` · рахунок Вчасно № ${esc(o.invoice_no)}` : ''}</div>
-            <div class="small">LP-CRM: ${o.crm_id ? `№ <b>${esc(o.crm_id)}</b>` : o.crm_code ? 'передано' : '—'}${o.crm_status ? ` · ${esc(o.crm_status)}` : ''}</div>
+            <div class="small">ТТН: ${o.ttn ? `<b>${esc(o.ttn)}</b>${cp(o.ttn, 'ТТН')}${o.tracking_status ? ` · ${esc(o.tracking_status)}` : ''}` : '—'}</div>
+            <div class="small">Документи: ${o.document_link ? `<a href="${esc(o.document_link)}" target="_blank" rel="noopener">📄 відкрити</a>` : 'ще немає'}${o.docs_at ? ` · з ${esc(fmtDateTime(o.docs_at))}` : ''}${o.invoice_no ? ` · рахунок Вчасно № ${esc(o.invoice_no)}${cp(o.invoice_no, '№ рахунку')}` : ''}</div>
+            <div class="small">LP-CRM: ${o.crm_id ? `№ <b>${esc(o.crm_id)}</b>${cp(o.crm_id, '№ LP-CRM')}` : o.crm_code ? 'передано' : '—'}${o.crm_status ? ` · ${esc(o.crm_status)}` : ''}</div>
             ${edit ? `<div class="btn-row" style="margin-top:4px"><input id="omCrmNo" value="${esc(o.crm_id || '')}" placeholder="№ замовлення в LP-CRM" inputmode="numeric" style="max-width:170px" aria-label="Номер замовлення в LP-CRM">
               <button type="button" class="btn sm" id="omLink">${o.crm_id || o.crm_code ? 'Змінити' : '🔗 Прив’язати'}</button>${o.crm_id || o.crm_code ? '<button type="button" class="btn sm danger" id="omUnlink">Відв’язати</button>' : ''}</div>` : ''}
             ${o.note ? `<div class="small muted">${esc(o.note)}</div>` : ''}</div></div>
         <table class="list"><thead><tr><th>Товар</th><th class="r">К-сть</th><th class="r">Ціна закупівлі</th><th>Товар LP-CRM</th>${o.sn_required ? '<th>Серійні номери</th>' : ''}</tr></thead><tbody>
-          ${o.products.map((p) => `<tr><td>${esc(p.name || '—')}<div class="small muted">арт. ${esc(p.supplierCode)}${p.rzCode ? ` · код Розетки ${esc(p.rzCode)}` : ''}</div></td>
+          ${o.products.map((p) => `<tr><td>${esc(p.name || '—')}${cp(p.name, 'назву товару')}<div class="small muted">арт. ${esc(p.supplierCode)}${cp(p.supplierCode, 'артикул')}${p.rzCode ? ` · код Розетки ${esc(p.rzCode)}` : ''}</div></td>
             <td class="r">${p.quantity}${p.confirmedQuantity != null && p.confirmedQuantity !== p.quantity ? `<div class="small muted">підтв. ${p.confirmedQuantity}</div>` : ''}</td>
             <td class="r">${p.purchase_price ? money(p.purchase_price) : '<span class="badge bad">немає</span>'}</td>
             <td class="small">${p.product_id ? `ID ${p.product_id}` : '<span class="badge bad">не зіставлено</span>'}</td>
