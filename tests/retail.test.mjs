@@ -449,6 +449,38 @@ assert.equal((await send('POST', '/api/rzs/products/import', CSV, { ...VH, 'Cont
   await raw.run(`DELETE FROM rzs_orders WHERE id LIKE 'an-%'`);
 }
 
+// ---------- 9в. Контроль LP-CRM за ТТН: немає в LP-CRM або в LP-CRM порожня / інша ТТН (статус LP-CRM не важить) ----------
+{
+  const day = new Date(Date.now() - 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
+  const mk = (id, ttn, crmCode, st = 'shipping') => [`INSERT INTO rzs_orders (id, account_id, order_num, status, created_at, ttn, crm_code, crm_id, products) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]')`,
+    [id, acc.id, id, st, `${day} 09:00:00`, ttn, crmCode, crmCode ? crmCode.slice(-5) : '']];
+  await raw.run(`DELETE FROM rzs_orders WHERE crm_code IN ('1761400000000111', '1761400000000222')`);
+  await raw.batch([
+    mk('ctl-ok', '2040 0558 101410', '1761400000000111'), // у LP-CRM та сама ТТН (пробіли не важать)
+    mk('ctl-nottn', '20451111111111', '1761400000000222'), // у LP-CRM замовлення є, але ТТН не внесена
+    mk('ctl-nocrm', '20459999999998', ''), // немає в LP-CRM
+    mk('ctl-nottn-yet', '', ''), // ТТН ще немає — не контролюємо
+    mk('ctl-del', '20459999999997', '', 'deleted'), // видалене — не контролюємо
+  ]);
+  const ids = async () => (await req('GET', '/api/rzs/orders?status=ctl')).rows.map((r) => r.id).filter((x) => x.startsWith('ctl-')).sort();
+  assert.deepEqual(await ids(), ['ctl-nocrm'], 'до перевірки в LP-CRM — лише ті, яких немає в LP-CRM');
+  const chk = await req('POST', '/api/rzs/control-check', {});
+  assert.ok(chk.checked >= 2, 'ТТН прив’язаних замовлень перечитано з LP-CRM');
+  assert.equal((await raw.get(`SELECT crm_ttn FROM rzs_orders WHERE id = 'ctl-ok'`)).crm_ttn, '20400558101410');
+  assert.deepEqual(await ids(), ['ctl-nocrm', 'ctl-nottn']);
+  const list = await req('GET', '/api/rzs/orders');
+  assert.equal(list.counts.ctl, (await req('GET', '/api/rzs/control-count')).n, 'лічильник вкладки = кількість у списку');
+  assert.ok(list.counts.ctl >= 2);
+  assert.ok((await req('GET', '/api/rzs/control-count', undefined, VH)).n >= 2, 'лічильник бачить і перегляд');
+  // У LP-CRM внесли ТТН — після перевірки замовлення зникає з контролю.
+  CRM.get('1761400000000222').ttn = '20451111111111';
+  await raw.run(`UPDATE rzs_orders SET crm_checked_at = '' WHERE id = 'ctl-nottn'`);
+  await req('POST', '/api/rzs/control-check', {});
+  assert.deepEqual(await ids(), ['ctl-nocrm']);
+  CRM.get('1761400000000222').ttn = '';
+  await raw.run(`DELETE FROM rzs_orders WHERE id LIKE 'ctl-%'`);
+}
+
 // ---------- 10. Новий пароль вебхука, видалення ----------
 await req('PUT', `/api/rzs/accounts/${acc.id}`, { new_hook_pass: true });
 assert.equal((await send('POST', `/api/rzs/hook/${acc.id}`, '{}', basic(hook.user, hook.pass))).status, 401, 'старий пароль більше не діє');

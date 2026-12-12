@@ -97,6 +97,7 @@ const SECTIONS = [
   ] },
   { id: 'retail', label: 'Рітейл', perm: 'retail.view', home: 'rzorders', tabs: [
     { id: 'rzorders', label: 'Розетка' },
+    { id: 'rzctl', label: 'Контроль LP-CRM' },
     { id: 'rzan', label: 'Аналітика' },
     { id: 'rzproducts', label: 'Розетка: товари й ціни', perm: 'refs.edit' },
     { id: 'rzpricelog', label: 'Журнал змін цін', perm: 'refs.edit' },
@@ -123,6 +124,8 @@ const SECTIONS = [
   ] },
 ];
 const visibleTabs = (sec) => sec.tabs.filter((t) => !t.perm || can(t.perm));
+// Вкладки, що світяться червоним, коли лічильник не нуль.
+const ALERT_TABS = ['rzctl'];
 const sectionOf = (routeId) => SECTIONS.find((sec) => sec.tabs.some((t) => t.id === routeId)) || SECTIONS[0];
 // Перша доступна вкладка (партнер — «Каталог», решта — «Формування»).
 const homeRoute = () => {
@@ -140,7 +143,7 @@ function renderNav(active = 'invoice') {
   $('.topbar').innerHTML = `
     <div class="brand"><span class="brand-mark"></span>${u?.role === 'partner' ? 'Ековент B2B' : 'Накладні'}</div>
     <nav class="main-tabs" aria-label="Розділи">
-      ${secs.map((sec) => `<a href="#/${homeOf(sec)}" class="${sec.id === cur.id ? 'active' : ''}">${esc(sec.label)}</a>`).join('')}
+      ${secs.map((sec) => `<a href="#/${homeOf(sec)}" data-sec="${sec.id}" class="${sec.id === cur.id ? 'active' : ''}">${esc(sec.label)}${sec.id === 'retail' && tabBadges.rzctl ? ` <b class="tab-dot" title="Контроль LP-CRM: потребують дій">${tabBadges.rzctl}</b>` : ''}</a>`).join('')}
     </nav>
     ${u?.role !== 'partner' ? `<div class="gsearch" role="search">
       <label class="sr-only" for="gQ">Пошук по сайту</label>
@@ -154,10 +157,12 @@ function renderNav(active = 'invoice') {
     </div>`;
   const tabs = visibleTabs(cur);
   $('.subnav').innerHTML = tabs.length > 1
-    ? tabs.map((t) => `<a href="#/${t.id}" class="${t.id === active ? 'active' : ''}">${esc(t.label)}${tabBadges[t.id] ? ` <b class="tab-dot">${tabBadges[t.id]}</b>` : ''}</a>`).join('')
+    ? tabs.map((t) => `<a href="#/${t.id}" class="${t.id === active ? 'active' : ''} ${ALERT_TABS.includes(t.id) && tabBadges[t.id] ? 'tab-alert' : ''}">${esc(t.label)}${tabBadges[t.id] ? ` <b class="tab-dot">${tabBadges[t.id]}</b>` : ''}</a>`).join('')
     : '';
   $('.subnav').hidden = tabs.length <= 1;
   // непрочитані новини — лічильник біля вкладки «Новини» (один раз після входу; далі оновлює сторінка новин)
+  // «Контроль LP-CRM» у Рітейлі: червоний лічильник замовлень без LP-CRM / без ТТН у LP-CRM (один раз при вході в розділ; далі оновлює список)
+  if (can('retail.view') && !can('b2b.partner') && !('rzctl' in tabBadges)) { tabBadges.rzctl = 0; api('GET', '/api/rzs/control-count').then((r) => setTabBadge('rzctl', r.n)).catch(() => {}); }
   if (can('b2b.partner') && !('pnews' in tabBadges)) { tabBadges.pnews = 0; api('GET', '/api/b2b/p/news/unread').then((r) => setTabBadge('pnews', r.n)).catch(() => {}); }
   $('#navOut').onclick = async (e) => {
     e.preventDefault();
@@ -399,6 +404,7 @@ const routes = {
   mpads: (id) => viewMpAds(id),
   mpepcads: (id) => viewMpEpcAds(id),
   rzorders: () => RETAIL.viewOrders(),
+  rzctl: () => RETAIL.viewControl(),
   rzproducts: () => RETAIL.viewProducts(),
   rzsettings: () => RETAIL.viewSettings(),
   rzpricelog: () => RETAIL.viewPriceLog(),
@@ -558,6 +564,8 @@ const reloadIfNew = () => {
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
 setInterval(checkVersion, 5 * 60 * 1000)?.unref?.(); // unref — лише в Node (тест ui-smoke): таймер не тримає процес
+// Лічильник «Контроль LP-CRM» оновлюється кожні 5 хв, поки сайт відкрито (фонова перевірка в LP-CRM — раз на 10 хв).
+setInterval(() => { if (boot?.user && can('retail.view') && !can('b2b.partner') && document.visibilityState !== 'hidden') api('GET', '/api/rzs/control-count').then((r) => setTabBadge('rzctl', r.n)).catch(() => {}); }, 5 * 60 * 1000)?.unref?.();
 checkVersion();
 
 async function start() {

@@ -31,9 +31,13 @@ export const main = $('#main');
 export const tabBadges = {};
 export function setTabBadge(id, n) {
   tabBadges[id] = Number(n) || 0;
+  // «Контроль LP-CRM» — лічильник і на пункті розділу «Рітейл» у верхньому меню.
+  const sec = id === 'rzctl' && document.querySelector('[data-sec="retail"]');
+  if (sec) { sec.querySelector('.tab-dot')?.remove(); if (tabBadges[id]) sec.insertAdjacentHTML('beforeend', ` <b class="tab-dot" title="Контроль LP-CRM: потребують дій">${tabBadges[id]}</b>`); }
   const a = document.querySelector(`.subnav a[href="#/${id}"]`);
   if (!a) return;
   a.querySelector('.tab-dot')?.remove();
+  if (id === 'rzctl') a.classList.toggle('tab-alert', !!tabBadges[id]);
   if (tabBadges[id]) a.insertAdjacentHTML('beforeend', ` <b class="tab-dot">${tabBadges[id]}</b>`);
 }
 export const MASK = '••••••';
