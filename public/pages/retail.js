@@ -15,6 +15,7 @@ function ctlWhy(o) {
   if (!o.ttn || o.status === 'deleted') return '';
   if (!o.crm_id && !o.crm_code) return 'Не додано в LP-CRM';
   if (!o.crm_checked_at || normT(o.crm_ttn) === normT(o.ttn)) return '';
+  if (/не знайдено/i.test(o.crm_status || '')) return 'Не знайдено в LP-CRM (перевірте номер або передайте знову)';
   return o.crm_ttn ? `У LP-CRM інша ТТН: ${o.crm_ttn}` : 'ТТН не внесена в LP-CRM';
 }
 const isCtl = () => String(globalThis.location?.hash || '').startsWith('#/rzctl');
