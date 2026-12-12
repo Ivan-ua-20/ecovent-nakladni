@@ -244,6 +244,12 @@ let rh = (await req(`/api/mp/ads/campaigns/10?account=1&${P}`)).j.items.find((x)
 assert.deepEqual(rh.map((h) => [h.at.slice(11, 16), h.prev, h.rate, h.by]), [['13:10', 7.25, 6.5, ''], ['13:05', 6.5, 7.25, 'owner'], ['12:30', null, 6.5, '']]);
 await req(`/api/mp/ads/campaigns/10?account=1&${P}`);
 assert.equal((await db.get(`SELECT COUNT(*) AS n FROM mp_ads_rates WHERE ad_id = 1`)).n, 3, 'без змін — нових записів немає');
+// список кампаній: «Ставки змінено» — остання зміна ставки товарів кампанії (перше спостереження не рахується)
+{
+  const rc = (await req(`/api/mp/ads/campaigns?account=1&${P}`)).j.campaigns.find((x) => x.id === 10).rates_changed;
+  assert.deepEqual([rc.at.slice(11, 16), rc.n, rc.by, rc.prev, rc.rate], ['13:10', 1, '', 7.25, 6.5], 'остання зміна — у кабінеті Розетки, 7,25 → 6,5');
+  assert.equal((await req(`/api/mp/ads/campaigns?account=1&status=exhausted&${P}`)).status, 200, 'фільтр «бюджет закінчився» — ті самі активні кампанії');
+}
 NOW = Date.parse('2026-11-28T10:00:00Z');
 await post('/api/mp/ads/items/2', { account: 1, campaign: 10, status: 'paused' });
 [path, body] = puts.at(-1);
