@@ -42,7 +42,8 @@ document.addEventListener?.('click', async (e) => {
   } else toast('Не вдалося скопіювати — виділіть текст і натисніть Ctrl+C', true);
 }, true);
 const prodText = (o) => o.products.map((p) => `${p.name || p.supplierCode} × ${p.quantity} (арт. ${p.supplierCode})`).join('; ');
-const addrText = (o) => [o.city, o.street].filter(Boolean).join(', ') + (o.address_id ? ` · відд. ${o.address_id}` : '');
+// Код відділення з Розетки інколи — внутрішній ідентифікатор НП (UUID): людині він не потрібен, показуємо лише короткий номер.
+const addrText = (o) => [o.city, o.street].filter(Boolean).join(', ') + (o.address_id && !/^[0-9a-f-]{20,}$/i.test(o.address_id) ? ` · відд. ${o.address_id}` : '');
 // Усе замовлення одним текстом (для месенджера, листа, LP-CRM).
 const orderText = (o) => [
   ['№ Розетки', o.order_num], ['Дата', o.created_at ? fmtDateTime(String(o.created_at).replace(' ', 'T')) : ''], ['Клієнт', o.customer], ['Телефон', o.phone],
