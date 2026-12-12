@@ -82,6 +82,8 @@ export function mountAuth(app, { db, runCleanup, onCleanup }) {
     if (c.req.path.startsWith('/api/v1/')) return next();
     // /api/mcp — доступ для Claude (MCP): вхід ключем ecm_… перевіряє сам модуль (mcp/index.js).
     if (c.req.path === '/api/mcp') return next();
+    // /api/epc-ads-drop — програма «папка на ПК» (реклама Епіцентру): ключ epa_… перевіряє сам маршрут (market/epcads.js).
+    if (c.req.path === '/api/epc-ads-drop') return next();
     // /api/public/* і /api/n/* — публічні новини B2B (лише статті з позначкою «Публічна», без цін партнерів).
     if (c.req.path.startsWith('/api/public/') || c.req.path.startsWith('/api/n/')) return next();
     if (c.req.path.startsWith('/api/auth/') || c.req.path === '/api/odb/hook' || c.req.path === '/api/tg/hook' || c.req.path.startsWith('/api/cron/') || c.req.path.startsWith('/api/rzs/hook/')) return next();

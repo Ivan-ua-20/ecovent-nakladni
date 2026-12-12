@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'market',
-  version: 20,
+  version: 21,
   tables: [
   // Реклама Розетки: товари (оголошення), прибрані зі списку кампанії в сервісі (у Розетці — на паузі / завершені / як є).
   `CREATE TABLE IF NOT EXISTS mp_ads_hidden (
@@ -186,6 +186,16 @@ export const schema = {
     items TEXT DEFAULT '[]'
   )`,
   `CREATE INDEX IF NOT EXISTS mp_epc_ads_upload_c ON mp_epc_ads_upload (account_id, campaign_id, period_to)`,
+  // Ключі програми «папка на ПК» (лише надсилання файлів статистики Epicentr Ads у свій магазин). Зберігаємо хеш, не ключ.
+  `CREATE TABLE IF NOT EXISTS mp_epc_ads_keys (
+    hash TEXT PRIMARY KEY,
+    account_id INTEGER NOT NULL,
+    prefix TEXT DEFAULT '',
+    created_at TEXT DEFAULT '',
+    by TEXT DEFAULT '',
+    used_at TEXT DEFAULT '',
+    revoked_at TEXT DEFAULT ''
+  )`,
   ],
   // після додавання колонок: дублі (кілька замовлень одного покупця) — пошук за останніми 9 цифрами телефону й за активними
   after: [

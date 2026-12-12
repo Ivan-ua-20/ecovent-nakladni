@@ -2086,6 +2086,7 @@ var WRITE_BLOCKED = [
   "/api/users",
   "/api/admin/",
   "/api/jobs/key",
+  "/api/mp/epc-ads/keys",
   "/api/lpcrm/proxy-test",
   "/api/tg/me",
   "/api/tg/link",
@@ -2446,6 +2447,7 @@ function mountAuth(app, { db, runCleanup, onCleanup }) {
   app.use("/api/*", async (c, next) => {
     if (c.req.path.startsWith("/api/v1/")) return next();
     if (c.req.path === "/api/mcp") return next();
+    if (c.req.path === "/api/epc-ads-drop") return next();
     if (c.req.path.startsWith("/api/public/") || c.req.path.startsWith("/api/n/")) return next();
     if (c.req.path.startsWith("/api/auth/") || c.req.path === "/api/odb/hook" || c.req.path === "/api/tg/hook" || c.req.path.startsWith("/api/cron/") || c.req.path.startsWith("/api/rzs/hook/")) return next();
     const user = c.env?.[API_USER] || await sessionUser(c);
@@ -22220,6 +22222,7 @@ var r24 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 var kyivDay3 = (ms = Date.now()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(new Date(ms));
 var EPC_NOT_SALE = ["canceled", "canceled_by_merchant", "returned", "return_requested", "completed_merchant_rejection", "closed_merchant_rejection"];
 var MAX_TEXT2 = 2e6;
+var sha2564 = async (s3) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s3)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 var numOf2 = (v) => {
   const s3 = String(v ?? "").replace(/\s|грн\.?|₴/gi, "").replace(",", ".");
   const n = Number(s3);
@@ -22393,8 +22396,8 @@ function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
       campaigns: camps.map((k) => {
         const u = by.get(k.id);
         if (!u) return { ...k, upload: null };
-        const r = compute(u, lines.filter((l) => l.day >= u.period_from && l.day <= u.period_to));
-        return { ...k, upload: upRow(u), stat: r.campaign, items: r.items.length };
+        const r = compute(u, u.period_from ? lines.filter((l) => l.day >= u.period_from && l.day <= u.period_to) : []);
+        return { ...k, upload: upRow(u), stat: r.campaign, items: r.items.length, need_start: !k.start };
       })
     });
   });
@@ -22409,7 +22412,7 @@ function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
     const at = list.findIndex((u2) => u2.id === pick2);
     if (at < 0) throw fail(404, "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
     const u = await db.get(`SELECT * FROM mp_epc_ads_upload WHERE id = ?`, [pick2]);
-    const r = compute(u, await orderLines(acc, u.period_from, u.period_to));
+    const r = compute(u, u.period_from ? await orderLines(acc, u.period_from, u.period_to) : []);
     let delta = null;
     const prevRow = list.slice(at + 1).find((p) => p.period_to < u.period_to);
     if (prevRow) {
@@ -22431,6 +22434,7 @@ function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
       orders_from: await firstOrder(acc),
       today: kyivDay3(now()),
       campaign: { ...r.campaign, id: camp.id, title: camp.title, start: camp.start },
+      need_start: !camp.start,
       items: r.items,
       upload: upRow(u),
       uploads: list.map(upRow),
@@ -22445,19 +22449,8 @@ function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
     const last = known ? await db.get(`SELECT period_to FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? ORDER BY period_to DESC LIMIT 1`, [acc.id, campaign.id]) : null;
     return c.json({ campaign, items: items.length, no_code: items.filter((x) => !x.code).length, start: known?.start || "", last_to: last?.period_to || "", today: kyivDay3(now()) });
   });
-  app.post("/api/mp/epc-ads/upload", async (c) => {
-    const b = await c.req.json().catch(() => ({}));
-    const acc = await accFor(c, b.account, "market.edit");
-    const { campaign, items } = parseEpcAdsCsv(b.text);
-    const today3 = kyivDay3(now());
-    const to = DAY_RE2.test(String(b.to || "")) ? String(b.to) : today3;
-    if (to > today3) throw fail(400, "\u0414\u0430\u0442\u0430 \xAB\u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430\xBB \u043D\u0435 \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u0432 \u043C\u0430\u0439\u0431\u0443\u0442\u043D\u044C\u043E\u043C\u0443.");
+  async function saveUpload(acc, { campaign, items }, { start, to, by, user, how }) {
     const known = await campOf(acc, campaign.id);
-    const asked = DAY_RE2.test(String(b.start || "")) ? String(b.start) : "";
-    const start = known?.start && !b.change_start ? known.start : asked;
-    if (!start) throw fail(400, `\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0443 \u043F\u043E\u0447\u0430\u0442\u043A\u0443 \u0440\u0435\u043A\u043B\u0430\u043C\u0438 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \xAB${campaign.title || campaign.id}\xBB \u2014 \u0446\u0435 \u043F\u0435\u0440\u0448\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F, \u0434\u0430\u043B\u0456 \u0434\u0430\u0442\u0430 \u0437\u0430\u043F\u0430\u043C'\u044F\u0442\u0430\u0454\u0442\u044C\u0441\u044F.`);
-    if (start > to) throw fail(400, "\u0414\u0430\u0442\u0430 \u043F\u043E\u0447\u0430\u0442\u043A\u0443 \u0440\u0435\u043A\u043B\u0430\u043C\u0438 \u043F\u0456\u0437\u043D\u0456\u0448\u0430 \u0437\u0430 \u0434\u0430\u0442\u0443 \xAB\u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430\xBB.");
-    const user = c.get("user");
     const iso = new Date(now()).toISOString();
     const dup = await db.get(`SELECT id FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? AND period_to = ?`, [acc.id, campaign.id, to]);
     await db.batch([
@@ -22468,17 +22461,93 @@ function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
       ],
       dup ? [
         `UPDATE mp_epc_ads_upload SET period_from = ?, uploaded_at = ?, by = ?, campaign = ?, items = ? WHERE id = ?`,
-        [start, iso, user?.name || user?.login || "", JSON.stringify(campaign), JSON.stringify(items), dup.id]
+        [start, iso, by, JSON.stringify(campaign), JSON.stringify(items), dup.id]
       ] : [
         `INSERT INTO mp_epc_ads_upload (account_id, campaign_id, period_from, period_to, uploaded_at, by, campaign, items) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [acc.id, campaign.id, start, to, iso, user?.name || user?.login || "", JSON.stringify(campaign), JSON.stringify(items)]
+        [acc.id, campaign.id, start, to, iso, by, JSON.stringify(campaign), JSON.stringify(items)]
       ],
       // дату старту змінили — у всіх завантаженнях кампанії період рахуємо від нової
-      ...known?.start && known.start !== start ? [[`UPDATE mp_epc_ads_upload SET period_from = ? WHERE account_id = ? AND campaign_id = ?`, [start, acc.id, campaign.id]]] : []
+      ...(known?.start || "") !== start ? [[`UPDATE mp_epc_ads_upload SET period_from = ? WHERE account_id = ? AND campaign_id = ?`, [start, acc.id, campaign.id]]] : []
     ]);
     const saved = dup?.id || (await db.get(`SELECT id FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? AND period_to = ? ORDER BY id DESC LIMIT 1`, [acc.id, campaign.id, to]))?.id;
-    await logAudit(db, { user, kind: "epc-ads", refId: `${acc.id}:${campaign.id}`, action: `\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443: \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0443 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \xAB${campaign.title}\xBB \u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430 ${to} (\u0441\u0442\u0430\u0440\u0442 ${start}, \u0442\u043E\u0432\u0430\u0440\u0456\u0432 ${items.length})` }).catch(() => 0);
-    return c.json({ ok: true, campaign: campaign.id, upload: saved, start, to, replaced: Boolean(dup) });
+    await logAudit(db, {
+      user,
+      kind: "epc-ads",
+      refId: `${acc.id}:${campaign.id}`,
+      action: `\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443${how}: \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0443 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \xAB${campaign.title}\xBB \u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430 ${to} (${start ? `\u0441\u0442\u0430\u0440\u0442 ${start}` : "\u0434\u0430\u0442\u0430 \u0441\u0442\u0430\u0440\u0442\u0443 \u0449\u0435 \u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u0430"}, \u0442\u043E\u0432\u0430\u0440\u0456\u0432 ${items.length})`
+    }).catch(() => 0);
+    return { ok: true, campaign: campaign.id, upload: saved, start, to, replaced: Boolean(dup), need_start: !start };
+  }
+  app.post("/api/mp/epc-ads/upload", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accFor(c, b.account, "market.edit");
+    const parsed = parseEpcAdsCsv(b.text);
+    const today3 = kyivDay3(now());
+    const to = DAY_RE2.test(String(b.to || "")) ? String(b.to) : today3;
+    if (to > today3) throw fail(400, "\u0414\u0430\u0442\u0430 \xAB\u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430\xBB \u043D\u0435 \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u0432 \u043C\u0430\u0439\u0431\u0443\u0442\u043D\u044C\u043E\u043C\u0443.");
+    const known = await campOf(acc, parsed.campaign.id);
+    const asked = DAY_RE2.test(String(b.start || "")) ? String(b.start) : "";
+    const start = known?.start && !b.change_start ? known.start : asked;
+    if (!start) throw fail(400, `\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0443 \u043F\u043E\u0447\u0430\u0442\u043A\u0443 \u0440\u0435\u043A\u043B\u0430\u043C\u0438 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \xAB${parsed.campaign.title || parsed.campaign.id}\xBB \u2014 \u0446\u0435 \u043F\u0435\u0440\u0448\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F, \u0434\u0430\u043B\u0456 \u0434\u0430\u0442\u0430 \u0437\u0430\u043F\u0430\u043C'\u044F\u0442\u0430\u0454\u0442\u044C\u0441\u044F.`);
+    if (start > to) throw fail(400, "\u0414\u0430\u0442\u0430 \u043F\u043E\u0447\u0430\u0442\u043A\u0443 \u0440\u0435\u043A\u043B\u0430\u043C\u0438 \u043F\u0456\u0437\u043D\u0456\u0448\u0430 \u0437\u0430 \u0434\u0430\u0442\u0443 \xAB\u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430\xBB.");
+    const user = c.get("user");
+    return c.json(await saveUpload(acc, parsed, { start, to, by: user?.name || user?.login || "", user, how: "" }));
+  });
+  app.post("/api/mp/epc-ads/:id{[0-9]+}/start", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accFor(c, b.account, "market.edit");
+    const camp = await campOf(acc, c.req.param("id"));
+    if (!camp) throw fail(404, "\u041A\u0430\u043C\u043F\u0430\u043D\u0456\u044E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
+    const start = String(b.start || "");
+    if (!DAY_RE2.test(start)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0443 \u0441\u0442\u0430\u0440\u0442\u0443 \u0440\u0435\u043A\u043B\u0430\u043C\u0438.");
+    const first = await db.get(`SELECT MIN(period_to) AS d FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ?`, [acc.id, camp.id]);
+    if (first?.d && start > first.d) throw fail(400, `\u0414\u0430\u0442\u0430 \u0441\u0442\u0430\u0440\u0442\u0443 \u043F\u0456\u0437\u043D\u0456\u0448\u0430 \u0437\u0430 \u043F\u0435\u0440\u0448\u0438\u0439 \u0444\u0430\u0439\u043B \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 (\u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430 ${first.d}).`);
+    await db.batch([
+      [`UPDATE mp_epc_ads_camp SET start_date = ?, updated_at = ? WHERE account_id = ? AND campaign_id = ?`, [start, new Date(now()).toISOString(), acc.id, camp.id]],
+      [`UPDATE mp_epc_ads_upload SET period_from = ? WHERE account_id = ? AND campaign_id = ?`, [start, acc.id, camp.id]]
+    ]);
+    await logAudit(db, { user: c.get("user"), kind: "epc-ads", refId: `${acc.id}:${camp.id}`, action: `\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443: \u0434\u0430\u0442\u0430 \u0441\u0442\u0430\u0440\u0442\u0443 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \xAB${camp.title}\xBB \u2014 ${start}${camp.start ? ` (\u0431\u0443\u043B\u043E ${camp.start})` : ""}` }).catch(() => 0);
+    return c.json({ ok: true, start });
+  });
+  app.get("/api/mp/epc-ads/keys", async (c) => {
+    const acc = await accFor(c, c.req.query("account"), "api");
+    const rows = await db.all(`SELECT prefix, created_at, by, used_at FROM mp_epc_ads_keys WHERE account_id = ? AND revoked_at = '' ORDER BY created_at DESC`, [acc.id]);
+    return c.json({ keys: rows });
+  });
+  app.post("/api/mp/epc-ads/keys", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accFor(c, b.account, "api");
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    const key2 = `epa_${[...bytes].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+    const user = c.get("user");
+    await db.run(
+      `INSERT INTO mp_epc_ads_keys (hash, account_id, prefix, created_at, by, used_at, revoked_at) VALUES (?, ?, ?, ?, ?, '', '')`,
+      [await sha2564(key2), acc.id, key2.slice(0, 10), new Date(now()).toISOString(), user?.name || user?.login || ""]
+    );
+    await logAudit(db, { user, kind: "epc-ads", refId: `${acc.id}:key`, action: `\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443: \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E \u043A\u043B\u044E\u0447 \u0434\u043B\u044F \u043F\u0430\u043F\u043A\u0438 \u043D\u0430 \u041F\u041A (${key2.slice(0, 10)}\u2026)` }).catch(() => 0);
+    return c.json({ key: key2, prefix: key2.slice(0, 10) });
+  });
+  app.delete("/api/mp/epc-ads/keys/:prefix", async (c) => {
+    const acc = await accFor(c, c.req.query("account"), "api");
+    const r = await db.run(`UPDATE mp_epc_ads_keys SET revoked_at = ? WHERE account_id = ? AND prefix = ? AND revoked_at = ''`, [new Date(now()).toISOString(), acc.id, c.req.param("prefix")]);
+    if (!r.changes) throw fail(404, "\u041A\u043B\u044E\u0447 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
+    await logAudit(db, { user: c.get("user"), kind: "epc-ads", refId: `${acc.id}:key`, action: `\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443: \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u043E \u043A\u043B\u044E\u0447 \u043F\u0430\u043F\u043A\u0438 \u043D\u0430 \u041F\u041A (${c.req.param("prefix")}\u2026)` }).catch(() => 0);
+    return c.json({ ok: true });
+  });
+  app.post("/api/epc-ads-drop", async (c) => {
+    const key2 = String(c.req.header("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    const k = /^epa_[0-9a-f]{48}$/.test(key2) ? await db.get(`SELECT * FROM mp_epc_ads_keys WHERE hash = ? AND revoked_at = ''`, [await sha2564(key2)]) : null;
+    if (!k) throw fail(401, "\u041A\u043B\u044E\u0447 \u043F\u0430\u043F\u043A\u0438 \u043D\u0435\u0434\u0456\u0439\u0441\u043D\u0438\u0439 \u0430\u0431\u043E \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u0438\u0439 \u2014 \u0441\u0442\u0432\u043E\u0440\u0456\u0442\u044C \u043D\u043E\u0432\u0438\u0439 \u043D\u0430 \u0441\u0442\u043E\u0440\u0456\u043D\u0446\u0456 \xAB\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443\xBB.");
+    const acc = await accOf("epc", k.account_id);
+    const b = await c.req.json().catch(() => ({}));
+    const parsed = parseEpcAdsCsv(b.text);
+    const today3 = kyivDay3(now());
+    const to = DAY_RE2.test(String(b.to || "")) && String(b.to) <= today3 ? String(b.to) : today3;
+    const known = await campOf(acc, parsed.campaign.id);
+    const start = known?.start && known.start <= to ? known.start : "";
+    await db.run(`UPDATE mp_epc_ads_keys SET used_at = ? WHERE hash = ?`, [new Date(now()).toISOString(), k.hash]);
+    const who = { name: `\u041F\u0430\u043F\u043A\u0430 \u043D\u0430 \u041F\u041A (${k.by || "\u043A\u043B\u044E\u0447"})` };
+    return c.json(await saveUpload(acc, parsed, { start, to, by: who.name, user: who, how: " (\u043F\u0430\u043F\u043A\u0430 \u043D\u0430 \u041F\u041A)" }));
   });
   app.delete("/api/mp/epc-ads/upload/:id{[0-9]+}", async (c) => {
     const u = await db.get(`SELECT id, account_id, campaign_id, period_to FROM mp_epc_ads_upload WHERE id = ?`, [Number(c.req.param("id"))]);
@@ -25961,7 +26030,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "bc02e25f0320" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "38f1ac4de586" : "dev" }, 200, { "Cache-Control": "no-store" }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);
@@ -27578,7 +27647,7 @@ var schema13 = {
 // src/modules/market/schema.js
 var schema14 = {
   name: "market",
-  version: 20,
+  version: 21,
   tables: [
     // Реклама Розетки: товари (оголошення), прибрані зі списку кампанії в сервісі (у Розетці — на паузі / завершені / як є).
     `CREATE TABLE IF NOT EXISTS mp_ads_hidden (
@@ -27759,7 +27828,17 @@ var schema14 = {
     campaign TEXT DEFAULT '{}',
     items TEXT DEFAULT '[]'
   )`,
-    `CREATE INDEX IF NOT EXISTS mp_epc_ads_upload_c ON mp_epc_ads_upload (account_id, campaign_id, period_to)`
+    `CREATE INDEX IF NOT EXISTS mp_epc_ads_upload_c ON mp_epc_ads_upload (account_id, campaign_id, period_to)`,
+    // Ключі програми «папка на ПК» (лише надсилання файлів статистики Epicentr Ads у свій магазин). Зберігаємо хеш, не ключ.
+    `CREATE TABLE IF NOT EXISTS mp_epc_ads_keys (
+    hash TEXT PRIMARY KEY,
+    account_id INTEGER NOT NULL,
+    prefix TEXT DEFAULT '',
+    created_at TEXT DEFAULT '',
+    by TEXT DEFAULT '',
+    used_at TEXT DEFAULT '',
+    revoked_at TEXT DEFAULT ''
+  )`
   ],
   // після додавання колонок: дублі (кілька замовлень одного покупця) — пошук за останніми 9 цифрами телефону й за активними
   after: [

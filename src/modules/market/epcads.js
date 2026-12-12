@@ -19,6 +19,7 @@ const kyivDay = (ms = Date.now()) => new Intl.DateTimeFormat('sv-SE', { timeZone
 // Не продаж: скасовані, відмови продавця, повернення.
 export const EPC_NOT_SALE = ['canceled', 'canceled_by_merchant', 'returned', 'return_requested', 'completed_merchant_rejection', 'closed_merchant_rejection'];
 const MAX_TEXT = 2_000_000;
+const sha256 = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 // «5.17 грн.», «1 838», «2,5» → число.
 const numOf = (v) => {
@@ -173,8 +174,9 @@ export function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
       campaigns: camps.map((k) => {
         const u = by.get(k.id);
         if (!u) return { ...k, upload: null };
-        const r = compute(u, lines.filter((l) => l.day >= u.period_from && l.day <= u.period_to));
-        return { ...k, upload: upRow(u), stat: r.campaign, items: r.items.length };
+        // без дати старту (файл прийшов з папки на ПК, кампанія нова) — «Усі замовлення» не рахуємо, доки не вкажуть дату
+        const r = compute(u, u.period_from ? lines.filter((l) => l.day >= u.period_from && l.day <= u.period_to) : []);
+        return { ...k, upload: upRow(u), stat: r.campaign, items: r.items.length, need_start: !k.start };
       }),
     });
   });
@@ -191,7 +193,7 @@ export function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
     const at = list.findIndex((u) => u.id === pick);
     if (at < 0) throw fail(404, 'Завантаження не знайдено.');
     const u = await db.get(`SELECT * FROM mp_epc_ads_upload WHERE id = ?`, [pick]);
-    const r = compute(u, await orderLines(acc, u.period_from, u.period_to));
+    const r = compute(u, u.period_from ? await orderLines(acc, u.period_from, u.period_to) : []);
     // Зміни від попереднього завантаження (той самий старт): витрати, кліки, замовлення з реклами за проміжок між ними.
     let delta = null;
     const prevRow = list.slice(at + 1).find((p) => p.period_to < u.period_to);
@@ -206,7 +208,7 @@ export function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
     }
     return c.json({
       account: { id: acc.id, name: acc.name }, orders_from: await firstOrder(acc), today: kyivDay(now()),
-      campaign: { ...r.campaign, id: camp.id, title: camp.title, start: camp.start }, items: r.items, upload: upRow(u), uploads: list.map(upRow), delta,
+      campaign: { ...r.campaign, id: camp.id, title: camp.title, start: camp.start }, need_start: !camp.start, items: r.items, upload: upRow(u), uploads: list.map(upRow), delta,
     });
   });
 
@@ -220,23 +222,11 @@ export function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
     return c.json({ campaign, items: items.length, no_code: items.filter((x) => !x.code).length, start: known?.start || '', last_to: last?.period_to || '', today: kyivDay(now()) });
   });
 
-  // Завантаження файлу: { account, text, start (обов'язково при першому завантаженні кампанії), to (станом на, типово сьогодні) }.
-  // Дата старту з пам'яті має перевагу; змінити її можна, передавши start явно разом із change_start: true.
-  app.post('/api/mp/epc-ads/upload', async (c) => {
-    const b = await c.req.json().catch(() => ({}));
-    const acc = await accFor(c, b.account, 'market.edit');
-    const { campaign, items } = parseEpcAdsCsv(b.text);
-    const today = kyivDay(now());
-    const to = DAY_RE.test(String(b.to || '')) ? String(b.to) : today;
-    if (to > today) throw fail(400, 'Дата «станом на» не може бути в майбутньому.');
+  // Збереження файлу: кампанія (дата старту — з пам'яті, або нова start / '' — ще невідома) і завантаження «станом на» to.
+  // Одне завантаження на день «станом на»: повторний файл за той самий день замінює попередній.
+  async function saveUpload(acc, { campaign, items }, { start, to, by, user, how }) {
     const known = await campOf(acc, campaign.id);
-    const asked = DAY_RE.test(String(b.start || '')) ? String(b.start) : '';
-    const start = known?.start && !b.change_start ? known.start : asked;
-    if (!start) throw fail(400, `Вкажіть дату початку реклами кампанії «${campaign.title || campaign.id}» — це перше завантаження, далі дата запам'ятається.`);
-    if (start > to) throw fail(400, 'Дата початку реклами пізніша за дату «станом на».');
-    const user = c.get('user');
     const iso = new Date(now()).toISOString();
-    // Одне завантаження на день «станом на»: повторний файл за той самий день замінює попередній.
     const dup = await db.get(`SELECT id FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? AND period_to = ?`, [acc.id, campaign.id, to]);
     await db.batch([
       [`INSERT INTO mp_epc_ads_camp (account_id, campaign_id, title, start_date, updated_at) VALUES (?, ?, ?, ?, ?)
@@ -244,15 +234,93 @@ export function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
       [acc.id, campaign.id, campaign.title, start, iso]],
       dup
         ? [`UPDATE mp_epc_ads_upload SET period_from = ?, uploaded_at = ?, by = ?, campaign = ?, items = ? WHERE id = ?`,
-          [start, iso, user?.name || user?.login || '', JSON.stringify(campaign), JSON.stringify(items), dup.id]]
+          [start, iso, by, JSON.stringify(campaign), JSON.stringify(items), dup.id]]
         : [`INSERT INTO mp_epc_ads_upload (account_id, campaign_id, period_from, period_to, uploaded_at, by, campaign, items) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [acc.id, campaign.id, start, to, iso, user?.name || user?.login || '', JSON.stringify(campaign), JSON.stringify(items)]],
+          [acc.id, campaign.id, start, to, iso, by, JSON.stringify(campaign), JSON.stringify(items)]],
       // дату старту змінили — у всіх завантаженнях кампанії період рахуємо від нової
-      ...(known?.start && known.start !== start ? [[`UPDATE mp_epc_ads_upload SET period_from = ? WHERE account_id = ? AND campaign_id = ?`, [start, acc.id, campaign.id]]] : []),
+      ...((known?.start || '') !== start ? [[`UPDATE mp_epc_ads_upload SET period_from = ? WHERE account_id = ? AND campaign_id = ?`, [start, acc.id, campaign.id]]] : []),
     ]);
     const saved = dup?.id || (await db.get(`SELECT id FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? AND period_to = ? ORDER BY id DESC LIMIT 1`, [acc.id, campaign.id, to]))?.id;
-    await logAudit(db, { user, kind: 'epc-ads', refId: `${acc.id}:${campaign.id}`, action: `Реклама Епіцентру: завантажено статистику кампанії «${campaign.title}» станом на ${to} (старт ${start}, товарів ${items.length})` }).catch(() => 0);
-    return c.json({ ok: true, campaign: campaign.id, upload: saved, start, to, replaced: Boolean(dup) });
+    await logAudit(db, { user, kind: 'epc-ads', refId: `${acc.id}:${campaign.id}`,
+      action: `Реклама Епіцентру${how}: завантажено статистику кампанії «${campaign.title}» станом на ${to} (${start ? `старт ${start}` : 'дата старту ще не вказана'}, товарів ${items.length})` }).catch(() => 0);
+    return { ok: true, campaign: campaign.id, upload: saved, start, to, replaced: Boolean(dup), need_start: !start };
+  }
+
+  // Завантаження файлу: { account, text, start (обов'язково при першому завантаженні кампанії), to (станом на, типово сьогодні) }.
+  // Дата старту з пам'яті має перевагу; змінити її можна, передавши start явно разом із change_start: true.
+  app.post('/api/mp/epc-ads/upload', async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accFor(c, b.account, 'market.edit');
+    const parsed = parseEpcAdsCsv(b.text);
+    const today = kyivDay(now());
+    const to = DAY_RE.test(String(b.to || '')) ? String(b.to) : today;
+    if (to > today) throw fail(400, 'Дата «станом на» не може бути в майбутньому.');
+    const known = await campOf(acc, parsed.campaign.id);
+    const asked = DAY_RE.test(String(b.start || '')) ? String(b.start) : '';
+    const start = known?.start && !b.change_start ? known.start : asked;
+    if (!start) throw fail(400, `Вкажіть дату початку реклами кампанії «${parsed.campaign.title || parsed.campaign.id}» — це перше завантаження, далі дата запам'ятається.`);
+    if (start > to) throw fail(400, 'Дата початку реклами пізніша за дату «станом на».');
+    const user = c.get('user');
+    return c.json(await saveUpload(acc, parsed, { start, to, by: user?.name || user?.login || '', user, how: '' }));
+  });
+
+  // Дата старту для кампанії, що прийшла з папки на ПК без неї (або змінити дату): { account, start }.
+  app.post('/api/mp/epc-ads/:id{[0-9]+}/start', async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accFor(c, b.account, 'market.edit');
+    const camp = await campOf(acc, c.req.param('id'));
+    if (!camp) throw fail(404, 'Кампанію не знайдено.');
+    const start = String(b.start || '');
+    if (!DAY_RE.test(start)) throw fail(400, 'Вкажіть дату старту реклами.');
+    const first = await db.get(`SELECT MIN(period_to) AS d FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ?`, [acc.id, camp.id]);
+    if (first?.d && start > first.d) throw fail(400, `Дата старту пізніша за перший файл кампанії (станом на ${first.d}).`);
+    await db.batch([
+      [`UPDATE mp_epc_ads_camp SET start_date = ?, updated_at = ? WHERE account_id = ? AND campaign_id = ?`, [start, new Date(now()).toISOString(), acc.id, camp.id]],
+      [`UPDATE mp_epc_ads_upload SET period_from = ? WHERE account_id = ? AND campaign_id = ?`, [start, acc.id, camp.id]],
+    ]);
+    await logAudit(db, { user: c.get('user'), kind: 'epc-ads', refId: `${acc.id}:${camp.id}`, action: `Реклама Епіцентру: дата старту кампанії «${camp.title}» — ${start}${camp.start ? ` (було ${camp.start})` : ''}` }).catch(() => 0);
+    return c.json({ ok: true, start });
+  });
+
+  // ---------- папка на ПК: програма-помічник надсилає файли з ключем epa_… (лише для цього; прив'язаний до магазину) ----------
+  app.get('/api/mp/epc-ads/keys', async (c) => {
+    const acc = await accFor(c, c.req.query('account'), 'api');
+    const rows = await db.all(`SELECT prefix, created_at, by, used_at FROM mp_epc_ads_keys WHERE account_id = ? AND revoked_at = '' ORDER BY created_at DESC`, [acc.id]);
+    return c.json({ keys: rows });
+  });
+  app.post('/api/mp/epc-ads/keys', async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accFor(c, b.account, 'api');
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    const key = `epa_${[...bytes].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+    const user = c.get('user');
+    await db.run(`INSERT INTO mp_epc_ads_keys (hash, account_id, prefix, created_at, by, used_at, revoked_at) VALUES (?, ?, ?, ?, ?, '', '')`,
+      [await sha256(key), acc.id, key.slice(0, 10), new Date(now()).toISOString(), user?.name || user?.login || '']);
+    await logAudit(db, { user, kind: 'epc-ads', refId: `${acc.id}:key`, action: `Реклама Епіцентру: створено ключ для папки на ПК (${key.slice(0, 10)}…)` }).catch(() => 0);
+    return c.json({ key, prefix: key.slice(0, 10) });
+  });
+  app.delete('/api/mp/epc-ads/keys/:prefix', async (c) => {
+    const acc = await accFor(c, c.req.query('account'), 'api');
+    const r = await db.run(`UPDATE mp_epc_ads_keys SET revoked_at = ? WHERE account_id = ? AND prefix = ? AND revoked_at = ''`, [new Date(now()).toISOString(), acc.id, c.req.param('prefix')]);
+    if (!r.changes) throw fail(404, 'Ключ не знайдено.');
+    await logAudit(db, { user: c.get('user'), kind: 'epc-ads', refId: `${acc.id}:key`, action: `Реклама Епіцентру: відкликано ключ папки на ПК (${c.req.param('prefix')}…)` }).catch(() => 0);
+    return c.json({ ok: true });
+  });
+  // Файл з папки на ПК: Authorization: Bearer epa_…, тіло { text, to }. Вхід на сайт не потрібен (виняток у auth/index.js).
+  app.post('/api/epc-ads-drop', async (c) => {
+    const key = String(c.req.header('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+    const k = /^epa_[0-9a-f]{48}$/.test(key) ? await db.get(`SELECT * FROM mp_epc_ads_keys WHERE hash = ? AND revoked_at = ''`, [await sha256(key)]) : null;
+    if (!k) throw fail(401, 'Ключ папки недійсний або відкликаний — створіть новий на сторінці «Реклама Епіцентру».');
+    const acc = await accOf('epc', k.account_id);
+    const b = await c.req.json().catch(() => ({}));
+    const parsed = parseEpcAdsCsv(b.text);
+    const today = kyivDay(now());
+    const to = DAY_RE.test(String(b.to || '')) && String(b.to) <= today ? String(b.to) : today;
+    const known = await campOf(acc, parsed.campaign.id);
+    const start = known?.start && known.start <= to ? known.start : '';
+    await db.run(`UPDATE mp_epc_ads_keys SET used_at = ? WHERE hash = ?`, [new Date(now()).toISOString(), k.hash]);
+    const who = { name: `Папка на ПК (${k.by || 'ключ'})` };
+    return c.json(await saveUpload(acc, parsed, { start, to, by: who.name, user: who, how: ' (папка на ПК)' }));
   });
 
   // Видалити завантаження (помилковий файл). Останнє завантаження кампанії видаляє і саму кампанію зі списку.
