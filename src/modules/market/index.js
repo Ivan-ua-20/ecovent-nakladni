@@ -11,6 +11,7 @@ import { mountMarketCrm, payInfoOf } from './crm.js';
 import { mountMarketTtn } from './ttn.js';
 import { mountRzPersonal } from './rzme.js';
 import { mountMarketAds } from './ads.js';
+import { mountEpcAds } from './epcads.js';
 import { mountMarketItems } from './items.js';
 import { RZ_FAILED, RZ_CANCEL } from './rzstatus.js';
 import { mountMarketRemind, recallSql, RECALL_DAYS } from './remind.js';
@@ -974,6 +975,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
   // дії від імені менеджера (його вхід у Розетку), якщо підключено; маршрути вище звертаються до rzAct лише під час запиту
   const { rzAct } = mountRzPersonal(app, { db, fetchFn, rzCall, accOf });
   mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared, onCron, onCleanup, now: () => (shared.clock ? shared.clock() : Date.now()) });
+  mountEpcAds(app, { db, accOf, now: () => (shared.clock ? shared.clock() : Date.now()) });
   // Реклама Розетки — розвідка (адміністратор): «сира» відповідь рекламних адрес кабінету, лише читання.
   const ADS_PATH = /^(raising-campaigns|raising-campaign-items|raising\/common|raising\/analytic|promo-analytics|balances\/balance-ads|items\/search|catalog-categories\/adv-min-tariff)[\w\-/?=&%.,]*$/;
   app.get('/api/mp/ads/raw/:account', async (c) => {

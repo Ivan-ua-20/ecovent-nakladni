@@ -33,38 +33,38 @@ async function parseFormData(request, options) {
 function convertFormDataToBodyData(formData, options) {
   const form = /* @__PURE__ */ Object.create(null);
   const nestingState = { count: 0 };
-  formData.forEach((value, key) => {
-    if (!(options.all || key.endsWith("[]"))) form[key] = value;
-    else handleParsingAllValues(form, key, value);
+  formData.forEach((value, key2) => {
+    if (!(options.all || key2.endsWith("[]"))) form[key2] = value;
+    else handleParsingAllValues(form, key2, value);
   });
-  if (options.dot) Object.entries(form).forEach(([key, value]) => {
-    if (key.includes(".")) {
-      handleParsingNestedValues(form, key, value, nestingState);
-      delete form[key];
+  if (options.dot) Object.entries(form).forEach(([key2, value]) => {
+    if (key2.includes(".")) {
+      handleParsingNestedValues(form, key2, value, nestingState);
+      delete form[key2];
     }
   });
   return form;
 }
-var handleParsingAllValues = (form, key, value) => {
-  if (form[key] !== void 0) {
-    if (Array.isArray(form[key])) form[key].push(value);
-    else form[key] = [form[key], value];
-  } else if (!key.endsWith("[]")) form[key] = value;
-  else form[key] = [value];
+var handleParsingAllValues = (form, key2, value) => {
+  if (form[key2] !== void 0) {
+    if (Array.isArray(form[key2])) form[key2].push(value);
+    else form[key2] = [form[key2], value];
+  } else if (!key2.endsWith("[]")) form[key2] = value;
+  else form[key2] = [value];
 };
-var handleParsingNestedValues = (form, key, value, state) => {
-  if (/(?:^|\.)__proto__\./.test(key)) return;
+var handleParsingNestedValues = (form, key2, value, state) => {
+  if (/(?:^|\.)__proto__\./.test(key2)) return;
   let nestedForm = form;
-  const keys = key.split(".", 34);
+  const keys = key2.split(".", 34);
   if (keys.length > 33) throwNestingLimitExceeded();
-  keys.forEach((key2, index) => {
-    if (index === keys.length - 1) nestedForm[key2] = value;
+  keys.forEach((key3, index) => {
+    if (index === keys.length - 1) nestedForm[key3] = value;
     else {
-      if (!nestedForm[key2] || typeof nestedForm[key2] !== "object" || Array.isArray(nestedForm[key2]) || nestedForm[key2] instanceof File) {
+      if (!nestedForm[key3] || typeof nestedForm[key3] !== "object" || Array.isArray(nestedForm[key3]) || nestedForm[key3] instanceof File) {
         if (state.count++ >= MAX_NESTED_OBJECTS) throwNestingLimitExceeded();
-        nestedForm[key2] = /* @__PURE__ */ Object.create(null);
+        nestedForm[key3] = /* @__PURE__ */ Object.create(null);
       }
-      nestedForm = nestedForm[key2];
+      nestedForm = nestedForm[key3];
     }
   });
 };
@@ -193,22 +193,22 @@ var _decodeURI = (value) => {
   if (value.indexOf("+") !== -1) value = value.replace(/\+/g, " ");
   return tryDecodeURIComponent(value);
 };
-var _getQueryParam = (url, key, multiple) => {
+var _getQueryParam = (url, key2, multiple) => {
   const hashIndex = url.indexOf("#", 8);
   if (hashIndex !== -1) url = url.slice(0, hashIndex);
   let encoded;
-  if (!multiple && key && key.indexOf("%") === -1 && key.indexOf("+") === -1) {
+  if (!multiple && key2 && key2.indexOf("%") === -1 && key2.indexOf("+") === -1) {
     let keyIndex2 = url.indexOf("?", 8);
     if (keyIndex2 === -1) return;
-    if (!url.startsWith(key, keyIndex2 + 1)) keyIndex2 = url.indexOf(`&${key}`, keyIndex2 + 1);
+    if (!url.startsWith(key2, keyIndex2 + 1)) keyIndex2 = url.indexOf(`&${key2}`, keyIndex2 + 1);
     while (keyIndex2 !== -1) {
-      const trailingKeyCode = url.charCodeAt(keyIndex2 + key.length + 1);
+      const trailingKeyCode = url.charCodeAt(keyIndex2 + key2.length + 1);
       if (trailingKeyCode === 61) {
-        const valueIndex = keyIndex2 + key.length + 2;
+        const valueIndex = keyIndex2 + key2.length + 2;
         const endIndex = url.indexOf("&", valueIndex);
         return _decodeURI(url.slice(valueIndex, endIndex === -1 ? void 0 : endIndex));
       } else if (trailingKeyCode == 38 || isNaN(trailingKeyCode)) return "";
-      keyIndex2 = url.indexOf(`&${key}`, keyIndex2 + 1);
+      keyIndex2 = url.indexOf(`&${key2}`, keyIndex2 + 1);
     }
     encoded = /[%+]/.test(url);
     if (!encoded) return;
@@ -235,11 +235,11 @@ var _getQueryParam = (url, key, multiple) => {
       results[name].push(value);
     } else results[name] ??= value;
   }
-  return key ? results[key] : results;
+  return key2 ? results[key2] : results;
 };
 var getQueryParam = _getQueryParam;
-var getQueryParams = (url, key) => {
-  return _getQueryParam(url, key, true);
+var getQueryParams = (url, key2) => {
+  return _getQueryParam(url, key2, true);
 };
 var decodeURIComponent_ = decodeURIComponent;
 
@@ -282,53 +282,53 @@ var HonoRequest = class {
     this.path = path;
     this.#matchResult = matchResult;
   }
-  param(key) {
-    return key ? this.#getDecodedParam(key) : this.#getAllDecodedParams();
+  param(key2) {
+    return key2 ? this.#getDecodedParam(key2) : this.#getAllDecodedParams();
   }
-  #getDecodedParam(key) {
-    const paramKey = this.#matchResult[0][this.routeIndex]?.[1][key];
+  #getDecodedParam(key2) {
+    const paramKey = this.#matchResult[0][this.routeIndex]?.[1][key2];
     const param = this.#getParamValue(paramKey);
     return param && tryDecodeURIComponent(param);
   }
   #getAllDecodedParams() {
     const decoded = {};
     const keys = Object.keys(this.#matchResult[0][this.routeIndex]?.[1] ?? {});
-    for (const key of keys) {
-      const value = this.#getParamValue(this.#matchResult[0][this.routeIndex][1][key]);
-      if (value !== void 0) decoded[key] = tryDecodeURIComponent(value);
+    for (const key2 of keys) {
+      const value = this.#getParamValue(this.#matchResult[0][this.routeIndex][1][key2]);
+      if (value !== void 0) decoded[key2] = tryDecodeURIComponent(value);
     }
     return decoded;
   }
   #getParamValue(paramKey) {
     return this.#matchResult[1] ? this.#matchResult[1][paramKey] : paramKey;
   }
-  query(key) {
-    return getQueryParam(this.url, key);
+  query(key2) {
+    return getQueryParam(this.url, key2);
   }
-  queries(key) {
-    return getQueryParams(this.url, key);
+  queries(key2) {
+    return getQueryParams(this.url, key2);
   }
   header(name) {
     if (name) return this.raw.headers.get(name) ?? void 0;
     const headerData = /* @__PURE__ */ Object.create(null);
-    this.raw.headers.forEach((value, key) => {
-      headerData[key] = value;
+    this.raw.headers.forEach((value, key2) => {
+      headerData[key2] = value;
     });
     return headerData;
   }
   async parseBody(options) {
     return parseBody(this, options);
   }
-  #cachedBody = (key) => {
+  #cachedBody = (key2) => {
     const { bodyCache, raw: raw2 } = this;
-    const cachedBody = bodyCache[key];
+    const cachedBody = bodyCache[key2];
     if (cachedBody) return cachedBody;
     for (const anyCachedKey in bodyCache) return bodyCache[anyCachedKey].then((body) => {
       if (anyCachedKey === "json") body = JSON.stringify(body);
       const contentType = anyCachedKey === "formData" ? void 0 : raw2.headers.get("content-type");
-      return new Response(body, { headers: contentType ? { "Content-Type": contentType } : void 0 })[key]();
+      return new Response(body, { headers: contentType ? { "Content-Type": contentType } : void 0 })[key2]();
     });
-    return bodyCache[key] = raw2[key]();
+    return bodyCache[key2] = raw2[key2]();
   };
   /**
   * `.json()` can parse Request body of type `application/json`
@@ -762,9 +762,9 @@ var Context = class {
   * })
   * ```
   */
-  set = (key, value) => {
+  set = (key2, value) => {
     this.#var ??= /* @__PURE__ */ new Map();
-    this.#var.set(key, value);
+    this.#var.set(key2, value);
   };
   /**
   * `.get()` can use the value specified by the key.
@@ -779,8 +779,8 @@ var Context = class {
   * })
   * ```
   */
-  get = (key) => {
-    return this.#var ? this.#var.get(key) : void 0;
+  get = (key2) => {
+    return this.#var ? this.#var.get(key2) : void 0;
   };
   /**
   * `.var` can access the value of a variable.
@@ -800,8 +800,8 @@ var Context = class {
     let responseHeaders = this.#res ? new Headers(this.#res.headers) : this.#preparedHeaders;
     if (typeof arg === "object" && arg.headers) {
       responseHeaders ??= new Headers();
-      for (const [key, value] of new Headers(arg.headers)) if (key === "set-cookie") responseHeaders.append(key, value);
-      else responseHeaders.set(key, value);
+      for (const [key2, value] of new Headers(arg.headers)) if (key2 === "set-cookie") responseHeaders.append(key2, value);
+      else responseHeaders.set(key2, value);
     }
     if (headers) {
       if (!responseHeaders) {
@@ -1557,8 +1557,8 @@ var RegExpRouter = class {
         staticMap[path] = [handlers.map(([h10]) => [h10, createNullObject()]), emptyParam];
         continue;
       }
-      handlerData[pathData[0]] = handlers.map(([h10, handlerPath]) => [h10, trie.paths[handlerPath][1].reduceRight((map, [key], i) => {
-        map[key] = paramReplacementMap[pathData[1][i][1]];
+      handlerData[pathData[0]] = handlers.map(([h10, handlerPath]) => [h10, trie.paths[handlerPath][1].reduceRight((map, [key2], i) => {
+        map[key2] = paramReplacementMap[pathData[1][i][1]];
         return map;
       }, createNullObject())]);
     }
@@ -1635,8 +1635,8 @@ var Node3 = class Node4 {
       const nextP = parts[++i];
       const pattern = getPattern(p, nextP) || (nextP === void 0 && p && p.indexOf("*") === p.length - 1 ? p : null);
       const isParam = Array.isArray(pattern);
-      const key = isParam ? pattern[0] : pattern || p;
-      const child = curNode.#children[key] ||= new Node4();
+      const key2 = isParam ? pattern[0] : pattern || p;
+      const child = curNode.#children[key2] ||= new Node4();
       if (pattern && !child.#pattern) {
         child.#pattern = pattern;
         curNode.#patterns.push(child);
@@ -1658,8 +1658,8 @@ var Node3 = class Node4 {
         handlerSet.params = createNullObject();
         handlerSets.push(handlerSet);
         for (let i2 = 0, len2 = handlerSet.possibleKeys.length; i2 < len2; i2++) {
-          const key = handlerSet.possibleKeys[i2];
-          handlerSet.params[key] = params?.[key] && !i2 ? params[key] : nodeParams[key] ?? params?.[key];
+          const key2 = handlerSet.possibleKeys[i2];
+          handlerSet.params[key2] = params?.[key2] && !i2 ? params[key2] : nodeParams[key2] ?? params?.[key2];
         }
       }
     }
@@ -1868,8 +1868,8 @@ function setIterations(n) {
   if (n >= 1e3) ITER = Math.min(n, 1e5);
 }
 async function derive(password, saltBytes, iterations) {
-  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations }, key, 256);
+  const key2 = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations }, key2, 256);
   return toHex(bits);
 }
 async function hashPassword(password) {
@@ -1923,9 +1923,9 @@ var need = (c, perm) => {
 };
 var userName = (c) => c.get("user")?.name || c.get("user")?.login || "";
 var loadSettings = async (db) => Object.fromEntries((await db.all(`SELECT key, value FROM settings`)).map((r) => [r.key, r.value]));
-var putSetting = (db, key, value) => db.run(
+var putSetting = (db, key2, value) => db.run(
   `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-  [key, String(value)]
+  [key2, String(value)]
 );
 var round2 = (n) => Math.round(n * 100) / 100;
 var num = (v) => {
@@ -1996,12 +1996,12 @@ var _serialize = (name, value, opt = {}) => {
     if (opt.path !== "/") throw new Error('__Host- Cookie must have Path attributes with "/"');
     if (opt.domain) throw new Error("__Host- Cookie must not have Domain attributes");
   }
-  for (const key of [
+  for (const key2 of [
     "domain",
     "path",
     "sameSite",
     "priority"
-  ]) if (opt[key] && /[;\r\n]/.test(opt[key])) throw new Error(`${key} must not contain ";", "\\r", or "\\n"`);
+  ]) if (opt[key2] && /[;\r\n]/.test(opt[key2])) throw new Error(`${key2} must not contain ";", "\\r", or "\\n"`);
   if (opt && typeof opt.maxAge === "number" && opt.maxAge >= 0) {
     if (opt.maxAge > 3456e4) throw new Error("Cookies Max-Age SHOULD NOT be greater than 400 days (34560000 seconds) in duration.");
     cookie += `; Max-Age=${opt.maxAge | 0}`;
@@ -2028,13 +2028,13 @@ var serialize = (name, value, opt) => {
 };
 
 // node_modules/hono/dist/helper/cookie/index.js
-var getCookie = (c, key, prefix) => {
+var getCookie = (c, key2, prefix) => {
   const cookie = c.req.raw.headers.get("Cookie");
-  if (typeof key === "string") {
+  if (typeof key2 === "string") {
     if (!cookie) return;
-    let finalKey = key;
-    if (prefix === "secure") finalKey = "__Secure-" + key;
-    else if (prefix === "host") finalKey = "__Host-" + key;
+    let finalKey = key2;
+    if (prefix === "secure") finalKey = "__Secure-" + key2;
+    else if (prefix === "host") finalKey = "__Host-" + key2;
     return parse(cookie, finalKey)[finalKey];
   }
   if (!cookie) return {};
@@ -2219,17 +2219,17 @@ function mountMcp(app, { db }) {
     const b = await c.req.json().catch(() => ({}));
     const title = String(b.name || "").trim().replace(/\s+/g, " ").slice(0, 60) || "Claude";
     const write2 = b.write === true;
-    const key = `${PREFIX}${randomToken(24)}`;
+    const key2 = `${PREFIX}${randomToken(24)}`;
     const now = nowIso();
     const r = await db.run(
       `INSERT INTO mcp_keys (user_id, name, prefix, hash, created_by, created_at, can_write) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [u.id, title, key.slice(0, 10), await sha2562(key), userName2(u), now, write2 ? 1 : 0]
+      [u.id, title, key2.slice(0, 10), await sha2562(key2), userName2(u), now, write2 ? 1 : 0]
     );
     await db.run(
       `INSERT INTO audit_log (at, user_id, user_name, kind, ref_id, action, changes) VALUES (?, ?, ?, 'mcp', ?, ?, '[]')`,
-      [now, u.id, userName2(u), String(r.lastId), `\u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E \u043A\u043B\u044E\u0447 Claude (MCP) \xAB${title}\xBB (${key.slice(0, 10)}\u2026), ${write2 ? "\u0447\u0438\u0442\u0430\u043D\u043D\u044F \u0456 \u0437\u043C\u0456\u043D\u0438" : "\u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F"}`]
+      [now, u.id, userName2(u), String(r.lastId), `\u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E \u043A\u043B\u044E\u0447 Claude (MCP) \xAB${title}\xBB (${key2.slice(0, 10)}\u2026), ${write2 ? "\u0447\u0438\u0442\u0430\u043D\u043D\u044F \u0456 \u0437\u043C\u0456\u043D\u0438" : "\u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u043D\u043D\u044F"}`]
     );
-    return c.json({ id: r.lastId, name: title, key, prefix: key.slice(0, 10), write: write2, created_at: now });
+    return c.json({ id: r.lastId, name: title, key: key2, prefix: key2.slice(0, 10), write: write2, created_at: now });
   });
   app.delete("/api/mcp/keys/:id", async (c) => {
     need(c, "users");
@@ -2248,9 +2248,9 @@ function mountMcp(app, { db }) {
   });
   async function keyUser(c) {
     const auth = c.req.header("authorization") || "";
-    const key = (auth.match(/^Bearer\s+(\S+)$/i)?.[1] || "").trim();
-    if (!key.startsWith(PREFIX)) throw fail(401, "\u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u043A\u043B\u044E\u0447: \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A Authorization: Bearer ecm_\u2026 (\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u0414\u043E\u0441\u0442\u0443\u043F \u0434\u043B\u044F Claude).");
-    const k = await db.get(`SELECT * FROM mcp_keys WHERE hash = ? AND COALESCE(revoked_at, '') = ''`, [await sha2562(key)]);
+    const key2 = (auth.match(/^Bearer\s+(\S+)$/i)?.[1] || "").trim();
+    if (!key2.startsWith(PREFIX)) throw fail(401, "\u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u043A\u043B\u044E\u0447: \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A Authorization: Bearer ecm_\u2026 (\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u0414\u043E\u0441\u0442\u0443\u043F \u0434\u043B\u044F Claude).");
+    const k = await db.get(`SELECT * FROM mcp_keys WHERE hash = ? AND COALESCE(revoked_at, '') = ''`, [await sha2562(key2)]);
     const row = k && await db.get(`SELECT * FROM users WHERE id = ? AND active = 1 AND role != 'partner'`, [k.user_id]);
     if (!row) throw fail(401, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u0430\u0431\u043E \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u0438\u0439 \u043A\u043B\u044E\u0447.");
     if (!k.last_used_at || Date.now() - Date.parse(k.last_used_at) > 6e4) {
@@ -3062,8 +3062,8 @@ async function throttled(task) {
   }
 }
 var lpcrmBusy = (recentMs = 5e3) => nextAt - MIN_GAP_MS > Date.now() || Date.now() - lastAt < recentMs;
-async function call(fetchFn, subdomain, key, method, params, { sleepFn = sleep } = {}) {
-  const body = new URLSearchParams({ key, ...params }).toString();
+async function call(fetchFn, subdomain, key2, method, params, { sleepFn = sleep } = {}) {
+  const body = new URLSearchParams({ key: key2, ...params }).toString();
   const doFetch = (url) => throttled(() => fetchFn(url, {
     method: "POST",
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -3120,11 +3120,11 @@ async function getOrder(fetchFn, creds, orderId, { fresh = false } = {}) {
   orderCache.set(ck, { at: Date.now(), value });
   return value;
 }
-async function getOrderUncached(fetchFn, { subdomain, key }, orderId) {
-  if (!subdomain || !key) {
+async function getOrderUncached(fetchFn, { subdomain, key: key2 }, orderId) {
+  if (!subdomain || !key2) {
     throw new Error("\u041D\u0435 \u043D\u0430\u043B\u0430\u0448\u0442\u043E\u0432\u0430\u043D\u043E LP-CRM: \u0432\u043A\u0430\u0436\u0456\u0442\u044C \u043F\u0456\u0434\u0434\u043E\u043C\u0435\u043D \u0456 API-\u043A\u043B\u044E\u0447 \u0443 \u0440\u043E\u0437\u0434\u0456\u043B\u0456 \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\xBB.");
   }
-  const json = await call(fetchFn, subdomain, key, "getOrdersByID", { order_id: String(orderId) });
+  const json = await call(fetchFn, subdomain, key2, "getOrdersByID", { order_id: String(orderId) });
   if (json.status && json.status !== "ok") {
     const msg = typeof json.data === "string" ? json.data : json.message || JSON.stringify(json).slice(0, 300);
     throw new Error(`LP-CRM: ${msg}`);
@@ -3142,7 +3142,7 @@ function findProducts(node, depth = 0) {
   if (!Array.isArray(node) && "name" in node && ("id" in node || "product_id" in node) && !("product_id" in node && "sub_id" in node)) return [node];
   return Object.values(node).flatMap((v) => findProducts(v, depth + 1));
 }
-async function getProducts(fetchFn, { subdomain, key }, ids) {
+async function getProducts(fetchFn, { subdomain, key: key2 }, ids) {
   const all = [...new Set(ids.filter(Boolean))];
   const cached = {};
   const unique = [];
@@ -3153,7 +3153,7 @@ async function getProducts(fetchFn, { subdomain, key }, ids) {
   }
   if (!unique.length) return cached;
   try {
-    const json = await call(fetchFn, subdomain, key, "getProduct", { product_id: unique.join(","), status_ignore: "1" });
+    const json = await call(fetchFn, subdomain, key2, "getProduct", { product_id: unique.join(","), status_ignore: "1" });
     const out = {};
     for (const p of findProducts(json.data)) {
       const id = String(p.id ?? p.product_id ?? "");
@@ -3167,21 +3167,21 @@ async function getProducts(fetchFn, { subdomain, key }, ids) {
     return cached;
   }
 }
-async function getStatuses(fetchFn, { subdomain, key }) {
-  const json = await call(fetchFn, subdomain, key, "getStatuses", {});
+async function getStatuses(fetchFn, { subdomain, key: key2 }) {
+  const json = await call(fetchFn, subdomain, key2, "getStatuses", {});
   if (json.status !== "ok") throw new Error(`LP-CRM: ${json.message || "\u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043E\u0442\u0440\u0438\u043C\u0430\u0442\u0438 \u0441\u0442\u0430\u0442\u0443\u0441\u0438"}`);
   return json.data || {};
 }
-async function getOrderCodesByStatus(fetchFn, { subdomain, key }, status, dateStart, dateEnd) {
-  const json = await call(fetchFn, subdomain, key, "getOrdersIdByStatus", { status: String(status), date_start: dateStart, date_end: dateEnd });
+async function getOrderCodesByStatus(fetchFn, { subdomain, key: key2 }, status, dateStart, dateEnd) {
+  const json = await call(fetchFn, subdomain, key2, "getOrdersIdByStatus", { status: String(status), date_start: dateStart, date_end: dateEnd });
   if (json.status !== "ok") return [];
   return asList(json.data).map(String);
 }
-async function getOrdersBatch(fetchFn, { subdomain, key }, codes) {
+async function getOrdersBatch(fetchFn, { subdomain, key: key2 }, codes) {
   const out = [];
   for (let i = 0; i < codes.length; i += 100) {
     const part = codes.slice(i, i + 100);
-    const json = await call(fetchFn, subdomain, key, "getOrdersByID", { order_id: part.join(",") });
+    const json = await call(fetchFn, subdomain, key2, "getOrdersByID", { order_id: part.join(",") });
     if (json.status === "ok") out.push(...findOrders(json.data));
   }
   return out;
@@ -3236,7 +3236,7 @@ function findNewOrderId(node, sentCode, depth = 0) {
   return "";
 }
 var KEY_HINT = "LP-CRM \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0432\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447 API, \u044F\u043A\u0438\u043C \u0441\u0435\u0440\u0432\u0456\u0441 \u0441\u0442\u0432\u043E\u0440\u044E\u0454 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0432 LP-CRM (\u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F API): \u0432\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447 \u0430\u043A\u0442\u0438\u0432\u043D\u0438\u0439 \u0456 \u043C\u0430\u0454 \u0434\u043E\u0437\u0432\u0456\u043B \u043D\u0430 \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043D\u044F \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C, \u0430 IP \u043F\u0440\u043E\u043A\u0441\u0456 (\u0457\u0457 \u043F\u043E\u043A\u0430\u0437\u0443\u0454 \u043A\u043D\u043E\u043F\u043A\u0430 \xAB\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438 \u0437\u0432'\u044F\u0437\u043E\u043A\xBB \u0443 \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445\xBB) \u0454 \u0441\u0435\u0440\u0435\u0434 \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0438\u0445 IP \u0446\u044C\u043E\u0433\u043E \u043A\u043B\u044E\u0447\u0430. \u042F\u043A\u0449\u043E \u043A\u043B\u044E\u0447 \u0437\u043C\u0456\u043D\u0438\u043B\u0438 \u2014 \u0432\u043F\u0438\u0448\u0456\u0442\u044C \u043D\u043E\u0432\u0438\u0439 \u0443 B2B \u2192 \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0456\u0432 \u2192 \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F CRM\xBB.";
-async function addNewOrder(fetchFn, { subdomain, key }, order2) {
+async function addNewOrder(fetchFn, { subdomain, key: key2 }, order2) {
   const { products, ...rest } = order2;
   const params = {
     order_id: String(order2.code),
@@ -3244,7 +3244,7 @@ async function addNewOrder(fetchFn, { subdomain, key }, order2) {
     ...Object.fromEntries(Object.entries(rest).filter(([k, v]) => k !== "code" && v !== void 0 && v !== null && v !== "").map(([k, v]) => [k, String(v)])),
     products: phpUrlencode(phpSerialize(products.map((p) => ({ product_id: String(p.product_id), price: String(p.price), count: String(p.count) }))))
   };
-  const json = await call(fetchFn, subdomain, key, "addNewOrder", params);
+  const json = await call(fetchFn, subdomain, key2, "addNewOrder", params);
   const failed = json.status && json.status !== "ok";
   const inner = Array.isArray(json.data) ? json.data[0] : json.data;
   const innerFailed = inner && typeof inner === "object" && inner.status && inner.status !== "ok";
@@ -3521,14 +3521,14 @@ function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {
     return { ids: ids.length ? ids : ["11"], map };
   }
   async function acceptedCodes(creds, days2) {
-    const key = `${creds.subdomain}|${days2}`;
-    const hit = shared2.acceptedCodes.get(key);
+    const key2 = `${creds.subdomain}|${days2}`;
+    const hit = shared2.acceptedCodes.get(key2);
     if (hit && Date.now() - hit.at < 3 * 6e4) return hit.codes;
     const { ids } = await acceptedIds(creds);
     const start = ymd2(new Date(Date.now() - days2 * 864e5));
     const end = ymd2(new Date(Date.now() + 864e5));
     const codes = [...new Set((await Promise.all(ids.map((id) => getOrderCodesByStatus(fetchFn, creds, id, start, end)))).flat())];
-    shared2.acceptedCodes.set(key, { at: Date.now(), codes });
+    shared2.acceptedCodes.set(key2, { at: Date.now(), codes });
     return codes;
   }
   const missingCodes = async (codes) => {
@@ -4741,9 +4741,9 @@ function compactQuery(q) {
     lastSync: q.lastSync
   };
 }
-function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay3, addDays: addDays10, remap: remap2, rebrand: rebrand2, bump, getSt }) {
-  const getVal = async (key) => (await db.get(`SELECT value FROM settings WHERE key = ?`, [key]))?.value || "";
-  const setVal = (key, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, value]);
+function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay4, addDays: addDays10, remap: remap2, rebrand: rebrand2, bump, getSt }) {
+  const getVal = async (key2) => (await db.get(`SELECT value FROM settings WHERE key = ?`, [key2]))?.value || "";
+  const setVal = (key2, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, value]);
   const modelOf = async () => {
     const m = await getVal("an_ai_model");
     return AI_MODELS.some((x) => x.id === m) ? m : AI_MODELS[0].id;
@@ -4756,7 +4756,7 @@ function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay3, addDays: addDay
     }
   }
   async function addUsage(u) {
-    const month = kyivDay3().slice(0, 7);
+    const month = kyivDay4().slice(0, 7);
     const cur = await usage();
     const v = cur.month === month ? cur : { month, asks: 0, input: 0, output: 0 };
     v.asks += u.asks || 0;
@@ -4765,8 +4765,8 @@ function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay3, addDays: addDay
     await setVal("an_ai_usage", JSON.stringify(v));
   }
   app.get("/api/an/ai/settings", async (c) => {
-    const key = await getVal("an_ai_key");
-    return c.json({ key: key ? MASK : "", model: await modelOf(), models: AI_MODELS, usage: await usage() });
+    const key2 = await getVal("an_ai_key");
+    return c.json({ key: key2 ? MASK : "", model: await modelOf(), models: AI_MODELS, usage: await usage() });
   });
   app.put("/api/an/ai/settings", async (c) => {
     const b = await c.req.json().catch(() => ({}));
@@ -4775,9 +4775,9 @@ function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay3, addDays: addDay
       await setVal("an_ai_model", b.model);
     }
     if (b.key !== void 0 && b.key !== MASK) {
-      const key = String(b.key || "").trim();
-      if (key && !/^sk-ant-[\w-]{20,}$/.test(key)) throw fail(400, "\u041A\u043B\u044E\u0447 Anthropic API \u043F\u043E\u0447\u0438\u043D\u0430\u0454\u0442\u044C\u0441\u044F \u0437 \xABsk-ant-\xBB \u2014 \u0441\u043A\u043E\u043F\u0456\u044E\u0439\u0442\u0435 \u0439\u043E\u0433\u043E \u0437 console.anthropic.com \u2192 API Keys.");
-      await setVal("an_ai_key", key);
+      const key2 = String(b.key || "").trim();
+      if (key2 && !/^sk-ant-[\w-]{20,}$/.test(key2)) throw fail(400, "\u041A\u043B\u044E\u0447 Anthropic API \u043F\u043E\u0447\u0438\u043D\u0430\u0454\u0442\u044C\u0441\u044F \u0437 \xABsk-ant-\xBB \u2014 \u0441\u043A\u043E\u043F\u0456\u044E\u0439\u0442\u0435 \u0439\u043E\u0433\u043E \u0437 console.anthropic.com \u2192 API Keys.");
+      await setVal("an_ai_key", key2);
     }
     return c.json({ ok: true, key: await getVal("an_ai_key") ? MASK : "", model: await modelOf() });
   });
@@ -4816,12 +4816,12 @@ function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay3, addDays: addDay
     }
     throw new Error(`\u043D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}`);
   }
-  async function callClaude(key, body) {
+  async function callClaude(key2, body) {
     let res;
     try {
       res = await fetchFn(AI_URL, {
         method: "POST",
-        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        headers: { "x-api-key": key2, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify(body)
       });
     } catch (e) {
@@ -4839,13 +4839,13 @@ function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay3, addDays: addDay
     return j;
   }
   app.post("/api/an/ai/ask", async (c) => {
-    const key = await getVal("an_ai_key");
-    if (!key) throw fail(400, "\u0428\u0406 \u0449\u0435 \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E: \u0432\u043B\u0430\u0441\u043D\u0438\u043A \u0430\u0431\u043E \u0430\u0434\u043C\u0456\u043D\u0456\u0441\u0442\u0440\u0430\u0442\u043E\u0440 \u0432\u0432\u043E\u0434\u0438\u0442\u044C \u043A\u043B\u044E\u0447 Anthropic API \u0443 \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445 \u0430\u043D\u0430\u043B\u0456\u0442\u0438\u043A\u0438\xBB.");
+    const key2 = await getVal("an_ai_key");
+    if (!key2) throw fail(400, "\u0428\u0406 \u0449\u0435 \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E: \u0432\u043B\u0430\u0441\u043D\u0438\u043A \u0430\u0431\u043E \u0430\u0434\u043C\u0456\u043D\u0456\u0441\u0442\u0440\u0430\u0442\u043E\u0440 \u0432\u0432\u043E\u0434\u0438\u0442\u044C \u043A\u043B\u044E\u0447 Anthropic API \u0443 \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445 \u0430\u043D\u0430\u043B\u0456\u0442\u0438\u043A\u0438\xBB.");
     const b = await c.req.json().catch(() => ({}));
     const hist = (Array.isArray(b.messages) ? b.messages : []).filter((m) => ["user", "assistant"].includes(m.role) && String(m.text || "").trim()).slice(-(MAX_HISTORY + 1)).map((m) => ({ role: m.role, content: String(m.text).slice(0, 4e3) }));
     while (hist.length && hist[0].role !== "user") hist.shift();
     if (!hist.length || hist[hist.length - 1].role !== "user") throw fail(400, "\u041D\u0430\u043F\u0438\u0448\u0456\u0442\u044C \u043F\u0438\u0442\u0430\u043D\u043D\u044F.");
-    const today3 = kyivDay3();
+    const today3 = kyivDay4();
     const base2 = await inner(c, "POST", "/api/an/query", { from: addDays10(today3, -6), to: today3 });
     const o = base2.options || {};
     const list = (a, f) => (a || []).map(f).join("; ");
@@ -4884,7 +4884,7 @@ ${[
     try {
       for (let round = 0; round <= MAX_ROUNDS; round++) {
         const last = round === MAX_ROUNDS;
-        const r = await callClaude(key, { model, max_tokens: 4e3, system: sys, messages, ...last ? {} : { tools } });
+        const r = await callClaude(key2, { model, max_tokens: 4e3, system: sys, messages, ...last ? {} : { tools } });
         used.input += r.usage?.input_tokens || 0;
         used.output += r.usage?.output_tokens || 0;
         const content = Array.isArray(r.content) ? r.content : [];
@@ -5142,12 +5142,12 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
     }
     return { ...AN_DEFAULTS, ...v };
   };
-  const putSetting2 = (key, value) => db.run(
+  const putSetting2 = (key2, value) => db.run(
     `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-    [key, value]
+    [key2, value]
   );
-  const getJson2 = async (key) => {
-    const r = await db.get(`SELECT value FROM settings WHERE key = ?`, [key]);
+  const getJson2 = async (key2) => {
+    const r = await db.get(`SELECT value FROM settings WHERE key = ?`, [key2]);
     try {
       return r?.value ? JSON.parse(r.value) : null;
     } catch {
@@ -5198,7 +5198,7 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
     const r = await idRange(db, day2, day2);
     if (!r) return cur;
     const rows = await db.all(`SELECT ch, site, utm, user, office FROM an_orders WHERE id BETWEEN ? AND ? AND day = ?`, [r[0], r[1], day2]);
-    const has = (list, v, key = "v") => list.some((x) => x[key] === v);
+    const has = (list, v, key2 = "v") => list.some((x) => x[key2] === v);
     for (const o of rows) {
       for (const [field, v] of [["\u041F\u043E\u043B\u0435 1", o.ch], ["\u0421\u0430\u0439\u0442", o.site], ["utm_source", o.utm]]) {
         if (v && !has(cur.values, v, "value")) cur.values.push({ value: v, n: 1, fields: [field] });
@@ -6176,10 +6176,10 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
       }
       return out2;
     };
-    const group = (p, key) => {
+    const group = (p, key2) => {
       const m = /* @__PURE__ */ new Map();
       for (const r of p?.groups || []) {
-        const k = r[key];
+        const k = r[key2];
         const cur2 = m.get(k) || { rev: 0, net: 0, cnt: 0, rcnt: 0 };
         cur2.rev += r.rev || 0;
         cur2.net += r.net || 0;
@@ -6418,7 +6418,7 @@ var uah2 = (n) => `${nf.format(Number(n) || 0)} \u20B4`;
 var kyivAt = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(ms)).replace(" ", "T");
 function mountTg(app, { db, fetchFn, services = {} }) {
   const settings = () => loadSettings(db);
-  const putSetting2 = (key, value) => putSetting(db, key, value);
+  const putSetting2 = (key2, value) => putSetting(db, key2, value);
   async function tg(token, method, body) {
     const r = await fetchFn(`${TG}/bot${token}/${method}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
     let j = null;
@@ -9205,7 +9205,7 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       if (!OPT_ID_RE.test(opt[f])) throw fail(400, `ID ${name} \u2014 \u0447\u0438\u0441\u043B\u043E \u0437 LP-CRM \u0430\u0431\u043E \u043F\u043E\u0440\u043E\u0436\u043D\u044C\u043E.`);
     }
     const ttnField = TTN_FIELDS.includes(b.ttn_field) ? b.ttn_field : "";
-    const set = (key, value) => [`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, value]];
+    const set = (key2, value) => [`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, value]];
     const st = [
       set("b2b_crm_office", office),
       set("b2b_crm_on", b.on ? "1" : "0"),
@@ -9222,17 +9222,17 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       st.push(set("b2b_crm_site", site));
     }
     if (b.in_key !== void 0 && b.in_key !== MASK) {
-      const key = String(b.in_key).trim();
-      if (key && !/^[A-Za-z0-9]{16,64}$/.test(key)) throw fail(400, "\u0412\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447 API \u2014 \u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438 \u0439 \u0446\u0438\u0444\u0440\u0438 (\u044F\u043A \u0443 LP-CRM \u2192 \u0406\u043D\u0442\u0435\u0433\u0440\u0430\u0446\u0456\u0457 \u2192 Landing page).");
-      st.push(set("lpcrm_in_key", key));
+      const key2 = String(b.in_key).trim();
+      if (key2 && !/^[A-Za-z0-9]{16,64}$/.test(key2)) throw fail(400, "\u0412\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447 API \u2014 \u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438 \u0439 \u0446\u0438\u0444\u0440\u0438 (\u044F\u043A \u0443 LP-CRM \u2192 \u0406\u043D\u0442\u0435\u0433\u0440\u0430\u0446\u0456\u0457 \u2192 Landing page).");
+      st.push(set("lpcrm_in_key", key2));
       const old = (await db.get(`SELECT value FROM settings WHERE key = 'lpcrm_in_key'`))?.value || "";
-      if (old !== key) {
+      if (old !== key2) {
         await logAudit(db, {
           user: c.get("user"),
           kind: "settings",
           refId: "lpcrm_in_key",
           action: "\u0437\u043C\u0456\u043D\u0435\u043D\u043E \u0432\u0445\u0456\u0434\u043D\u0438\u0439 \u043A\u043B\u044E\u0447 API LP-CRM (B2B \u2192 \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F CRM)",
-          changes: [{ field: "lpcrm_in_key", from: secretTail(old), to: secretTail(key) }]
+          changes: [{ field: "lpcrm_in_key", from: secretTail(old), to: secretTail(key2) }]
         });
       }
     }
@@ -9457,11 +9457,11 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
     ]);
   }
   const neg = (items) => items.map((i) => ({ ...i, qty: -i.qty }));
-  const r24 = (x) => Math.round(Number(x) * 100) / 100;
+  const r25 = (x) => Math.round(Number(x) * 100) / 100;
   const moneyIn = (v, what) => {
     const raw2 = v === void 0 || v === null ? "" : String(v).replace(/\s/g, "").replace(",", ".");
     if (raw2 === "") return null;
-    const x = r24(raw2);
+    const x = r25(raw2);
     if (!(x >= 0 && x < 1e8)) throw fail(400, `${what} \u2014 \u0447\u0438\u0441\u043B\u043E \u0432\u0456\u0434 0.`);
     return x;
   };
@@ -9474,10 +9474,10 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       if (!w) continue;
       let price = w.price ?? i.price;
       const rrp = w.rrp ?? i.rrp;
-      if (w.price == null && w.rrp != null && r24(w.rrp) !== r24(i.rrp) && i.rrp > 0) price = r24(i.price / i.rrp * w.rrp);
-      if (r24(rrp) !== r24(i.rrp)) list.push(`${i.name}: \u0420\u0420\u0426 ${uah5(i.rrp)} \u2192 ${uah5(rrp)}`);
-      if (r24(price) !== r24(i.price)) list.push(`${i.name}: \u0446\u0456\u043D\u0430 ${uah5(i.price)} \u2192 ${uah5(price)}`);
-      if (r24(price) !== r24(i.price) || r24(rrp) !== r24(i.rrp)) ch.set(i.product_id, { price, rrp });
+      if (w.price == null && w.rrp != null && r25(w.rrp) !== r25(i.rrp) && i.rrp > 0) price = r25(i.price / i.rrp * w.rrp);
+      if (r25(rrp) !== r25(i.rrp)) list.push(`${i.name}: \u0420\u0420\u0426 ${uah5(i.rrp)} \u2192 ${uah5(rrp)}`);
+      if (r25(price) !== r25(i.price)) list.push(`${i.name}: \u0446\u0456\u043D\u0430 ${uah5(i.price)} \u2192 ${uah5(price)}`);
+      if (r25(price) !== r25(i.price) || r25(rrp) !== r25(i.rrp)) ch.set(i.product_id, { price, rrp });
     }
     if (!ch.size) return [];
     const s3 = await supplyOf(o.supply_id);
@@ -9982,7 +9982,7 @@ ${x.items.map((i) => `   ${i.name} \xD7 ${i.qty} \u2014 ${uah5(i.price)}`).join(
     const want = pricesIn((Array.isArray(b.items) ? b.items : []).map((x) => {
       const w = was.get(parseInt(x.product_id, 10));
       const rrp = moneyIn(x.rrp, "\u0420\u0420\u0426");
-      const price = x.price ?? (rrp != null && w?.rrp > 0 ? r24(w.price / w.rrp * rrp) : void 0);
+      const price = x.price ?? (rrp != null && w?.rrp > 0 ? r25(w.price / w.rrp * rrp) : void 0);
       return { product_id: x.product_id, price, rrp };
     }));
     if (want.size) await setClientPrices(c, await orderOf(o.id), want, { quiet: true });
@@ -10965,7 +10965,7 @@ var phoneFmt = (p) => /^380\d{9}$/.test(p || "") ? `+${p.slice(0, 2)} ${p.slice(
 function mountB2bTgDocs(app, { db, services, orders, hooks }) {
   const notify = () => services.notify;
   const tgApi = (method, body) => notify()?.api(method, body);
-  const set = (key, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, value]);
+  const set = (key2, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, value]);
   const isPdf3 = (bytes) => bytes?.[0] === 37 && bytes[1] === 80 && bytes[2] === 68 && bytes[3] === 70;
   app.get("/api/b2b/labels-group", async (c) => {
     need(c, "b2b.admin");
@@ -12404,12 +12404,12 @@ function mountB2bHome(app, { db, myPartner, orders, services = {} }) {
       WHERE o.kind = 'supply' AND o.status IN ${DEBT} AND COALESCE(p.deleted_at, '') = ''`);
     const days2 = (d) => d && d < t ? Math.round((Date.parse(`${t}T12:00:00Z`) - Date.parse(`${d}T12:00:00Z`)) / 864e5) : 0;
     const B = [["current", "\u0411\u0435\u0437 \u043F\u0440\u043E\u0441\u0442\u0440\u043E\u0447\u043A\u0438", 0, 0], ["d1_7", "1\u20137 \u0434\u043D.", 1, 7], ["d8_30", "8\u201330 \u0434\u043D.", 8, 30], ["d30", "\u043F\u043E\u043D\u0430\u0434 30 \u0434\u043D.", 31, Infinity]];
-    const buckets = B.map(([key, label, lo, hi]) => {
+    const buckets = B.map(([key2, label, lo, hi]) => {
       const list = rows.filter((r) => {
         const n = days2(r.due_date);
         return n >= lo && n <= hi;
       });
-      return { key, label, sum: round2(list.reduce((s3, r) => s3 + r.due, 0)), count: list.length };
+      return { key: key2, label, sum: round2(list.reduce((s3, r) => s3 + r.due, 0)), count: list.length };
     });
     return c.json({ buckets, total: round2(rows.reduce((s3, r) => s3 + r.due, 0)) });
   });
@@ -12508,8 +12508,8 @@ function mountB2bCrm(app, { db, services, onCleanup }) {
     need(c, "b2b.admin");
     const p = await partnerOf(c.req.param("id"));
     const b = await c.req.json();
-    const key = String(b.product ?? "").trim();
-    const prod = key && await db.get(`SELECT product_id, name FROM b2b_catalog WHERE product_id = ? OR (article != '' AND article = ?) LIMIT 1`, [parseInt(key, 10) || 0, key]);
+    const key2 = String(b.product ?? "").trim();
+    const prod = key2 && await db.get(`SELECT product_id, name FROM b2b_catalog WHERE product_id = ? OR (article != '' AND article = ?) LIMIT 1`, [parseInt(key2, 10) || 0, key2]);
     if (!prod) throw fail(400, "\u0422\u043E\u0432\u0430\u0440 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0432 \u043A\u0430\u0442\u0430\u043B\u043E\u0437\u0456 \u2014 \u0432\u043A\u0430\u0436\u0456\u0442\u044C ID LP-CRM \u0430\u0431\u043E \u0430\u0440\u0442\u0438\u043A\u0443\u043B.");
     const margin = Number(String(b.margin ?? "").replace(",", "."));
     if (!Number.isFinite(margin) || margin < 0 || margin > 90) throw fail(400, "\u0417\u043D\u0438\u0436\u043A\u0430 \u0432\u0456\u0434 \u0420\u0420\u0426 \u2014 \u0432\u0456\u0434 0 \u0434\u043E 90 %.");
@@ -13020,10 +13020,10 @@ ${link(c, `b2bclaims/${r.id}`)}`);
         const mode = RETURN_MODE[b.return_mode] ? b.return_mode : "";
         if (!mode) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C, \u0449\u043E \u0440\u043E\u0431\u0438\u0442\u0438 \u0437 \u0431\u0440\u0430\u043A\u043E\u0432\u0430\u043D\u0438\u043C \u0442\u043E\u0432\u0430\u0440\u043E\u043C.");
         const refund = cl.want === "refund" || cl.want === "other" ? Math.max(0, round2(Number(String(b.refund_amount ?? "").replace(",", ".")) || 0)) : 0;
-        const r24 = await set({ status: "approved", return_mode: mode, decision_note: note, refund_amount: refund, defect: mode === "warehouse" ? "awaiting" : "" });
+        const r25 = await set({ status: "approved", return_mode: mode, decision_note: note, refund_amount: refund, defect: mode === "warehouse" ? "awaiting" : "" });
         await notify(
           c,
-          r24,
+          r25,
           `\u2705 <b>\u0417\u0430\u044F\u0432\u043A\u0443 \u043F\u043E\u0433\u043E\u0434\u0436\u0435\u043D\u043E</b>${mode === "warehouse" ? "\n\u{1F4E6} \u0412\u0456\u0434\u043F\u0440\u0430\u0432\u0442\u0435 \u0431\u0440\u0430\u043A \u043D\u0430\u043C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 \u0456 \u0432\u043D\u0435\u0441\u0456\u0442\u044C \u0422\u0422\u041D \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0432 \u0437\u0430\u044F\u0432\u0446\u0456." : ""}`,
           { history: `\u043F\u043E\u0433\u043E\u0434\u0436\u0435\u043D\u043E: ${RETURN_MODE[mode]}${note ? ` \u2014 ${note}` : ""}${refund ? `; \u0434\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F ${uah5(refund)}` : ""}` }
         );
@@ -13048,10 +13048,10 @@ ${link(c, `b2bclaims/${r.id}`)}`);
         if (!["same", "other", "repair"].includes(cl.want)) throw fail(400, "\u041F\u0430\u0440\u0442\u043D\u0435\u0440 \u043F\u0440\u043E\u0441\u0438\u0442\u044C \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u043A\u043E\u0448\u0442\u0456\u0432 \u2014 \u043F\u043E\u0437\u043D\u0430\u0447\u0442\u0435 \xAB\u041A\u043E\u0448\u0442\u0438 \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043E\xBB.");
         const delivery = b.delivery === "pickup" ? "pickup" : "np";
         const sid = await exchangeSupply(c, cl, delivery);
-        const r24 = await set({ status: "resolved", exch_supply_id: sid });
+        const r25 = await set({ status: "resolved", exch_supply_id: sid });
         await notify(
           c,
-          r24,
+          r25,
           `\u{1F501} <b>\u0417\u0430\u043C\u0456\u043D\u0443 \u043E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u043E</b> \u2014 \u043E\u0431\u043C\u0456\u043D\u043D\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(sid)} (0 \u0433\u0440\u043D, \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u043E)
 ${delivery === "pickup" ? "\u{1F697} \u0421\u0430\u043C\u043E\u0432\u0438\u0432\u0456\u0437: \u0432\u043A\u0430\u0436\u0456\u0442\u044C \u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456, \u0445\u0442\u043E \u0437\u0430\u0431\u0438\u0440\u0430\u0454." : cl.deliver_to === "client" ? "\u{1F4EE} \u041E\u0444\u043E\u0440\u043C\u0456\u0442\u044C \u0456\u0437 \u043D\u0435\u0457 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 (\u0422\u0422\u041D \u0456 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F) \u2014 \u044F\u043A \u0437\u0432\u0438\u0447\u0430\u0439\u043D\u043E." : "\u{1F4EE} \u041E\u0444\u043E\u0440\u043C\u0456\u0442\u044C \u0456\u0437 \u043D\u0435\u0457 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0443 \u0441\u043E\u0431\u0456 \u0430\u0431\u043E \u043A\u043B\u0456\u0454\u043D\u0442\u0443 \u2014 \u044F\u043A \u0437\u0432\u0438\u0447\u0430\u0439\u043D\u043E."}`,
           { history: `\u0437\u0430\u043C\u0456\u043D\u0443 \u043E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u043E: \u043E\u0431\u043C\u0456\u043D\u043D\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(sid)}${note ? ` \u2014 ${note}` : ""}` }
@@ -13083,7 +13083,7 @@ ${delivery === "pickup" ? "\u{1F697} \u0421\u0430\u043C\u043E\u0432\u0438\u0432\
 var KEYS = ["b2b_repair_chat", "b2b_repair_title", "b2b_repair_code"];
 function mountB2bRepair(app, { db, services = {}, myPartner, orders }) {
   const { orderOf, log, tgAdmins, tgPartner, link, h: h10 } = orders;
-  const set = (key, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, value]);
+  const set = (key2, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, value]);
   const repairChat = async () => (await db.get(`SELECT value FROM settings WHERE key = 'b2b_repair_chat'`))?.value || "";
   const tgRepair = async (text) => {
     const chat = await repairChat();
@@ -13285,14 +13285,14 @@ function mountB2bApi(app, { db, myPartner, tgPartner, CLIENT_STATUS: CLIENT_STAT
     const n = (await db.get(`SELECT COUNT(*) AS n FROM b2b_api_keys WHERE partner_id = ? AND COALESCE(revoked_at, '') = ''`, [partnerId])).n;
     if (n >= MAX_KEYS2) throw fail(400, `\u0423\u0436\u0435 ${MAX_KEYS2} \u0430\u043A\u0442\u0438\u0432\u043D\u0438\u0445 \u043A\u043B\u044E\u0447\u0456\u0432 \u2014 \u0432\u0456\u0434\u043A\u043B\u0438\u0447\u0442\u0435 \u043D\u0435\u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0438\u0439.`);
     const title = String(name || "").trim().replace(/\s+/g, " ").slice(0, 60) || "API";
-    const key = `${PREFIX2}${randomToken(24)}`;
+    const key2 = `${PREFIX2}${randomToken(24)}`;
     const now = nowIso();
     const r = await db.run(
       `INSERT INTO b2b_api_keys (partner_id, name, prefix, hash, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      [partnerId, title, key.slice(0, 10), await sha2563(key), by, now]
+      [partnerId, title, key2.slice(0, 10), await sha2563(key2), by, now]
     );
-    await tgPartner(partnerId, `\u{1F511} \u0421\u0442\u0432\u043E\u0440\u0435\u043D\u043E API-\u043A\u043B\u044E\u0447 \xAB${title}\xBB (${key.slice(0, 10)}\u2026) \u2014 ${by}. \u042F\u043A\u0449\u043E \u0446\u0435 \u043D\u0435 \u0432\u0438, \u0432\u0456\u0434\u043A\u043B\u0438\u0447\u0442\u0435 \u0439\u043E\u0433\u043E \u0432 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456: \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 API.`).catch(() => 0);
-    return { id: r.lastId, name: title, key, prefix: key.slice(0, 10), created_at: now };
+    await tgPartner(partnerId, `\u{1F511} \u0421\u0442\u0432\u043E\u0440\u0435\u043D\u043E API-\u043A\u043B\u044E\u0447 \xAB${title}\xBB (${key2.slice(0, 10)}\u2026) \u2014 ${by}. \u042F\u043A\u0449\u043E \u0446\u0435 \u043D\u0435 \u0432\u0438, \u0432\u0456\u0434\u043A\u043B\u0438\u0447\u0442\u0435 \u0439\u043E\u0433\u043E \u0432 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456: \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 API.`).catch(() => 0);
+    return { id: r.lastId, name: title, key: key2, prefix: key2.slice(0, 10), created_at: now };
   }
   async function revokeKey(partnerId, id, by) {
     const r = await db.run(`UPDATE b2b_api_keys SET revoked_at = ?, revoked_by = ? WHERE id = ? AND partner_id = ? AND COALESCE(revoked_at, '') = ''`, [nowIso(), by, id, partnerId]);
@@ -13333,10 +13333,10 @@ function mountB2bApi(app, { db, myPartner, tgPartner, CLIENT_STATUS: CLIENT_STAT
   });
   app.use("/api/v1/*", async (c, next) => {
     const auth = c.req.header("authorization") || "";
-    const key = (auth.match(/^Bearer\s+(\S+)$/i)?.[1] || c.req.header("x-api-key") || "").trim();
-    if (!key.startsWith(PREFIX2)) throw fail(401, "\u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D API-\u043A\u043B\u044E\u0447: \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A Authorization: Bearer ecv_\u2026");
+    const key2 = (auth.match(/^Bearer\s+(\S+)$/i)?.[1] || c.req.header("x-api-key") || "").trim();
+    if (!key2.startsWith(PREFIX2)) throw fail(401, "\u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D API-\u043A\u043B\u044E\u0447: \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A Authorization: Bearer ecv_\u2026");
     const k = await db.get(`SELECT k.*, p.name AS partner_name FROM b2b_api_keys k JOIN b2b_partners p ON p.id = k.partner_id
-      WHERE k.hash = ? AND COALESCE(k.revoked_at, '') = '' AND p.active = 1`, [await sha2563(key)]);
+      WHERE k.hash = ? AND COALESCE(k.revoked_at, '') = '' AND p.active = 1`, [await sha2563(key2)]);
     if (!k) throw fail(401, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u0430\u0431\u043E \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u0438\u0439 API-\u043A\u043B\u044E\u0447.");
     if (!k.last_used_at || Date.now() - Date.parse(k.last_used_at) > 6e4) {
       await db.run(`UPDATE b2b_api_keys SET last_used_at = ?, last_ip = ? WHERE id = ?`, [nowIso(), (c.req.header("cf-connecting-ip") || "").slice(0, 64), k.id]);
@@ -14598,14 +14598,14 @@ function mountB2bNpTtn(app, { db, fetchFn, services = {}, myPartner, orders, hoo
   };
   const userName9 = (c) => s(c.get("user")?.name || c.get("user")?.login, 80);
   const defaults = async () => parse2((await db.get(`SELECT value FROM settings WHERE key = 'b2b_np_sender'`))?.value) || {};
-  async function lookup(c, key) {
+  async function lookup(c, key2) {
     const what = c.req.param("what");
     const q = s(c.req.query("q"), 60);
     const city = s(c.req.query("city"), 40);
-    if (what === "cities") return q.length < 2 ? [] : npSearchCities(fetchFn, key, q);
+    if (what === "cities") return q.length < 2 ? [] : npSearchCities(fetchFn, key2, q);
     if (!city) throw fail(400, "\u0421\u043F\u0435\u0440\u0448\u0443 \u043E\u0431\u0435\u0440\u0456\u0442\u044C \u043D\u0430\u0441\u0435\u043B\u0435\u043D\u0438\u0439 \u043F\u0443\u043D\u043A\u0442.");
-    if (what === "warehouses") return npWarehouses(fetchFn, key, city, q, ["warehouse", "postomat"].includes(c.req.query("kind")) ? c.req.query("kind") : "");
-    if (what === "streets") return q.length < 2 ? [] : npStreets(fetchFn, key, city, q);
+    if (what === "warehouses") return npWarehouses(fetchFn, key2, city, q, ["warehouse", "postomat"].includes(c.req.query("kind")) ? c.req.query("kind") : "");
+    if (what === "streets") return q.length < 2 ? [] : npStreets(fetchFn, key2, city, q);
     throw fail(404, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0434\u043E\u0432\u0456\u0434\u043D\u0438\u043A.");
   }
   app.get("/api/b2b/p/np/:what", async (c) => {
@@ -14666,15 +14666,15 @@ function mountB2bNpTtn(app, { db, fetchFn, services = {}, myPartner, orders, hoo
     const payer = b.payer === "Sender" ? "Sender" : "Recipient";
     const control = Math.max(0, num3(b.control));
     const account = Number(b.account) || 0;
-    const key = await keyOf(account);
+    const key2 = await keyOf(account);
     const now = nowIso();
     const stale = new Date(Date.now() - 2 * 6e4).toISOString();
     const claim = await db.run(`UPDATE b2b_orders SET np_meta = ? WHERE id = ? AND ttn = '' AND (np_meta NOT LIKE 'creating:%' OR np_meta < ?)`, [`creating:${now}`, o.id, `creating:${stale}`]);
     if (!claim.changes) throw fail(409, "\u0422\u0422\u041D \u0443\u0436\u0435 \u0441\u0442\u0432\u043E\u0440\u044E\u0454\u0442\u044C\u0441\u044F \u2014 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443 \u0437\u0430 \u0445\u0432\u0438\u043B\u0438\u043D\u0443.");
     let doc;
     try {
-      const rec = await npCreateRecipient(fetchFn, key, r);
-      const recAddress = r.type === "doors" ? await npCreateAddress(fetchFn, key, { counterparty: rec.ref, street: r.street.ref, house: r.house, flat: r.flat }) : r.warehouse.ref;
+      const rec = await npCreateRecipient(fetchFn, key2, r);
+      const recAddress = r.type === "doors" ? await npCreateAddress(fetchFn, key2, { counterparty: rec.ref, street: r.street.ref, house: r.house, flat: r.flat }) : r.warehouse.ref;
       const [L, W, H] = dims;
       const props = {
         PayerType: payer,
@@ -14703,7 +14703,7 @@ function mountB2bNpTtn(app, { db, fetchFn, services = {}, myPartner, orders, hoo
           OptionsSeat: Array.from({ length: seats }, () => ({ volumetricVolume: String(Math.round(L * W * H / 4e3 * 100) / 100), volumetricWidth: String(W), volumetricLength: String(L), volumetricHeight: String(H), weight: String(Math.round(weight / seats * 100) / 100) }))
         } : {}
       };
-      doc = await npSaveDocument(fetchFn, key, props);
+      doc = await npSaveDocument(fetchFn, key2, props);
     } catch (e) {
       await db.run(`UPDATE b2b_orders SET np_meta = '' WHERE id = ?`, [o.id]);
       if (e.pending) throw e;
@@ -15411,14 +15411,14 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
     const ship = new Map((await db.all(`SELECT s.partner_id, SUM(co.total) AS sum, COUNT(co.id) AS n FROM b2b_orders s
       JOIN b2b_orders co ON co.supply_id = s.id AND co.kind = 'client' AND co.status = 'crm'
       WHERE s.kind = 'supply' AND s.status IN ('open', 'invoice_wait') GROUP BY s.partner_id`)).map((r) => [r.partner_id, r]));
-    const r24 = (n) => Math.round((n || 0) * 100) / 100;
+    const r25 = (n) => Math.round((n || 0) * 100) / 100;
     return c.json(rows.map((r) => ({
       ...r,
-      debt: r24((debt.get(r.id)?.due || 0) + (ship.get(r.id)?.sum || 0)),
-      debt_invoiced: r24(debt.get(r.id)?.due),
-      debt_shipped: r24(ship.get(r.id)?.sum),
+      debt: r25((debt.get(r.id)?.due || 0) + (ship.get(r.id)?.sum || 0)),
+      debt_invoiced: r25(debt.get(r.id)?.due),
+      debt_shipped: r25(ship.get(r.id)?.sum),
       debt_shipped_cnt: ship.get(r.id)?.n || 0,
-      debt_overdue: r24(debt.get(r.id)?.overdue),
+      debt_overdue: r25(debt.get(r.id)?.overdue),
       debt_cnt: debt.get(r.id)?.n || 0
     })));
   });
@@ -16598,14 +16598,14 @@ function mountMarking(app, { db, fetchFn, onCleanup }) {
   app.post("/api/np/accounts", async (c) => {
     need(c, "api");
     const b = await c.req.json();
-    const key = String(b.api_key || "").trim();
-    if (!/^[0-9a-f]{32}$/i.test(key)) throw fail(400, "\u041A\u043B\u044E\u0447 API \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 \u2014 32 \u0441\u0438\u043C\u0432\u043E\u043B\u0438 (\u0446\u0438\u0444\u0440\u0438 \u0439 \u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438 a\u2013f).");
-    if (await db.get(`SELECT id FROM np_accounts WHERE api_key = ?`, [key])) throw fail(400, "\u0426\u0435\u0439 \u043A\u043B\u044E\u0447 \u0443\u0436\u0435 \u0434\u043E\u0434\u0430\u043D\u043E.");
-    const sender = await npSender(fetchFn, key);
+    const key2 = String(b.api_key || "").trim();
+    if (!/^[0-9a-f]{32}$/i.test(key2)) throw fail(400, "\u041A\u043B\u044E\u0447 API \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 \u2014 32 \u0441\u0438\u043C\u0432\u043E\u043B\u0438 (\u0446\u0438\u0444\u0440\u0438 \u0439 \u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438 a\u2013f).");
+    if (await db.get(`SELECT id FROM np_accounts WHERE api_key = ?`, [key2])) throw fail(400, "\u0426\u0435\u0439 \u043A\u043B\u044E\u0447 \u0443\u0436\u0435 \u0434\u043E\u0434\u0430\u043D\u043E.");
+    const sender = await npSender(fetchFn, key2);
     const name = String(b.name || "").trim() || sender.name || "\u041A\u0430\u0431\u0456\u043D\u0435\u0442 \u041D\u041F";
     const r = await db.run(
       `INSERT INTO np_accounts (name, api_key, sender_name, sender_code, active, created_at) VALUES (?, ?, ?, ?, 1, ?)`,
-      [name, key, sender.name, sender.code, (/* @__PURE__ */ new Date()).toISOString()]
+      [name, key2, sender.name, sender.code, (/* @__PURE__ */ new Date()).toISOString()]
     );
     await logAudit(db, { user: c.get("user"), kind: "np", refId: r.lastId, action: "\u0434\u043E\u0434\u0430\u043D\u043E \u043A\u0430\u0431\u0456\u043D\u0435\u0442 \u041D\u041F", changes: [{ field: "name", from: "", to: name }] });
     return c.json({ id: r.lastId, sender });
@@ -16618,12 +16618,12 @@ function mountMarking(app, { db, fetchFn, onCleanup }) {
     const next = { name: cur.name, api_key: cur.api_key, sender_name: cur.sender_name, sender_code: cur.sender_code, active: cur.active };
     if (b.name !== void 0) next.name = String(b.name).trim() || cur.name;
     if (b.active !== void 0) next.active = b.active ? 1 : 0;
-    const key = String(b.api_key ?? "").trim();
-    const keyChanged = key && key !== MASK && !key.startsWith(MASK) && key !== cur.api_key;
+    const key2 = String(b.api_key ?? "").trim();
+    const keyChanged = key2 && key2 !== MASK && !key2.startsWith(MASK) && key2 !== cur.api_key;
     if (keyChanged || b.check) {
-      if (keyChanged && !/^[0-9a-f]{32}$/i.test(key)) throw fail(400, "\u041A\u043B\u044E\u0447 API \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 \u2014 32 \u0441\u0438\u043C\u0432\u043E\u043B\u0438 (\u0446\u0438\u0444\u0440\u0438 \u0439 \u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438 a\u2013f).");
-      const sender = await npSender(fetchFn, keyChanged ? key : cur.api_key);
-      Object.assign(next, { sender_name: sender.name, sender_code: sender.code }, keyChanged ? { api_key: key } : {});
+      if (keyChanged && !/^[0-9a-f]{32}$/i.test(key2)) throw fail(400, "\u041A\u043B\u044E\u0447 API \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 \u2014 32 \u0441\u0438\u043C\u0432\u043E\u043B\u0438 (\u0446\u0438\u0444\u0440\u0438 \u0439 \u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438 a\u2013f).");
+      const sender = await npSender(fetchFn, keyChanged ? key2 : cur.api_key);
+      Object.assign(next, { sender_name: sender.name, sender_code: sender.code }, keyChanged ? { api_key: key2 } : {});
     }
     await db.run(
       `UPDATE np_accounts SET name = ?, api_key = ?, sender_name = ?, sender_code = ?, active = ? WHERE id = ?`,
@@ -16631,7 +16631,7 @@ function mountMarking(app, { db, fetchFn, onCleanup }) {
     );
     if (keyChanged) {
       await db.batch([[`DELETE FROM np_docs WHERE account_id = ?`, [cur.id]], [`DELETE FROM np_days WHERE account_id = ?`, [cur.id]]]);
-      await logAudit(db, { user: c.get("user"), kind: "np", refId: cur.id, action: "\u0437\u043C\u0456\u043D\u0435\u043D\u043E \u043A\u043B\u044E\u0447 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0443 \u041D\u041F", changes: [{ field: "api_key", from: keyHint(cur.api_key), to: keyHint(key) }] });
+      await logAudit(db, { user: c.get("user"), kind: "np", refId: cur.id, action: "\u0437\u043C\u0456\u043D\u0435\u043D\u043E \u043A\u043B\u044E\u0447 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0443 \u041D\u041F", changes: [{ field: "api_key", from: keyHint(cur.api_key), to: keyHint(key2) }] });
     }
     return c.json(publicAccount({ ...cur, ...next }));
   });
@@ -17897,8 +17897,8 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     return a?.api_key || "";
   }
   async function checkReturns({ limit = RET_BATCH, ids = null } = {}) {
-    const key = await npKey();
-    if (!key) return { skipped: "\u043D\u0435\u043C\u0430\u0454 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0443 \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 (\u041C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0438 \u041D\u041F)" };
+    const key2 = await npKey();
+    if (!key2) return { skipped: "\u043D\u0435\u043C\u0430\u0454 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0443 \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 (\u041C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0438 \u041D\u041F)" };
     const rows = await db.all(`SELECT id, ttn, return_ttn, ret_ttn, phone FROM rzs_orders o WHERE o.created_at >= ? AND ${RET_SQL("o")} AND o.ret_got_at = ''
       ${ids ? "AND o.id IN (SELECT value FROM json_each(?))" : ""} ORDER BY o.ret_checked_at, o.created_at LIMIT ?`, [retSince(), ...ids ? [JSON.stringify(ids)] : [], limit]);
     let got = 0, found = 0, failed = 0, calls = 0, checked = 0;
@@ -17911,7 +17911,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
         let tr = null;
         if (!rt && r.ttn) {
           calls++;
-          const orig = await npTracking(fetchFn, key, r.ttn, r.phone);
+          const orig = await npTracking(fetchFn, key2, r.ttn, r.phone);
           if (orig.basis && (NP_REFUSED2.includes(Number(orig.code)) || /return|повер/i.test(orig.basisType))) {
             rt = orig.basis;
             found++;
@@ -17919,7 +17919,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
         }
         if (rt && !tr) {
           calls++;
-          tr = await npTracking(fetchFn, key, rt, "");
+          tr = await npTracking(fetchFn, key2, rt, "");
         }
         if (!tr) tr = { status: "\u043D\u0435\u043C\u0430\u0454 \u0415\u041D \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438", code: "" };
         const isGot = rt && NP_RECEIVED.includes(Number(tr.code));
@@ -18548,14 +18548,14 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
   };
   const setState = (st) => db.run(`INSERT INTO settings (key, value) VALUES ('ret_cycle', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [JSON.stringify(st)]);
   const accounts = () => db.all(`SELECT id, name, api_key, sender_name FROM np_accounts WHERE active = 1 ORDER BY id`).catch(() => []);
-  const getJson2 = async (key) => {
+  const getJson2 = async (key2) => {
     try {
-      return JSON.parse((await db.get(`SELECT value FROM settings WHERE key = ?`, [key]))?.value || "{}") || {};
+      return JSON.parse((await db.get(`SELECT value FROM settings WHERE key = ?`, [key2]))?.value || "{}") || {};
     } catch {
       return {};
     }
   };
-  const setJson = (key, v) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, JSON.stringify(v)]);
+  const setJson = (key2, v) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, JSON.stringify(v)]);
   async function needsBackfill(accs) {
     if (!accs.length) return false;
     const today3 = kyivDay();
@@ -18675,9 +18675,9 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
       const isNp = /^\d{11,20}$/.test(retTtn);
       const at = mpIso(x.datetime);
       const state = got ? "got" : retTtn ? "transit" : at < stuckBorder.slice(0, 19) ? "stuck" : "nottn";
-      const key = prev?.orig_ttn || retTtn && owners.get(retTtn) || orders.get(String(x.order_id)) || `rzref:${x.id}`;
-      if (retTtn && owners.has(retTtn) && owners.get(retTtn) !== key) retTtn = "";
-      owners.set(retTtn, key);
+      const key2 = prev?.orig_ttn || retTtn && owners.get(retTtn) || orders.get(String(x.order_id)) || `rzref:${x.id}`;
+      if (retTtn && owners.has(retTtn) && owners.get(retTtn) !== key2) retTtn = "";
+      owners.set(retTtn, key2);
       rstmts.push([
         `INSERT INTO ret_items (orig_ttn, ret_ttn, carrier, reason, state, shop_id, ext_id, customer, phone, cargo, refused_at, got_at, ret_status, note, created_at, checked_at)
         VALUES (?, ?, ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')
@@ -18688,7 +18688,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
           ret_status = CASE WHEN ret_items.carrier = 'np' AND ret_items.ret_code > 0 THEN ret_items.ret_status ELSE excluded.ret_status END, note = excluded.note, shop_id = excluded.shop_id,
           checked_at = CASE WHEN ret_items.ret_ttn = '' AND excluded.ret_ttn != '' THEN '' ELSE ret_items.checked_at END`,
         [
-          key,
+          key2,
           retTtn,
           isNp ? "np" : "rzr",
           state,
@@ -18803,8 +18803,8 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
             VALUES (?, 'np', 'customer', 'nottn', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(orig_ttn) DO NOTHING`, [ttn, o.customer || "", phone, goods, Number(o.total) || 0, at, o.status_name, nowIso()]]);
           continue;
         }
-        const key = ttn || `${o.mp}:${o.number}`;
-        keep.push(key);
+        const key2 = ttn || `${o.mp}:${o.number}`;
+        keep.push(key2);
         const closed = at && Date.parse(at) < Date.now() - MP_CLOSE_DAYS * 864e5;
         const gotAt = closed ? new Date(Date.parse(at) + MP_CLOSE_DAYS * 864e5).toISOString() : "";
         stmts.push([
@@ -18813,7 +18813,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
           ON CONFLICT(orig_ttn) DO UPDATE SET reason = excluded.reason, state = excluded.state, got_at = excluded.got_at, ret_status = excluded.ret_status,
             refused_at = excluded.refused_at, cargo = excluded.cargo, cost = excluded.cost, to_name = excluded.to_name`,
           [
-            key,
+            key2,
             "mp",
             reason,
             closed ? "got" : "transit",
@@ -18859,10 +18859,10 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
       if (out()) return { left: "ships" };
       const rows = await db.all(`SELECT ttn, account_id, day, phone, customer FROM ret_ships WHERE final = 0 AND day >= ? AND checked_at < ? ORDER BY account_id, ttn LIMIT 100`, [border, st.started]);
       if (!rows.length) break;
-      const key = keyOf.get(rows[0].account_id) || key0;
-      if (!key) break;
-      const batch = rows.filter((r) => (keyOf.get(r.account_id) || key0) === key);
-      const tr = await np("\u0432\u0456\u0434\u0441\u0442\u0435\u0436\u0435\u043D\u043D\u044F \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u044C", () => npTrackMany(fetchFn, key, batch.map((r) => ({ ttn: r.ttn, phone: r.phone }))));
+      const key2 = keyOf.get(rows[0].account_id) || key0;
+      if (!key2) break;
+      const batch = rows.filter((r) => (keyOf.get(r.account_id) || key0) === key2);
+      const tr = await np("\u0432\u0456\u0434\u0441\u0442\u0435\u0436\u0435\u043D\u043D\u044F \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u044C", () => npTrackMany(fetchFn, key2, batch.map((r) => ({ ttn: r.ttn, phone: r.phone }))));
       const now = nowIso();
       const rz = new Map((await db.all(
         `SELECT REPLACE(ttn, ' ', '') AS t, return_ttn FROM rzs_orders WHERE return_ttn != '' AND REPLACE(ttn, ' ', '') IN (SELECT value FROM json_each(?))`,
@@ -19196,8 +19196,8 @@ async function sha1(str4) {
   const buf = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(str4));
   return [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
-async function hmacHex(key, body) {
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+async function hmacHex(key2, body) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key2), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(body));
   return [...new Uint8Array(sig)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
@@ -19250,7 +19250,7 @@ var bankOf = (iban) => BANKS[String(iban || "").replace(/\s/g, "").slice(4, 10)]
 var ACC = `COALESCE(NULLIF(a.name, ''), NULLIF(a.alias, ''), a.iban)`;
 function mountOdb(app, { db, fetchFn, services = {}, base: base2 = ODB_BASE, notify = async () => 0, onTx = async () => 0 }) {
   const settings = () => loadSettings(db);
-  const putSetting2 = (key, value) => putSetting(db, key, value);
+  const putSetting2 = (key2, value) => putSetting(db, key2, value);
   async function creds() {
     const s3 = await settings();
     if (!s3.odb_key || !s3.odb_name) throw fail(400, "Opendatabot \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E: \u0432\u043A\u0430\u0436\u0456\u0442\u044C \u043A\u043B\u044E\u0447 \u0456 \u043D\u0430\u0437\u0432\u0443 \u043A\u043B\u0456\u0454\u043D\u0442\u0430 \u0432 \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445 \u0440\u0430\u0445\u0443\u043D\u043A\u0456\u0432\xBB.");
@@ -19893,13 +19893,13 @@ function mountHome(app, { services }) {
 // src/modules/cron/index.js
 var randomKey = () => [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, "0")).join("");
 function mountCron(app, { db, cronTasks, services = {}, shared: shared2 = {} }) {
-  const getVal = async (key) => (await db.get(`SELECT value FROM settings WHERE key = ?`, [key]))?.value || "";
-  const putVal = (key, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, value]);
+  const getVal = async (key2) => (await db.get(`SELECT value FROM settings WHERE key = ?`, [key2]))?.value || "";
+  const putVal = (key2, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, value]);
   const cronKey = async () => await getVal("cron_key") || await getVal("an_cron_key");
   const checkKey = async (c) => {
-    const key = await cronKey();
+    const key2 = await cronKey();
     const got = c.req.header("x-cron-key") || "";
-    if (!key || got.length !== key.length || got !== key) throw fail(401, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u043A\u043B\u044E\u0447.");
+    if (!key2 || got.length !== key2.length || got !== key2) throw fail(401, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u043A\u043B\u044E\u0447.");
   };
   const markTick = async () => {
     await putVal("cron_at", nowIso());
@@ -19948,9 +19948,9 @@ function mountCron(app, { db, cronTasks, services = {}, shared: shared2 = {} }) 
   });
   app.get("/api/jobs", async (c) => {
     need(c, "users");
-    const [key, at, last] = await Promise.all([cronKey(), getVal("cron_at"), readLast()]);
+    const [key2, at, last] = await Promise.all([cronKey(), getVal("cron_at"), readLast()]);
     return c.json({
-      key,
+      key: key2,
       lastTick: at,
       active: Boolean(at) && Date.now() - Date.parse(at) < 10 * 6e4,
       tasks: [...cronTasks].map(([name, t]) => ({ name, title: t.title, last: last[name] || null }))
@@ -19958,9 +19958,9 @@ function mountCron(app, { db, cronTasks, services = {}, shared: shared2 = {} }) 
   });
   app.post("/api/jobs/key", async (c) => {
     need(c, "users");
-    const key = randomKey();
-    await putVal("cron_key", key);
-    return c.json({ key });
+    const key2 = randomKey();
+    await putVal("cron_key", key2);
+    return c.json({ key: key2 });
   });
   app.post("/api/jobs/run/:name", async (c) => {
     need(c, "users");
@@ -20073,7 +20073,7 @@ function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
       return {};
     }
   };
-  const key = (o) => `${o.account_id}:${o.id}`;
+  const key2 = (o) => `${o.account_id}:${o.id}`;
   const delivMap = async () => {
     try {
       return { ...DELIVERY_DEFAULT, ...JSON.parse((await db.get(`SELECT value FROM settings WHERE key = 'mp_crm_delivery'`))?.value || "{}") };
@@ -20356,14 +20356,14 @@ function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {
           `UPDATE mp_orders SET crm_id = ?, crm_code = ?, crm_at = ?, crm_by = ?, crm_checked_at = '' WHERE mp = 'rozetka' AND account_id = ? AND id = ? AND crm_id = '' AND crm_code = ''`,
           [hit[0].id, hit[0].code, now, `\u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0437\u0430 \u0422\u0422\u041D ${t}`, r.account_id, r.id]
         ]);
-        out.linked.push({ key: key(r), number: r.number, crm_id: hit[0].id });
+        out.linked.push({ key: key2(r), number: r.number, crm_id: hit[0].id });
         await learn("rozetka", r, hit[0].raw).catch(() => {
         });
         continue;
       }
       const ps = [phone92(r.phone), phone92(r.recipient_phone)].filter((p) => p.length === 9);
       const maybe = [...hit, ...list.filter((o) => ps.includes(o.phone) && !hit.includes(o))].filter((o) => !taken.has(o.code)).slice(0, 5);
-      if (maybe.length) out.suggest.push({ key: key(r), number: r.number, customer: r.customer, crm: maybe.map((o) => ({ id: o.id, name: o.name, ttn: o.ttn, by: o.ttn && o.ttn === t ? "\u0422\u0422\u041D" : "\u0442\u0435\u043B\u0435\u0444\u043E\u043D" })) });
+      if (maybe.length) out.suggest.push({ key: key2(r), number: r.number, customer: r.customer, crm: maybe.map((o) => ({ id: o.id, name: o.name, ttn: o.ttn, by: o.ttn && o.ttn === t ? "\u0422\u0422\u041D" : "\u0442\u0435\u043B\u0435\u0444\u043E\u043D" })) });
       else out.notFound++;
     }
     if (st.length) await db.batch(st);
@@ -20505,11 +20505,11 @@ var TTL = { settings: 10 * 6e4, order: 5 * 6e4 };
 function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf, saveRzRaw = async () => {
 } }) {
   const act = (c, acc, fn) => rzAct ? rzAct(c, acc, fn) : rzCall(acc, fn);
-  const cached = async (key, ttl, load) => {
-    const hit = CACHE.get(key);
+  const cached = async (key2, ttl, load) => {
+    const hit = CACHE.get(key2);
     if (hit && Date.now() - hit.at < ttl) return hit.v;
     const v = await load();
-    CACHE.set(key, { at: Date.now(), v });
+    CACHE.set(key2, { at: Date.now(), v });
     if (CACHE.size > 300) CACHE.delete(CACHE.keys().next().value);
     return v;
   };
@@ -20974,11 +20974,11 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
 }, now = () => Date.now() }) {
   shared2.adsCache ||= /* @__PURE__ */ new Map();
   const cache = shared2.adsCache;
-  const cached = async (key, fn, ttl = TTL2) => {
-    const hit = cache.get(key);
+  const cached = async (key2, fn, ttl = TTL2) => {
+    const hit = cache.get(key2);
     if (hit && Date.now() - hit.at < ttl) return hit.value;
     const value = await fn();
-    cache.set(key, { at: Date.now(), value });
+    cache.set(key2, { at: Date.now(), value });
     if (cache.size > 300) cache.delete(cache.keys().next().value);
     return value;
   };
@@ -21516,7 +21516,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const p = { ...per, from: sinces.flatMap((m) => m ? [...m.values()] : []).sort()[0] || per.from };
     const sets = sinces.map((m) => m ? [...m.keys()] : null);
     const cache2 = shared2.adsOrdersCache ||= /* @__PURE__ */ new Map();
-    const key = (i) => `${acc.id}|${p.to}|${ids[i]}|${[...sinces[i]].map(([k, d]) => `${k}:${d}`).join(",")}`;
+    const key2 = (i) => `${acc.id}|${p.to}|${ids[i]}|${[...sinces[i]].map(([k, d]) => `${k}:${d}`).join(",")}`;
     const out = {};
     const need2 = [];
     for (let i = 0; i < ids.length; i++) {
@@ -21524,7 +21524,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
         out[ids[i]] = null;
         continue;
       }
-      const hit = cache2.get(key(i));
+      const hit = cache2.get(key2(i));
       if (hit && hit.at > now() - 5 * 6e4) out[ids[i]] = hit.v;
       else need2.push(i);
     }
@@ -21541,7 +21541,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
           sum += l.sum;
         }
         out[ids[i]] = { orders: orders.size, sum: Math.round(sum * 100) / 100 };
-        cache2.set(key(i), { at: now(), v: out[ids[i]] });
+        cache2.set(key2(i), { at: now(), v: out[ids[i]] });
       }
     }
     return c.json({ period: per, campaigns: out });
@@ -21551,8 +21551,8 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const list = [...new Set(String(c.req.query("goods") || "").split(",").map((x) => x.trim()).filter((x) => /^\d+$/.test(x)))].slice(0, 40);
     const cache2 = shared2.adsAllOrders ||= /* @__PURE__ */ new Map();
     if (cache2.size > 300) cache2.clear();
-    const key = `${acc.id}|${[...list].sort().join(",")}`;
-    const hit = cache2.get(key);
+    const key2 = `${acc.id}|${[...list].sort().join(",")}`;
+    const hit = cache2.get(key2);
     if (hit && hit.at > now() - 30 * 6e4) return c.json(hit.v);
     const first = await db.get(`SELECT MIN(created_at) AS d FROM mp_orders WHERE mp = 'rozetka' AND account_id = ? AND created_at != ''`, [acc.id]);
     const from = String(first?.d || "").slice(0, 10);
@@ -21562,7 +21562,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       for (const g of list) values[g] = by.get(g) || { orders: 0, qty: 0, sum: 0 };
     }
     const v = { from: DAY_RE.test(from) ? from : null, values };
-    cache2.set(key, { at: now(), v });
+    cache2.set(key2, { at: now(), v });
     return c.json(v);
   });
   app.get("/api/mp/ads/shop-orders", async (c) => {
@@ -21572,8 +21572,8 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const ids = [...new Set(String(c.req.query("ids") || "").split(",").map(Number).filter((x) => x > 0))].slice(0, 200);
     const cache2 = shared2.adsShopOrders ||= /* @__PURE__ */ new Map();
     if (cache2.size > 200) cache2.clear();
-    const key = `${acc.id}|${per.from}|${per.to}|${st}|${[...ids].sort((x, y) => x - y).join(",")}`;
-    const hit = cache2.get(key);
+    const key2 = `${acc.id}|${per.from}|${per.to}|${st}|${[...ids].sort((x, y) => x - y).join(",")}`;
+    const hit = cache2.get(key2);
     if (hit && hit.at > now() - 5 * 6e4) return c.json(hit.v);
     const goods = /* @__PURE__ */ new Set();
     const starts = [];
@@ -21602,7 +21602,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       [JSON.stringify([...goods]), JSON.stringify([...goods]), acc.id, `${p.from} 00:00:00`, `${p.to} 23:59:59`]
     );
     const v = { period: p, goods: goods.size, missing, all: { orders: num7(r?.n), sum: r23(r?.s) }, ad: { orders: num7(r?.an), sum: r23(r?.asum) } };
-    if (!missing) cache2.set(key, { at: now(), v });
+    if (!missing) cache2.set(key2, { at: now(), v });
     return c.json(v);
   });
   app.get("/api/mp/ads/reviews", async (c) => {
@@ -22176,6 +22176,286 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
   });
 }
 
+// src/modules/market/epcads.js
+var DAY_RE2 = /^\d{4}-\d{2}-\d{2}$/;
+var r24 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+var kyivDay3 = (ms = Date.now()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(new Date(ms));
+var EPC_NOT_SALE = ["canceled", "canceled_by_merchant", "returned", "return_requested", "completed_merchant_rejection", "closed_merchant_rejection"];
+var MAX_TEXT2 = 2e6;
+var numOf2 = (v) => {
+  const s3 = String(v ?? "").replace(/\s|грн\.?|₴/gi, "").replace(",", ".");
+  const n = Number(s3);
+  return Number.isFinite(n) ? n : 0;
+};
+var epcCode = (name) => (String(name || "").match(/\((\d{5,})\)\s*$/) || [])[1] || "";
+function csvRows2(text) {
+  const s3 = String(text || "").replace(/^\uFEFF/, "");
+  const headLine = s3.split(/\r?\n/).find((l) => /показів/i.test(l)) || "";
+  const d = (headLine.match(/;/g) || []).length > (headLine.match(/,/g) || []).length ? ";" : ",";
+  const rows = [];
+  let row = [];
+  let cur = "";
+  let q = false;
+  for (let i = 0; i < s3.length; i++) {
+    const ch = s3[i];
+    if (q) {
+      if (ch === '"' && s3[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') q = false;
+      else cur += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === d) {
+      row.push(cur);
+      cur = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && s3[i + 1] === "\n") i++;
+      row.push(cur);
+      rows.push(row);
+      row = [];
+      cur = "";
+    } else cur += ch;
+  }
+  if (cur !== "" || row.length) {
+    row.push(cur);
+    rows.push(row);
+  }
+  return rows.map((r) => r.map((x) => x.trim()));
+}
+var key = (h10) => String(h10 || "").toLowerCase().replace(/['’ʼ`]/g, "").replace(/\s+/g, " ").trim();
+function parseEpcAdsCsv(text) {
+  if (!String(text || "").trim()) throw fail(400, "\u0424\u0430\u0439\u043B \u043F\u043E\u0440\u043E\u0436\u043D\u0456\u0439.");
+  if (String(text).length > MAX_TEXT2) throw fail(400, "\u0424\u0430\u0439\u043B \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 (\u043F\u043E\u043D\u0430\u0434 2 \u041C\u0411). \u0412\u0438\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0443 \u043E\u0434\u043D\u0456\u0454\u0457 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457.");
+  const rows = csvRows2(text);
+  const sect = (title) => {
+    const at = rows.findIndex((r) => key(r[0]) === key(title));
+    if (at < 0) return null;
+    const head = (rows[at + 1] || []).map(key);
+    const out = [];
+    for (let i = at + 2; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r.length || r.every((x) => x === "")) break;
+      out.push(Object.fromEntries(head.map((h10, j) => [h10, r[j] ?? ""])));
+    }
+    return out;
+  };
+  const camps = sect("\u0414\u0430\u043D\u0456 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457");
+  const goods = sect("\u0414\u0430\u043D\u0456 \u0442\u043E\u0432\u0430\u0440\u0456\u0432");
+  if (!camps || !goods) throw fail(400, "\u0426\u0435 \u043D\u0435 \u0441\u0445\u043E\u0436\u0435 \u043D\u0430 \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0443 Epicentr Ads: \u0443 \u0444\u0430\u0439\u043B\u0456 \u043C\u0430\u044E\u0442\u044C \u0431\u0443\u0442\u0438 \u0447\u0430\u0441\u0442\u0438\u043D\u0438 \xAB\u0414\u0430\u043D\u0456 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457\xBB \u0456 \xAB\u0414\u0430\u043D\u0456 \u0442\u043E\u0432\u0430\u0440\u0456\u0432\xBB. \u0412\u0438\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0444\u0430\u0439\u043B \u043A\u043D\u043E\u043F\u043A\u043E\u044E \xAB\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438\xBB \u043D\u0430 \u0441\u0442\u043E\u0440\u0456\u043D\u0446\u0456 \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0438 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457.");
+  if (camps.length !== 1) throw fail(400, camps.length ? "\u0423 \u0444\u0430\u0439\u043B\u0456 \u043A\u0456\u043B\u044C\u043A\u0430 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0439 \u2014 \u0432\u0438\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0443 \u043A\u043E\u0436\u043D\u043E\u0457 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \u043E\u043A\u0440\u0435\u043C\u043E." : "\u0423 \u0444\u0430\u0439\u043B\u0456 \u043D\u0435\u043C\u0430\u0454 \u0434\u0430\u043D\u0438\u0445 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457.");
+  const c = camps[0];
+  const id = String(c["\u0456\u0434\u0435\u043D\u0442\u0438\u0444\u0456\u043A\u0430\u0442\u043E\u0440"] || "").trim();
+  if (!/^\d+$/.test(id)) throw fail(400, "\u0423 \u0444\u0430\u0439\u043B\u0456 \u043D\u0435\u043C\u0430\u0454 \u0456\u0434\u0435\u043D\u0442\u0438\u0444\u0456\u043A\u0430\u0442\u043E\u0440\u0430 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457.");
+  const campaign = {
+    id,
+    title: String(c["\u0456\u043C\u044F"] || "").slice(0, 200),
+    views: numOf2(c["\u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u043F\u043E\u043A\u0430\u0437\u0456\u0432"]),
+    clicks: numOf2(c["\u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u043A\u043B\u0456\u043A\u0456\u0432"]),
+    orders: numOf2(c["\u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C"]),
+    ad_sum: r24(numOf2(c["\u0441\u0443\u043C\u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C"]))
+  };
+  if (goods.length > 3e3) throw fail(400, "\u0423 \u0444\u0430\u0439\u043B\u0456 \u043F\u043E\u043D\u0430\u0434 3000 \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u2014 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 \u0434\u043B\u044F \u043E\u0434\u043D\u0456\u0454\u0457 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457.");
+  const items = goods.map((g) => {
+    const name = String(g["\u0456\u043C\u044F"] || "").slice(0, 400);
+    return {
+      code: epcCode(name),
+      name,
+      price: r24(numOf2(g["\u0446\u0456\u043D\u0430"])),
+      url: String(g.url || "").slice(0, 500),
+      photo: String(g["\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F"] || "").slice(0, 500),
+      pos: g["\u0441\u0435\u0440\u0435\u0434\u043D\u044F \u043F\u043E\u0437\u0438\u0446\u0456\u044F"] ? numOf2(g["\u0441\u0435\u0440\u0435\u0434\u043D\u044F \u043F\u043E\u0437\u0438\u0446\u0456\u044F"]) : null,
+      views: numOf2(g["\u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u043F\u043E\u043A\u0430\u0437\u0456\u0432"]),
+      clicks: numOf2(g["\u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u043A\u043B\u0456\u043A\u0456\u0432"]),
+      cpc: r24(numOf2(g["\u0446\u0456\u043D\u0430 \u0437\u0430 \u043A\u043B\u0456\u043A"])),
+      spend: r24(numOf2(g["\u0432\u0438\u0442\u0440\u0430\u0442\u0438"])),
+      ad_sum: r24(numOf2(g["\u0441\u0443\u043C\u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C"]))
+    };
+  }).filter((x) => x.name);
+  return { campaign, items };
+}
+function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
+  async function accFor(c, id, perm = "market.view") {
+    need(c, perm);
+    const acc = await accOf("epc", id);
+    if (!shopAllowed(c.get("user"), "epc", acc.id)) throw fail(403, "\u0423 \u0432\u0430\u0441 \u043D\u0435\u043C\u0430\u0454 \u0434\u043E\u0441\u0442\u0443\u043F\u0443 \u0434\u043E \u0446\u044C\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443.");
+    return acc;
+  }
+  const campOf = (acc, id) => db.get(`SELECT campaign_id AS id, title, start_date AS start FROM mp_epc_ads_camp WHERE account_id = ? AND campaign_id = ?`, [acc.id, String(id)]);
+  async function orderLines(acc, from, to) {
+    const rows = await db.all(
+      `SELECT o.id AS oid, substr(o.created_at, 1, 10) AS day, json_extract(j.value, '$.name') AS name,
+         COALESCE(json_extract(j.value, '$.qty'), 1) AS qty, COALESCE(json_extract(j.value, '$.price'), 0) AS price
+       FROM mp_orders o, json_each(o.items) j
+       WHERE o.mp = 'epc' AND o.account_id = ? AND o.created_at >= ? AND o.created_at <= ? AND o.status NOT IN (SELECT value FROM json_each(?))`,
+      [acc.id, `${from} 00:00:00`, `${to} 23:59:59`, JSON.stringify(EPC_NOT_SALE)]
+    );
+    return rows.map((r) => ({ order: r.oid, day: r.day, name: String(r.name || ""), code: epcCode(r.name), qty: Number(r.qty) || 1, sum: (Number(r.qty) || 1) * (Number(r.price) || 0) }));
+  }
+  const firstOrder = async (acc) => String((await db.get(`SELECT MIN(created_at) AS d FROM mp_orders WHERE mp = 'epc' AND account_id = ? AND created_at != ''`, [acc.id]))?.d || "").slice(0, 10) || null;
+  function compute(up, lines) {
+    const items = JSON.parse(up.items || "[]");
+    const camp = JSON.parse(up.campaign || "{}");
+    const codes = new Set(items.map((x) => x.code).filter(Boolean));
+    const names = new Set(items.filter((x) => !x.code).map((x) => x.name));
+    const all = /* @__PURE__ */ new Map();
+    const campOrders = /* @__PURE__ */ new Set();
+    let campSum = 0;
+    for (const l of lines) {
+      const k = l.code && codes.has(l.code) ? l.code : names.has(l.name) ? `n:${l.name}` : "";
+      if (!k) continue;
+      const v = all.get(k) || { orders: /* @__PURE__ */ new Set(), qty: 0, sum: 0 };
+      v.orders.add(l.order);
+      v.qty += l.qty;
+      v.sum += l.sum;
+      all.set(k, v);
+      campOrders.add(l.order);
+      campSum += l.sum;
+    }
+    const outItems = items.map((x) => {
+      const v = all.get(x.code || `n:${x.name}`);
+      const adOrders = x.ad_sum > 0 && x.price > 0 ? Math.max(1, Math.round(x.ad_sum / x.price)) : 0;
+      return {
+        ...x,
+        ctr: x.views ? r24(x.clicks / x.views * 100) : null,
+        ad_orders: adOrders,
+        drr: x.ad_sum > 0 ? r24(x.spend / x.ad_sum * 100) : null,
+        all: { orders: v ? v.orders.size : 0, qty: v?.qty || 0, sum: r24(v?.sum) }
+      };
+    });
+    const spend = r24(outItems.reduce((s3, x) => s3 + x.spend, 0));
+    return {
+      campaign: {
+        ...camp,
+        spend,
+        ctr: camp.views ? r24(camp.clicks / camp.views * 100) : null,
+        cpc: camp.clicks ? r24(spend / camp.clicks) : null,
+        drr: camp.ad_sum > 0 ? r24(spend / camp.ad_sum * 100) : null,
+        cpo: camp.orders ? r24(spend / camp.orders) : null,
+        all: { orders: campOrders.size, sum: r24(campSum) }
+      },
+      items: outItems
+    };
+  }
+  const upRow = (u) => ({ id: u.id, from: u.period_from, to: u.period_to, at: u.uploaded_at, by: u.by });
+  app.get("/api/mp/epc-ads", async (c) => {
+    const acc = await accFor(c, c.req.query("account"));
+    const camps = await db.all(`SELECT campaign_id AS id, title, start_date AS start FROM mp_epc_ads_camp WHERE account_id = ? ORDER BY updated_at DESC`, [acc.id]);
+    const ups = await db.all(
+      `SELECT u.* FROM mp_epc_ads_upload u WHERE u.account_id = ? AND u.id = (SELECT u2.id FROM mp_epc_ads_upload u2
+         WHERE u2.account_id = u.account_id AND u2.campaign_id = u.campaign_id ORDER BY u2.period_to DESC, u2.id DESC LIMIT 1)`,
+      [acc.id]
+    );
+    const by = new Map(ups.map((u) => [u.campaign_id, u]));
+    const froms = ups.map((u) => u.period_from).filter((d) => DAY_RE2.test(d)).sort();
+    const tos = ups.map((u) => u.period_to).filter((d) => DAY_RE2.test(d)).sort();
+    const lines = froms.length ? await orderLines(acc, froms[0], tos[tos.length - 1]) : [];
+    return c.json({
+      account: { id: acc.id, name: acc.name },
+      orders_from: await firstOrder(acc),
+      campaigns: camps.map((k) => {
+        const u = by.get(k.id);
+        if (!u) return { ...k, upload: null };
+        const r = compute(u, lines.filter((l) => l.day >= u.period_from && l.day <= u.period_to));
+        return { ...k, upload: upRow(u), stat: r.campaign, items: r.items.length };
+      })
+    });
+  });
+  app.get("/api/mp/epc-ads/:id{[0-9]+}", async (c) => {
+    const acc = await accFor(c, c.req.query("account"));
+    const id = c.req.param("id");
+    const camp = await campOf(acc, id);
+    if (!camp) throw fail(404, "\u041A\u0430\u043C\u043F\u0430\u043D\u0456\u044E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u2014 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0457\u0457 \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0443.");
+    const list = await db.all(`SELECT id, period_from, period_to, uploaded_at, by FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? ORDER BY period_to DESC, id DESC LIMIT 100`, [acc.id, String(id)]);
+    if (!list.length) throw fail(404, "\u0414\u043B\u044F \u0446\u0456\u0454\u0457 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \u0449\u0435 \u043D\u0435\u043C\u0430\u0454 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u044C.");
+    const pick2 = Number(c.req.query("upload")) || list[0].id;
+    const at = list.findIndex((u2) => u2.id === pick2);
+    if (at < 0) throw fail(404, "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
+    const u = await db.get(`SELECT * FROM mp_epc_ads_upload WHERE id = ?`, [pick2]);
+    const r = compute(u, await orderLines(acc, u.period_from, u.period_to));
+    let delta = null;
+    const prevRow = list.slice(at + 1).find((p) => p.period_to < u.period_to);
+    if (prevRow) {
+      const p = await db.get(`SELECT * FROM mp_epc_ads_upload WHERE id = ?`, [prevRow.id]);
+      const pc = compute(p, []).campaign;
+      delta = {
+        from: prevRow.period_to,
+        to: u.period_to,
+        spend: r24(r.campaign.spend - pc.spend),
+        clicks: r.campaign.clicks - pc.clicks,
+        views: r.campaign.views - pc.views,
+        orders: r.campaign.orders - pc.orders,
+        ad_sum: r24(r.campaign.ad_sum - pc.ad_sum)
+      };
+      delta.drr = delta.ad_sum > 0 ? r24(delta.spend / delta.ad_sum * 100) : null;
+    }
+    return c.json({
+      account: { id: acc.id, name: acc.name },
+      orders_from: await firstOrder(acc),
+      today: kyivDay3(now()),
+      campaign: { ...r.campaign, id: camp.id, title: camp.title, start: camp.start },
+      items: r.items,
+      upload: upRow(u),
+      uploads: list.map(upRow),
+      delta
+    });
+  });
+  app.post("/api/mp/epc-ads/check", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accFor(c, b.account, "market.edit");
+    const { campaign, items } = parseEpcAdsCsv(b.text);
+    const known = await campOf(acc, campaign.id);
+    const last = known ? await db.get(`SELECT period_to FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? ORDER BY period_to DESC LIMIT 1`, [acc.id, campaign.id]) : null;
+    return c.json({ campaign, items: items.length, no_code: items.filter((x) => !x.code).length, start: known?.start || "", last_to: last?.period_to || "", today: kyivDay3(now()) });
+  });
+  app.post("/api/mp/epc-ads/upload", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accFor(c, b.account, "market.edit");
+    const { campaign, items } = parseEpcAdsCsv(b.text);
+    const today3 = kyivDay3(now());
+    const to = DAY_RE2.test(String(b.to || "")) ? String(b.to) : today3;
+    if (to > today3) throw fail(400, "\u0414\u0430\u0442\u0430 \xAB\u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430\xBB \u043D\u0435 \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u0432 \u043C\u0430\u0439\u0431\u0443\u0442\u043D\u044C\u043E\u043C\u0443.");
+    const known = await campOf(acc, campaign.id);
+    const asked = DAY_RE2.test(String(b.start || "")) ? String(b.start) : "";
+    const start = known?.start && !b.change_start ? known.start : asked;
+    if (!start) throw fail(400, `\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0443 \u043F\u043E\u0447\u0430\u0442\u043A\u0443 \u0440\u0435\u043A\u043B\u0430\u043C\u0438 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \xAB${campaign.title || campaign.id}\xBB \u2014 \u0446\u0435 \u043F\u0435\u0440\u0448\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F, \u0434\u0430\u043B\u0456 \u0434\u0430\u0442\u0430 \u0437\u0430\u043F\u0430\u043C'\u044F\u0442\u0430\u0454\u0442\u044C\u0441\u044F.`);
+    if (start > to) throw fail(400, "\u0414\u0430\u0442\u0430 \u043F\u043E\u0447\u0430\u0442\u043A\u0443 \u0440\u0435\u043A\u043B\u0430\u043C\u0438 \u043F\u0456\u0437\u043D\u0456\u0448\u0430 \u0437\u0430 \u0434\u0430\u0442\u0443 \xAB\u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430\xBB.");
+    const user = c.get("user");
+    const iso = new Date(now()).toISOString();
+    const dup = await db.get(`SELECT id FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? AND period_to = ?`, [acc.id, campaign.id, to]);
+    await db.batch([
+      [
+        `INSERT INTO mp_epc_ads_camp (account_id, campaign_id, title, start_date, updated_at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(account_id, campaign_id) DO UPDATE SET title = excluded.title, start_date = excluded.start_date, updated_at = excluded.updated_at`,
+        [acc.id, campaign.id, campaign.title, start, iso]
+      ],
+      dup ? [
+        `UPDATE mp_epc_ads_upload SET period_from = ?, uploaded_at = ?, by = ?, campaign = ?, items = ? WHERE id = ?`,
+        [start, iso, user?.name || user?.login || "", JSON.stringify(campaign), JSON.stringify(items), dup.id]
+      ] : [
+        `INSERT INTO mp_epc_ads_upload (account_id, campaign_id, period_from, period_to, uploaded_at, by, campaign, items) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [acc.id, campaign.id, start, to, iso, user?.name || user?.login || "", JSON.stringify(campaign), JSON.stringify(items)]
+      ],
+      // дату старту змінили — у всіх завантаженнях кампанії період рахуємо від нової
+      ...known?.start && known.start !== start ? [[`UPDATE mp_epc_ads_upload SET period_from = ? WHERE account_id = ? AND campaign_id = ?`, [start, acc.id, campaign.id]]] : []
+    ]);
+    const saved = dup?.id || (await db.get(`SELECT id FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? AND period_to = ? ORDER BY id DESC LIMIT 1`, [acc.id, campaign.id, to]))?.id;
+    await logAudit(db, { user, kind: "epc-ads", refId: `${acc.id}:${campaign.id}`, action: `\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443: \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0443 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \xAB${campaign.title}\xBB \u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430 ${to} (\u0441\u0442\u0430\u0440\u0442 ${start}, \u0442\u043E\u0432\u0430\u0440\u0456\u0432 ${items.length})` }).catch(() => 0);
+    return c.json({ ok: true, campaign: campaign.id, upload: saved, start, to, replaced: Boolean(dup) });
+  });
+  app.delete("/api/mp/epc-ads/upload/:id{[0-9]+}", async (c) => {
+    const u = await db.get(`SELECT id, account_id, campaign_id, period_to FROM mp_epc_ads_upload WHERE id = ?`, [Number(c.req.param("id"))]);
+    if (!u) throw fail(404, "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
+    const acc = await accFor(c, u.account_id, "market.edit");
+    const left = await db.get(`SELECT COUNT(*) AS n FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? AND id != ?`, [acc.id, u.campaign_id, u.id]);
+    await db.batch([
+      [`DELETE FROM mp_epc_ads_upload WHERE id = ?`, [u.id]],
+      ...Number(left?.n) ? [] : [[`DELETE FROM mp_epc_ads_camp WHERE account_id = ? AND campaign_id = ?`, [acc.id, u.campaign_id]]]
+    ]);
+    await logAudit(db, { user: c.get("user"), kind: "epc-ads", refId: `${acc.id}:${u.campaign_id}`, action: `\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443: \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430 ${u.period_to}` }).catch(() => 0);
+    return c.json({ ok: true, campaign_left: Boolean(Number(left?.n)) });
+  });
+}
+
 // src/modules/market/items.js
 var leadCode = (article) => (String(article || "").trim().match(/^(\d{3,12})\b/) || [])[1] || "";
 var latinPart = (article) => String(article || "").trim().replace(/^\d{3,12}\b[\s_-]*/, "");
@@ -22475,14 +22755,14 @@ var dm = (s3) => {
 function mountMarketRemind(app, { db, services = {}, onCron = () => {
 }, shopsOf, kyivDT: kyivDT2, failed, rzOrderOf, shared: shared2 = {}, clock }) {
   const now = () => clock ? clock() : Date.now();
-  const getJson2 = async (key, def) => {
+  const getJson2 = async (key2, def) => {
     try {
-      return JSON.parse((await db.get(`SELECT value FROM settings WHERE key = ?`, [key]))?.value || "null") ?? def;
+      return JSON.parse((await db.get(`SELECT value FROM settings WHERE key = ?`, [key2]))?.value || "null") ?? def;
     } catch {
       return def;
     }
   };
-  const putJson = (key, v) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, JSON.stringify(v)]);
+  const putJson = (key2, v) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, JSON.stringify(v)]);
   const settings = async () => ({ ...REMIND_DEFAULT, ...await getJson2("mp_remind", {}) });
   const userName9 = (u) => String(u?.name || u?.login || "").slice(0, 80);
   const SQL = recallSql(failed);
@@ -22994,11 +23274,11 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
     }
   }
   const rzSearch = (acc, opts) => rzCall(acc, (t) => rzOrdersSearch(fetchFn, t, opts));
-  const kyivDay3 = (d = /* @__PURE__ */ new Date()) => kyivDT(d).slice(0, 10);
+  const kyivDay4 = (d = /* @__PURE__ */ new Date()) => kyivDT(d).slice(0, 10);
   const addDaysStr = (day2, n) => new Date(Date.parse(`${day2}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
   const histState = (st) => {
     if (!st?.hist_from) return { started: false };
-    const end = st.hist_end || kyivDay3();
+    const end = st.hist_end || kyivDay4();
     const span = Math.max(1, Date.parse(end) - Date.parse(st.hist_from));
     const left = st.hist_done ? 0 : Math.max(0, Math.min(Date.parse(st.hist_to), Date.parse(end)) - Date.parse(st.hist_from));
     return {
@@ -23016,7 +23296,7 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
   async function histStart(mp, acc, period = {}) {
     if (mp !== "rozetka") throw fail(400, "\u0406\u0441\u0442\u043E\u0440\u0456\u044E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0454\u043C\u043E \u043B\u0438\u0448\u0435 \u0434\u043B\u044F \u0420\u043E\u0437\u0435\u0442\u043A\u0438.");
     const isDay4 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) && !Number.isNaN(Date.parse(v));
-    const today3 = kyivDay3();
+    const today3 = kyivDay4();
     const from = period.from ? String(period.from) : addDaysStr(today3, -HISTORY_YEARS * 365);
     const to = period.to ? String(period.to) : today3;
     if (!isDay4(from) || !isDay4(to)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0438 \u043F\u0435\u0440\u0456\u043E\u0434\u0443.");
@@ -23098,14 +23378,14 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
     }
     return out.shops ? out : { skipped: "\u0456\u0441\u0442\u043E\u0440\u0456\u044F \u043D\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0454\u0442\u044C\u0441\u044F" };
   }
-  const getSetting = async (key, def) => {
+  const getSetting = async (key2, def) => {
     try {
-      return JSON.parse((await db.get(`SELECT value FROM settings WHERE key = ?`, [key]))?.value || "null") ?? def;
+      return JSON.parse((await db.get(`SELECT value FROM settings WHERE key = ?`, [key2]))?.value || "null") ?? def;
     } catch {
       return def;
     }
   };
-  const putSetting2 = (key, v) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, JSON.stringify(v)]);
+  const putSetting2 = (key2, v) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, JSON.stringify(v)]);
   const rvSettings = async () => ({ ...RV_DEFAULT, ...await getSetting("mp_review", {}) });
   async function successIds(acc = null) {
     let v = await getSetting("mp_rz_success", null);
@@ -23190,7 +23470,7 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
       page = 1;
       run = nowIso();
     }
-    const from = full ? "" : kyivDay3(new Date(Date.parse(st.rv_at || run) - RV_RECHECK_DAYS * 864e5));
+    const from = full ? "" : kyivDay4(new Date(Date.parse(st.rv_at || run) - RV_RECHECK_DAYS * 864e5));
     let saved = 0;
     let done = false;
     let error = "";
@@ -23284,10 +23564,10 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
   async function syncAll() {
     const shops = await shopsOf();
     const out = { shops: 0, saved: 0, more: 0, errors: 0 };
-    for (const { key } of MARKETS) {
-      for (const acc of (shops[key] || []).filter((a) => a.active)) {
+    for (const { key: key2 } of MARKETS) {
+      for (const acc of (shops[key2] || []).filter((a) => a.active)) {
         try {
-          const r = await syncShop(key, acc);
+          const r = await syncShop(key2, acc);
           out.shops++;
           out.saved += r.saved;
           if (r.more) out.more++;
@@ -23703,11 +23983,11 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     const done = [];
     const failed = [];
     for (const x of list) {
-      const key = `${Number(x.account) || 0}:${String(x.id || "")}`;
+      const key2 = `${Number(x.account) || 0}:${String(x.id || "")}`;
       try {
         const o = await rzOrderOf(x, c);
         if (!to.from.includes(String(o.status))) {
-          failed.push({ key, error: `\u0443\u0436\u0435 \xAB${o.status_name || o.status}\xBB` });
+          failed.push({ key: key2, error: `\u0443\u0436\u0435 \xAB${o.status_name || o.status}\xBB` });
           continue;
         }
         const acc = await accOf("rozetka", o.account_id);
@@ -23716,13 +23996,13 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
           `UPDATE mp_orders SET status = ?, status_name = ?, status_group = 1, changed_at = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`,
           [String(b.status), to.name, kyivDT(/* @__PURE__ */ new Date()), o.account_id, o.id]
         );
-        done.push(key);
+        done.push(key2);
       } catch (e) {
         if (e.pending) {
-          failed.push({ key, error: "\u043D\u0435 \u0432\u0441\u0442\u0438\u0433\u043B\u0438 \u2014 \u0441\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437", retry: true });
+          failed.push({ key: key2, error: "\u043D\u0435 \u0432\u0441\u0442\u0438\u0433\u043B\u0438 \u2014 \u0441\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437", retry: true });
           break;
         }
-        failed.push({ key, error: String(e.message || e).slice(0, 200) });
+        failed.push({ key: key2, error: String(e.message || e).slice(0, 200) });
       }
     }
     return c.json({ done, failed });
@@ -23746,6 +24026,7 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
   };
   const { rzAct } = mountRzPersonal(app, { db, fetchFn, rzCall, accOf });
   mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared2, onCron, onCleanup, now: () => shared2.clock ? shared2.clock() : Date.now() });
+  mountEpcAds(app, { db, accOf, now: () => shared2.clock ? shared2.clock() : Date.now() });
   const ADS_PATH = /^(raising-campaigns|raising-campaign-items|raising\/common|raising\/analytic|promo-analytics|balances\/balance-ads|items\/search|catalog-categories\/adv-min-tariff)[\w\-/?=&%.,]*$/;
   app.get("/api/mp/ads/raw/:account", async (c) => {
     need(c, "api");
@@ -24070,17 +24351,17 @@ function matchReceipts(orders, receipts, sameOrg = (a, b) => String(a) === Strin
     for (const p of mineOf.values()) take(p.o, { ...p.r, byGoods: true });
   }
   const free = sells.filter((r) => !used.has(r.id));
-  const key = (n) => Math.round(Number(n) * 100);
+  const key2 = (n) => Math.round(Number(n) * 100);
   const rcBySum = /* @__PURE__ */ new Map();
   for (const r of free) {
-    const k = key(r.total);
+    const k = key2(r.total);
     if (!rcBySum.has(k)) rcBySum.set(k, []);
     rcBySum.get(k).push(r);
   }
   const left = orders.filter((o) => !byOrder.has(o.code) && !pinned.has(o.code) && o.total > 0);
   const ordBySum = /* @__PURE__ */ new Map();
   for (const o of left) {
-    const k = key(o.total);
+    const k = key2(o.total);
     if (!ordBySum.has(k)) ordBySum.set(k, []);
     ordBySum.get(k).push(o);
   }
@@ -24307,9 +24588,9 @@ function normalizeCheckOrder(raw2) {
   };
 }
 function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
-  const getJson2 = async (key, dflt = {}) => {
+  const getJson2 = async (key2, dflt = {}) => {
     try {
-      return JSON.parse((await db.get(`SELECT value FROM settings WHERE key = ?`, [key]))?.value || "null") ?? dflt;
+      return JSON.parse((await db.get(`SELECT value FROM settings WHERE key = ?`, [key2]))?.value || "null") ?? dflt;
     } catch {
       return dflt;
     }
@@ -24321,14 +24602,14 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
       return dflt;
     }
   };
-  const fromS = (s3, key, dflt = {}) => {
+  const fromS = (s3, key2, dflt = {}) => {
     try {
-      return JSON.parse(s3[key] || "null") ?? dflt;
+      return JSON.parse(s3[key2] || "null") ?? dflt;
     } catch {
       return dflt;
     }
   };
-  const setJson = (key, v) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, JSON.stringify(v)]);
+  const setJson = (key2, v) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, JSON.stringify(v)]);
   const rules = async () => payRules(await getJson2("chk_pay", {}));
   async function statuses(cr, budget, s3) {
     const st = fromS(s3, "chk_statuses");
@@ -25228,13 +25509,13 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
 var BINOTEL_API = "https://api.binotel.com/api/4.0/";
 var BINOTEL_MAX_PERIOD = 86400;
 var s2 = (v, n = 200) => String(v ?? "").slice(0, n);
-async function binotelRequest(fetchFn, { key, secret }, method, params = {}) {
+async function binotelRequest(fetchFn, { key: key2, secret }, method, params = {}) {
   let res;
   try {
     res = await fetchFn(`${BINOTEL_API}${method}.json`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ ...params, key, secret })
+      body: JSON.stringify({ ...params, key: key2, secret })
     });
   } catch (e) {
     if (e.pending) throw e;
@@ -25296,8 +25577,8 @@ var hint = (k) => k ? `${MASK}${String(k).slice(-4)}` : "";
 function mountTelephony(app, { db, fetchFn, onCron = () => {
 }, onCleanup = () => {
 }, sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-  const getVal = async (key) => (await db.get(`SELECT value FROM settings WHERE key = ?`, [key]))?.value || "";
-  const putVal = (key, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, value]);
+  const getVal = async (key2) => (await db.get(`SELECT value FROM settings WHERE key = ?`, [key2]))?.value || "";
+  const putVal = (key2, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, value]);
   const creds = async () => {
     const rows = await db.all(`SELECT key, value FROM settings WHERE key IN ('binotel_key', 'binotel_secret', 'binotel_sync')`);
     const m = Object.fromEntries(rows.map((r) => [r.key, r.value]));
@@ -25412,20 +25693,20 @@ function mountTelephony(app, { db, fetchFn, onCron = () => {
       const t = String(v ?? "").trim();
       return t && !t.startsWith(MASK) ? t : "";
     };
-    const key = fresh(b.key) || cur.key;
+    const key2 = fresh(b.key) || cur.key;
     const secret = fresh(b.secret) || cur.secret;
-    if (!key || !secret) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u043A\u043B\u044E\u0447 \u0456 \u0441\u0435\u043A\u0440\u0435\u0442 Binotel (Binotel \u2192 \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 API).");
-    if (key.length > 200 || secret.length > 200) throw fail(400, "\u0417\u0430\u0434\u043E\u0432\u0433\u0438\u0439 \u043A\u043B\u044E\u0447 \u0430\u0431\u043E \u0441\u0435\u043A\u0440\u0435\u0442.");
+    if (!key2 || !secret) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u043A\u043B\u044E\u0447 \u0456 \u0441\u0435\u043A\u0440\u0435\u0442 Binotel (Binotel \u2192 \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 API).");
+    if (key2.length > 200 || secret.length > 200) throw fail(400, "\u0417\u0430\u0434\u043E\u0432\u0433\u0438\u0439 \u043A\u043B\u044E\u0447 \u0430\u0431\u043E \u0441\u0435\u043A\u0440\u0435\u0442.");
     const now = Math.floor(Date.now() / 1e3);
     try {
-      await binotelCallsForPeriod(fetchFn, { key, secret }, now - 600, now);
+      await binotelCallsForPeriod(fetchFn, { key: key2, secret }, now - 600, now);
     } catch (e) {
       if (!/too frequent/i.test(String(e.message))) throw e;
       await sleepFn(6e3);
-      await binotelCallsForPeriod(fetchFn, { key, secret }, now - 600, now);
+      await binotelCallsForPeriod(fetchFn, { key: key2, secret }, now - 600, now);
     }
     await db.batch([
-      [`INSERT INTO settings (key, value) VALUES ('binotel_key', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key]],
+      [`INSERT INTO settings (key, value) VALUES ('binotel_key', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2]],
       [`INSERT INTO settings (key, value) VALUES ('binotel_secret', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [secret]]
     ]);
     return c.json(await state());
@@ -25555,7 +25836,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "58c18d2905b7" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "0e9d15a5560e" : "dev" }, 200, { "Cache-Control": "no-store" }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);
@@ -25751,8 +26032,8 @@ async function seedNew(db) {
     idByKey[f.key] = i + 1;
     st.push([`INSERT INTO fops (id, short_name, full_name, template_id) VALUES (?, ?, ?, 1)`, [i + 1, f.short_name, f.full_name || ""]]);
   });
-  for (const [id, name, key] of SEED_OFFICES) {
-    st.push([`INSERT INTO offices (office_id, name, fop_id) VALUES (?, ?, ?)`, [id, name, key ? idByKey[key] : null]]);
+  for (const [id, name, key2] of SEED_OFFICES) {
+    st.push([`INSERT INTO offices (office_id, name, fop_id) VALUES (?, ?, ?)`, [id, name, key2 ? idByKey[key2] : null]]);
   }
   const defaults = {
     lpcrm_subdomain: "ihunt",
@@ -27172,7 +27453,7 @@ var schema13 = {
 // src/modules/market/schema.js
 var schema14 = {
   name: "market",
-  version: 18,
+  version: 19,
   tables: [
     // Реклама Розетки: товари (оголошення), прибрані зі списку кампанії в сервісі (у Розетці — на паузі / завершені / як є).
     `CREATE TABLE IF NOT EXISTS mp_ads_hidden (
@@ -27330,7 +27611,30 @@ var schema14 = {
     changed_at TEXT DEFAULT '',
     PRIMARY KEY (mp, account_id, id)
   )`,
-    `CREATE INDEX IF NOT EXISTS mp_reviews_order ON mp_reviews (mp, account_id, order_id)`
+    `CREATE INDEX IF NOT EXISTS mp_reviews_order ON mp_reviews (mp, account_id, order_id)`,
+    // Реклама Епіцентру (Epicentr Ads): API реклами немає — статистику кампанії завантажують файлом CSV з кабінету (epcads.js).
+    // Кампанія — дата старту реклами (вводять при першому завантаженні, далі береться звідси).
+    `CREATE TABLE IF NOT EXISTS mp_epc_ads_camp (
+    account_id INTEGER NOT NULL,
+    campaign_id TEXT NOT NULL,
+    title TEXT DEFAULT '',
+    start_date TEXT DEFAULT '',
+    updated_at TEXT DEFAULT '',
+    PRIMARY KEY (account_id, campaign_id)
+  )`,
+    // Кожне завантаження файлу: статистика за весь час кампанії станом на period_to. campaign, items — JSON з файлу.
+    `CREATE TABLE IF NOT EXISTS mp_epc_ads_upload (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL,
+    campaign_id TEXT NOT NULL,
+    period_from TEXT DEFAULT '',
+    period_to TEXT DEFAULT '',
+    uploaded_at TEXT DEFAULT '',
+    by TEXT DEFAULT '',
+    campaign TEXT DEFAULT '{}',
+    items TEXT DEFAULT '[]'
+  )`,
+    `CREATE INDEX IF NOT EXISTS mp_epc_ads_upload_c ON mp_epc_ads_upload (account_id, campaign_id, period_to)`
   ],
   // після додавання колонок: дублі (кілька замовлень одного покупця) — пошук за останніми 9 цифрами телефону й за активними
   after: [

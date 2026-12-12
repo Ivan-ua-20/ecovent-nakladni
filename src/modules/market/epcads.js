@@ -1,0 +1,271 @@
+// Маркетплейси → «Реклама Епіцентру» (Epicentr Ads). У API Епіцентру реклами немає, тож статистику кампанії
+// завантажують файлом CSV з рекламного кабінету («Статистика» → «Завантажити»). У файлі — дві частини:
+//   «Дані кампанії»: Ідентифікатор, Ім'я, Кількість показів, Кількість кліків, Кількість замовлень, Сума замовлень;
+//   «Дані товарів»:  #, Ідентифікатор, Ім'я, Ціна, URL, Зображення, Колір, Середня позиція, Кількість показів,
+//                    Кількість кліків, Ціна за клік, Витрати, Сума замовлень.
+// Цифри у файлі — за весь час кампанії. Дат у файлі немає: дату старту реклами вводять при першому завантаженні
+// кампанії (далі береться з пам'яті — mp_epc_ads_camp), «станом на» — день вивантаження.
+// Як для Розетки рахуємо: витрати, ДРР (витрати / сума замовлень з реклами), замовлення з реклами (кампанія — точно з файлу,
+// товар — ≈ сума / ціна, бо по товарах Епіцентр дає лише суму) і «Усі замовлення» — усі замовлення товару в магазині
+// Епіцентру за період реклами (mp_orders, без скасованих і відмов). Товар у замовленні шукаємо за кодом у дужках у кінці
+// назви — «… (2662799600)», так само він приходить і в замовленнях Епіцентру.
+import { fail, need } from '../../core/common.js';
+import { shopAllowed } from '../../core/auth.js';
+import { logAudit } from '../../core/requisites.js';
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+const kyivDay = (ms = Date.now()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date(ms));
+// Не продаж: скасовані, відмови продавця, повернення.
+export const EPC_NOT_SALE = ['canceled', 'canceled_by_merchant', 'returned', 'return_requested', 'completed_merchant_rejection', 'closed_merchant_rejection'];
+const MAX_TEXT = 2_000_000;
+
+// «5.17 грн.», «1 838», «2,5» → число.
+const numOf = (v) => {
+  const s = String(v ?? '').replace(/\s|грн\.?|₴/gi, '').replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+};
+// Код товару Епіцентру з назви: останнє «(цифри)».
+export const epcCode = (name) => (String(name || '').match(/\((\d{5,})\)\s*$/) || [])[1] || '';
+
+// Рядки CSV (лапки, роздільник усередині лапок, переноси). Роздільник — кома або крапка з комою (Excel з українською
+// локаллю): той, якого більше в рядку заголовків.
+function csvRows(text) {
+  const s = String(text || '').replace(/^\uFEFF/, '');
+  const headLine = s.split(/\r?\n/).find((l) => /показів/i.test(l)) || '';
+  const d = (headLine.match(/;/g) || []).length > (headLine.match(/,/g) || []).length ? ';' : ',';
+  const rows = [];
+  let row = [];
+  let cur = '';
+  let q = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q) {
+      if (ch === '"' && s[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === d) { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && s[i + 1] === '\n') i++;
+      row.push(cur); rows.push(row); row = []; cur = '';
+    } else cur += ch;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows.map((r) => r.map((x) => x.trim()));
+}
+const key = (h) => String(h || '').toLowerCase().replace(/['’ʼ`]/g, '').replace(/\s+/g, ' ').trim();
+
+// Файл статистики Epicentr Ads → { campaign, items }. Помилка — зрозумілим текстом.
+export function parseEpcAdsCsv(text) {
+  if (!String(text || '').trim()) throw fail(400, 'Файл порожній.');
+  if (String(text).length > MAX_TEXT) throw fail(400, 'Файл завеликий (понад 2 МБ). Вивантажте статистику однієї кампанії.');
+  const rows = csvRows(text);
+  const sect = (title) => {
+    const at = rows.findIndex((r) => key(r[0]) === key(title));
+    if (at < 0) return null;
+    const head = (rows[at + 1] || []).map(key);
+    const out = [];
+    for (let i = at + 2; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r.length || r.every((x) => x === '')) break;
+      out.push(Object.fromEntries(head.map((h, j) => [h, r[j] ?? ''])));
+    }
+    return out;
+  };
+  const camps = sect('Дані кампанії');
+  const goods = sect('Дані товарів');
+  if (!camps || !goods) throw fail(400, 'Це не схоже на статистику Epicentr Ads: у файлі мають бути частини «Дані кампанії» і «Дані товарів». Вивантажте файл кнопкою «Завантажити» на сторінці статистики кампанії.');
+  if (camps.length !== 1) throw fail(400, camps.length ? 'У файлі кілька кампаній — вивантажте статистику кожної кампанії окремо.' : 'У файлі немає даних кампанії.');
+  const c = camps[0];
+  const id = String(c['ідентифікатор'] || '').trim();
+  if (!/^\d+$/.test(id)) throw fail(400, 'У файлі немає ідентифікатора кампанії.');
+  const campaign = {
+    id, title: String(c['імя'] || '').slice(0, 200),
+    views: numOf(c['кількість показів']), clicks: numOf(c['кількість кліків']), orders: numOf(c['кількість замовлень']), ad_sum: r2(numOf(c['сума замовлень'])),
+  };
+  if (goods.length > 3000) throw fail(400, 'У файлі понад 3000 товарів — завеликий для однієї кампанії.');
+  const items = goods.map((g) => {
+    const name = String(g['імя'] || '').slice(0, 400);
+    return {
+      code: epcCode(name), name, price: r2(numOf(g['ціна'])), url: String(g.url || '').slice(0, 500), photo: String(g['зображення'] || '').slice(0, 500),
+      pos: g['середня позиція'] ? numOf(g['середня позиція']) : null,
+      views: numOf(g['кількість показів']), clicks: numOf(g['кількість кліків']), cpc: r2(numOf(g['ціна за клік'])), spend: r2(numOf(g['витрати'])), ad_sum: r2(numOf(g['сума замовлень'])),
+    };
+  }).filter((x) => x.name);
+  return { campaign, items };
+}
+
+export function mountEpcAds(app, { db, accOf, now = () => Date.now() }) {
+  async function accFor(c, id, perm = 'market.view') {
+    need(c, perm);
+    const acc = await accOf('epc', id);
+    if (!shopAllowed(c.get('user'), 'epc', acc.id)) throw fail(403, 'У вас немає доступу до цього магазину.');
+    return acc;
+  }
+  const campOf = (acc, id) => db.get(`SELECT campaign_id AS id, title, start_date AS start FROM mp_epc_ads_camp WHERE account_id = ? AND campaign_id = ?`, [acc.id, String(id)]);
+
+  // Рядки замовлень Епіцентру магазину за період (лише продажі): { order, day, code, name, qty, sum }.
+  async function orderLines(acc, from, to) {
+    const rows = await db.all(
+      `SELECT o.id AS oid, substr(o.created_at, 1, 10) AS day, json_extract(j.value, '$.name') AS name,
+         COALESCE(json_extract(j.value, '$.qty'), 1) AS qty, COALESCE(json_extract(j.value, '$.price'), 0) AS price
+       FROM mp_orders o, json_each(o.items) j
+       WHERE o.mp = 'epc' AND o.account_id = ? AND o.created_at >= ? AND o.created_at <= ? AND o.status NOT IN (SELECT value FROM json_each(?))`,
+      [acc.id, `${from} 00:00:00`, `${to} 23:59:59`, JSON.stringify(EPC_NOT_SALE)],
+    );
+    return rows.map((r) => ({ order: r.oid, day: r.day, name: String(r.name || ''), code: epcCode(r.name), qty: Number(r.qty) || 1, sum: (Number(r.qty) || 1) * (Number(r.price) || 0) }));
+  }
+  // Найраніше замовлення Епіцентру, що є в сервісі (старіші сервіс не зберігає) — щоб попередити про неповні «Усі замовлення».
+  const firstOrder = async (acc) => String((await db.get(`SELECT MIN(created_at) AS d FROM mp_orders WHERE mp = 'epc' AND account_id = ? AND created_at != ''`, [acc.id]))?.d || '').slice(0, 10) || null;
+
+  // Розрахунок завантаження: товари з колонками «з реклами» і «усі замовлення», підсумок кампанії.
+  function compute(up, lines) {
+    const items = JSON.parse(up.items || '[]');
+    const camp = JSON.parse(up.campaign || '{}');
+    const codes = new Set(items.map((x) => x.code).filter(Boolean));
+    const names = new Set(items.filter((x) => !x.code).map((x) => x.name));
+    const all = new Map();
+    const campOrders = new Set();
+    let campSum = 0;
+    for (const l of lines) {
+      const k = l.code && codes.has(l.code) ? l.code : names.has(l.name) ? `n:${l.name}` : '';
+      if (!k) continue;
+      const v = all.get(k) || { orders: new Set(), qty: 0, sum: 0 };
+      v.orders.add(l.order); v.qty += l.qty; v.sum += l.sum;
+      all.set(k, v);
+      campOrders.add(l.order); campSum += l.sum;
+    }
+    const outItems = items.map((x) => {
+      const v = all.get(x.code || `n:${x.name}`);
+      const adOrders = x.ad_sum > 0 && x.price > 0 ? Math.max(1, Math.round(x.ad_sum / x.price)) : 0;
+      return {
+        ...x, ctr: x.views ? r2((x.clicks / x.views) * 100) : null, ad_orders: adOrders, drr: x.ad_sum > 0 ? r2((x.spend / x.ad_sum) * 100) : null,
+        all: { orders: v ? v.orders.size : 0, qty: v?.qty || 0, sum: r2(v?.sum) },
+      };
+    });
+    const spend = r2(outItems.reduce((s, x) => s + x.spend, 0));
+    return {
+      campaign: {
+        ...camp, spend, ctr: camp.views ? r2((camp.clicks / camp.views) * 100) : null, cpc: camp.clicks ? r2(spend / camp.clicks) : null,
+        drr: camp.ad_sum > 0 ? r2((spend / camp.ad_sum) * 100) : null, cpo: camp.orders ? r2(spend / camp.orders) : null,
+        all: { orders: campOrders.size, sum: r2(campSum) },
+      },
+      items: outItems,
+    };
+  }
+  const upRow = (u) => ({ id: u.id, from: u.period_from, to: u.period_to, at: u.uploaded_at, by: u.by });
+
+  // Список кампаній магазину з останнім завантаженням кожної.
+  app.get('/api/mp/epc-ads', async (c) => {
+    const acc = await accFor(c, c.req.query('account'));
+    const camps = await db.all(`SELECT campaign_id AS id, title, start_date AS start FROM mp_epc_ads_camp WHERE account_id = ? ORDER BY updated_at DESC`, [acc.id]);
+    const ups = await db.all(
+      `SELECT u.* FROM mp_epc_ads_upload u WHERE u.account_id = ? AND u.id = (SELECT u2.id FROM mp_epc_ads_upload u2
+         WHERE u2.account_id = u.account_id AND u2.campaign_id = u.campaign_id ORDER BY u2.period_to DESC, u2.id DESC LIMIT 1)`,
+      [acc.id],
+    );
+    const by = new Map(ups.map((u) => [u.campaign_id, u]));
+    const froms = ups.map((u) => u.period_from).filter((d) => DAY_RE.test(d)).sort();
+    const tos = ups.map((u) => u.period_to).filter((d) => DAY_RE.test(d)).sort();
+    const lines = froms.length ? await orderLines(acc, froms[0], tos[tos.length - 1]) : [];
+    return c.json({
+      account: { id: acc.id, name: acc.name }, orders_from: await firstOrder(acc),
+      campaigns: camps.map((k) => {
+        const u = by.get(k.id);
+        if (!u) return { ...k, upload: null };
+        const r = compute(u, lines.filter((l) => l.day >= u.period_from && l.day <= u.period_to));
+        return { ...k, upload: upRow(u), stat: r.campaign, items: r.items.length };
+      }),
+    });
+  });
+
+  // Кампанія: обране (або останнє) завантаження, товари з розрахунком і зміни від попереднього завантаження.
+  app.get('/api/mp/epc-ads/:id{[0-9]+}', async (c) => {
+    const acc = await accFor(c, c.req.query('account'));
+    const id = c.req.param('id');
+    const camp = await campOf(acc, id);
+    if (!camp) throw fail(404, 'Кампанію не знайдено — завантажте її статистику.');
+    const list = await db.all(`SELECT id, period_from, period_to, uploaded_at, by FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? ORDER BY period_to DESC, id DESC LIMIT 100`, [acc.id, String(id)]);
+    if (!list.length) throw fail(404, 'Для цієї кампанії ще немає завантажень.');
+    const pick = Number(c.req.query('upload')) || list[0].id;
+    const at = list.findIndex((u) => u.id === pick);
+    if (at < 0) throw fail(404, 'Завантаження не знайдено.');
+    const u = await db.get(`SELECT * FROM mp_epc_ads_upload WHERE id = ?`, [pick]);
+    const r = compute(u, await orderLines(acc, u.period_from, u.period_to));
+    // Зміни від попереднього завантаження (той самий старт): витрати, кліки, замовлення з реклами за проміжок між ними.
+    let delta = null;
+    const prevRow = list.slice(at + 1).find((p) => p.period_to < u.period_to);
+    if (prevRow) {
+      const p = await db.get(`SELECT * FROM mp_epc_ads_upload WHERE id = ?`, [prevRow.id]);
+      const pc = compute(p, []).campaign;
+      delta = {
+        from: prevRow.period_to, to: u.period_to, spend: r2(r.campaign.spend - pc.spend), clicks: r.campaign.clicks - pc.clicks, views: r.campaign.views - pc.views,
+        orders: r.campaign.orders - pc.orders, ad_sum: r2(r.campaign.ad_sum - pc.ad_sum),
+      };
+      delta.drr = delta.ad_sum > 0 ? r2((delta.spend / delta.ad_sum) * 100) : null;
+    }
+    return c.json({
+      account: { id: acc.id, name: acc.name }, orders_from: await firstOrder(acc), today: kyivDay(now()),
+      campaign: { ...r.campaign, id: camp.id, title: camp.title, start: camp.start }, items: r.items, upload: upRow(u), uploads: list.map(upRow), delta,
+    });
+  });
+
+  // Перевірка файлу перед завантаженням: що за кампанія і чи відома вже дата старту.
+  app.post('/api/mp/epc-ads/check', async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accFor(c, b.account, 'market.edit');
+    const { campaign, items } = parseEpcAdsCsv(b.text);
+    const known = await campOf(acc, campaign.id);
+    const last = known ? await db.get(`SELECT period_to FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? ORDER BY period_to DESC LIMIT 1`, [acc.id, campaign.id]) : null;
+    return c.json({ campaign, items: items.length, no_code: items.filter((x) => !x.code).length, start: known?.start || '', last_to: last?.period_to || '', today: kyivDay(now()) });
+  });
+
+  // Завантаження файлу: { account, text, start (обов'язково при першому завантаженні кампанії), to (станом на, типово сьогодні) }.
+  // Дата старту з пам'яті має перевагу; змінити її можна, передавши start явно разом із change_start: true.
+  app.post('/api/mp/epc-ads/upload', async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accFor(c, b.account, 'market.edit');
+    const { campaign, items } = parseEpcAdsCsv(b.text);
+    const today = kyivDay(now());
+    const to = DAY_RE.test(String(b.to || '')) ? String(b.to) : today;
+    if (to > today) throw fail(400, 'Дата «станом на» не може бути в майбутньому.');
+    const known = await campOf(acc, campaign.id);
+    const asked = DAY_RE.test(String(b.start || '')) ? String(b.start) : '';
+    const start = known?.start && !b.change_start ? known.start : asked;
+    if (!start) throw fail(400, `Вкажіть дату початку реклами кампанії «${campaign.title || campaign.id}» — це перше завантаження, далі дата запам'ятається.`);
+    if (start > to) throw fail(400, 'Дата початку реклами пізніша за дату «станом на».');
+    const user = c.get('user');
+    const iso = new Date(now()).toISOString();
+    // Одне завантаження на день «станом на»: повторний файл за той самий день замінює попередній.
+    const dup = await db.get(`SELECT id FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? AND period_to = ?`, [acc.id, campaign.id, to]);
+    await db.batch([
+      [`INSERT INTO mp_epc_ads_camp (account_id, campaign_id, title, start_date, updated_at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(account_id, campaign_id) DO UPDATE SET title = excluded.title, start_date = excluded.start_date, updated_at = excluded.updated_at`,
+      [acc.id, campaign.id, campaign.title, start, iso]],
+      dup
+        ? [`UPDATE mp_epc_ads_upload SET period_from = ?, uploaded_at = ?, by = ?, campaign = ?, items = ? WHERE id = ?`,
+          [start, iso, user?.name || user?.login || '', JSON.stringify(campaign), JSON.stringify(items), dup.id]]
+        : [`INSERT INTO mp_epc_ads_upload (account_id, campaign_id, period_from, period_to, uploaded_at, by, campaign, items) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [acc.id, campaign.id, start, to, iso, user?.name || user?.login || '', JSON.stringify(campaign), JSON.stringify(items)]],
+      // дату старту змінили — у всіх завантаженнях кампанії період рахуємо від нової
+      ...(known?.start && known.start !== start ? [[`UPDATE mp_epc_ads_upload SET period_from = ? WHERE account_id = ? AND campaign_id = ?`, [start, acc.id, campaign.id]]] : []),
+    ]);
+    const saved = dup?.id || (await db.get(`SELECT id FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? AND period_to = ? ORDER BY id DESC LIMIT 1`, [acc.id, campaign.id, to]))?.id;
+    await logAudit(db, { user, kind: 'epc-ads', refId: `${acc.id}:${campaign.id}`, action: `Реклама Епіцентру: завантажено статистику кампанії «${campaign.title}» станом на ${to} (старт ${start}, товарів ${items.length})` }).catch(() => 0);
+    return c.json({ ok: true, campaign: campaign.id, upload: saved, start, to, replaced: Boolean(dup) });
+  });
+
+  // Видалити завантаження (помилковий файл). Останнє завантаження кампанії видаляє і саму кампанію зі списку.
+  app.delete('/api/mp/epc-ads/upload/:id{[0-9]+}', async (c) => {
+    const u = await db.get(`SELECT id, account_id, campaign_id, period_to FROM mp_epc_ads_upload WHERE id = ?`, [Number(c.req.param('id'))]);
+    if (!u) throw fail(404, 'Завантаження не знайдено.');
+    const acc = await accFor(c, u.account_id, 'market.edit');
+    const left = await db.get(`SELECT COUNT(*) AS n FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? AND id != ?`, [acc.id, u.campaign_id, u.id]);
+    await db.batch([
+      [`DELETE FROM mp_epc_ads_upload WHERE id = ?`, [u.id]],
+      ...(Number(left?.n) ? [] : [[`DELETE FROM mp_epc_ads_camp WHERE account_id = ? AND campaign_id = ?`, [acc.id, u.campaign_id]]]),
+    ]);
+    await logAudit(db, { user: c.get('user'), kind: 'epc-ads', refId: `${acc.id}:${u.campaign_id}`, action: `Реклама Епіцентру: видалено завантаження станом на ${u.period_to}` }).catch(() => 0);
+    return c.json({ ok: true, campaign_left: Boolean(Number(left?.n)) });
+  });
+}
