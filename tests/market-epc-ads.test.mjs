@@ -157,4 +157,46 @@ assert.equal(r.j.campaign_left, false);
 r = await call('GET', '/api/mp/epc-ads?account=1');
 assert.equal(r.j.campaigns.length, 0);
 
+// ---------- папка на ПК: ключ epa_…, файл без входу на сайт ----------
+const drop = async (key, body) => { const r0 = await mk().request('/api/epc-ads-drop', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) }); return { status: r0.status, j: await r0.json().catch(() => ({})) }; };
+r = await drop('epa_bad', { text: CSV });
+assert.equal(r.status, 401);
+r = await call('POST', '/api/mp/epc-ads/keys', { account: 1 });
+assert.equal(r.status, 200);
+const KEY = r.j.key;
+assert.match(KEY, /^epa_[0-9a-f]{48}$/);
+assert.equal((await db.get(`SELECT COUNT(*) AS n FROM mp_epc_ads_keys WHERE hash = ?`, [KEY])).n, 0, 'зберігаємо хеш, не ключ');
+r = await call('GET', '/api/mp/epc-ads/keys?account=1');
+assert.equal(r.j.keys.length, 1);
+assert.equal(r.j.keys[0].prefix, KEY.slice(0, 10));
+// перегляд не створює ключі
+r = await call('POST', '/api/mp/epc-ads/keys', { account: 1 }, HV);
+assert.equal(r.status, 403);
+// нова кампанія з папки — без дати старту: зберігаємо, «Усі замовлення» не рахуємо
+r = await drop(KEY, { text: CSV, to: '2026-12-10' });
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.equal(r.j.need_start, true);
+r = await call('GET', '/api/mp/epc-ads?account=1');
+assert.equal(r.j.campaigns[0].need_start, true);
+assert.deepEqual(r.j.campaigns[0].stat.all, { orders: 0, sum: 0 });
+assert.equal(r.j.campaigns[0].upload.by.startsWith('Папка на ПК'), true);
+// дату старту вказують на сайті
+r = await call('POST', '/api/mp/epc-ads/60044/start', { account: 1, start: '2026-12-11' });
+assert.equal(r.status, 400, 'пізніше за перший файл');
+r = await call('POST', '/api/mp/epc-ads/60044/start', { account: 1, start: '2026-11-25' });
+assert.equal(r.status, 200);
+r = await call('GET', '/api/mp/epc-ads/60044?account=1');
+assert.equal(r.j.need_start, false);
+assert.equal(r.j.campaign.all.orders, 2);
+// наступний файл з папки — дата старту з пам'яті
+r = await drop(KEY, { text: CSV2 });
+assert.equal(r.j.start, '2026-11-25');
+assert.equal(r.j.to, '2026-12-12');
+assert.equal(r.j.need_start, false);
+// відкликаний ключ більше не працює
+r = await call('DELETE', `/api/mp/epc-ads/keys/${KEY.slice(0, 10)}?account=1`);
+assert.equal(r.status, 200);
+r = await drop(KEY, { text: CSV2 });
+assert.equal(r.status, 401);
+
 console.log('market-epc-ads: OK');

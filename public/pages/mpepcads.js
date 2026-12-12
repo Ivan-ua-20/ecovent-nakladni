@@ -34,10 +34,11 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
   const head = (list, back = '') => `<div class="head-row"><h2>${back}Реклама Епіцентру</h2>
       <div class="btn-row ad-filters">
         <select id="eaAcc" aria-label="Магазин">${list.map((s) => `<option value="${s.id}" ${String(s.id) === String(st.account) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+        ${can('api') ? '<button class="btn" id="eaFolder" title="Програма для ПК: файли з папки самі потрапляють на портал">📁 Папка на ПК</button>' : ''}
         ${canEdit() ? '<label class="btn primary">Завантажити файл статистики<input type="file" id="eaFile" accept=".csv,text/csv" hidden></label>' : ''}
       </div></div>`;
   const help = `<div class="small muted ad-note">Як отримати файл: Epicentr Ads → «Статистика» кампанії → «Завантажити в Excel» (файл .csv). Цифри у файлі — за весь час кампанії.
-    Дату старту реклами вказуєте при першому завантаженні кампанії — далі вона береться з пам'яті. «Усі замовлення» — усі замовлення товару в магазині Епіцентру
+    Дату старту реклами вказуєте при першому завантаженні кампанії — далі вона береться з пам'яті. Можна й не завантажувати вручну: «📁 Папка на ПК» — програма сама надсилає файли з папки. «Усі замовлення» — усі замовлення товару в магазині Епіцентру
     від старту реклами до дня «станом на» (без скасованих і відмов). ДРР = витрати ÷ сума замовлень з реклами: <span class="ad-g">до 10%</span> · <span class="ad-w">10–20%</span> · <span class="ad-r">понад 20%</span>.</div>`;
   const ordersNote = (d, from) => (d.orders_from && from < d.orders_from
     ? `<div class="alert warn small">Замовлення Епіцентру сервіс зберігає з ${dd(d.orders_from)} (останні ~45 днів) — «Усі замовлення» до цієї дати не враховано.</div>` : '');
@@ -46,6 +47,65 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
     $('#eaAcc').onchange = (e) => { st.account = e.target.value; save(); location.hash = '#/mpepcads'; reload(); };
     const inp = $('#eaFile');
     if (inp) inp.onchange = async () => { const f = inp.files[0]; inp.value = ''; if (f) await upload(f, list); };
+    const fb = $('#eaFolder');
+    if (fb) fb.onclick = () => folderDialog(list);
+  }
+
+  // «Папка на ПК»: ключ epa_… для програми-помічника (показується один раз) і команда встановлення.
+  async function folderDialog(list) {
+    const shop = list.find((s) => String(s.id) === String(st.account))?.name || '';
+    const tmp = '$env:TEMP\\epc-install.ps1';
+    const cmd = `powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr ${location.origin}/tools/epc-folder/install.ps1 -OutFile ${tmp} -UseBasicParsing; & ${tmp}"`;
+    const m = modal('Папка на ПК — реклама Епіцентру', `
+      <p style="margin-top:0">Програма на ПК стежить за однією папкою — <b>C:\\Ековент\\Реклама Епіцентру</b>. Покладіть туди файл статистики Epicentr Ads (.csv) — за ~20 секунд він з'явиться тут,
+        а файл переїде в підпапку «Завантажено» (не прийнятий — у «Помилки»). «Станом на» — дата файлу. Для нової кампанії дату старту реклами вкажете тут один раз.</p>
+      <ol class="small" style="padding-left:18px">
+        <li>Створіть ключ (нижче) — він показується <b>один раз</b> і вміє лише надсилати статистику реклами в магазин «${esc(shop)}».</li>
+        <li>На ПК відкрийте PowerShell і виконайте команду: вона створить папку, попросить вставити ключ і запустить програму (далі вона запускатиметься сама при вході в Windows).
+          <pre class="small" style="white-space:pre-wrap;word-break:break-all;background:var(--surface);padding:6px;border-radius:6px">${esc(cmd)}</pre>
+          <button class="btn sm" id="eaCopyCmd">Копіювати команду</button></li>
+      </ol>
+      <div id="eaKeys"><span class="spinner"></span></div>`, { wide: true, footer: '<button class="btn" data-close>Закрити</button>' });
+    $('#eaCopyCmd', m.el).onclick = () => navigator.clipboard?.writeText(cmd).then(() => toast('Команду скопійовано.'), () => toast('Не вдалося скопіювати — виділіть текст вручну.', true));
+    const draw = async (fresh = '') => {
+      let r;
+      try { r = await api('GET', `/api/mp/epc-ads/keys?account=${encodeURIComponent(st.account)}`); } catch (e) { $('#eaKeys', m.el).innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+      $('#eaKeys', m.el).innerHTML = `
+        ${fresh ? `<div class="alert ok"><b>Новий ключ</b> — скопіюйте зараз, більше він не показується:<div style="margin:6px 0"><code style="word-break:break-all">${esc(fresh)}</code></div><button class="btn sm" id="eaCopyKey">Копіювати ключ</button></div>` : ''}
+        ${r.keys.length ? `<table class="list"><thead><tr><th>Ключ</th><th>Створив</th><th>Останній файл</th><th></th></tr></thead><tbody>${r.keys.map((k) => `<tr>
+          <td><code>${esc(k.prefix)}…</code></td><td>${esc(k.by)} ${dd(k.created_at)}</td><td>${k.used_at ? dd(k.used_at) : '<span class="muted">ще не було</span>'}</td>
+          <td><button class="btn sm danger" data-rev="${esc(k.prefix)}">Відкликати</button></td></tr>`).join('')}</tbody></table>` : '<p class="small muted">Ключів ще немає.</p>'}
+        <button class="btn primary" id="eaNewKey">Створити ключ</button>`;
+      const ck = $('#eaCopyKey', m.el);
+      if (ck) ck.onclick = () => navigator.clipboard?.writeText(fresh).then(() => toast('Ключ скопійовано.'), () => toast('Виділіть ключ вручну.', true));
+      $('#eaNewKey', m.el).onclick = async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try { const k = await api('POST', '/api/mp/epc-ads/keys', { account: st.account }); await draw(k.key); } catch (err) { toast(err.message, true); btn.disabled = false; }
+      };
+      $$('[data-rev]', m.el).forEach((b) => (b.onclick = async () => {
+        const prefix = b.dataset.rev;
+        if (!(await confirmDanger(`Ключ ${prefix}…`, 'Програма на ПК з цим ключем перестане надсилати файли.', 'Відкликати'))) return;
+        try { await api('DELETE', `/api/mp/epc-ads/keys/${encodeURIComponent(prefix)}?account=${encodeURIComponent(st.account)}`); toast('Ключ відкликано.'); draw(); } catch (err) { toast(err.message, true); }
+      }));
+    };
+    draw();
+  }
+
+  // Дата старту для кампанії з папки на ПК (або змінити): одне поле.
+  function askStart(id, title, cur, done) {
+    const m = modal(`Дата старту реклами — «${esc(title)}»`, `
+      <div class="f"><span>Дата старту реклами</span><input type="date" id="eaS" value="${esc(cur || '')}"></div>
+      <div class="small muted">Запам'ятається для всіх файлів цієї кампанії: «Усі замовлення» рахуємо від неї.</div>`, {
+      footer: '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="eaSOk">Зберегти</button>', focus: '#eaS',
+    });
+    $('#eaSOk', m.el).onclick = async (e) => {
+      const btn = e.currentTarget;
+      const v = $('#eaS', m.el).value;
+      if (!v) { toast('Вкажіть дату.', true); return; }
+      btn.disabled = true;
+      try { await api('POST', `/api/mp/epc-ads/${encodeURIComponent(id)}/start`, { account: st.account, start: v }); m.close(); toast('Дату старту збережено.'); done(); } catch (err) { toast(err.message, true); btn.disabled = false; }
+    };
   }
 
   // Завантаження файлу: перевірка → вікно з датою старту (перше завантаження) і «станом на» → збереження.
@@ -111,12 +171,13 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
         <th class="r ad-per">ДРР</th><th class="r ad-per">З реклами</th><th class="r ad-per">Усі замовл.<br><span class="small">за період реклами</span></th></tr></thead>
       <tbody>${rows.map((x) => `<tr class="click" data-c="${esc(x.id)}">
         <td><b>${esc(x.title)}</b><div class="small muted">ID ${esc(x.id)} · ${x.items} тов.</div></td>
-        <td class="nowrap">${dd(x.upload.from)} – ${dd(x.upload.to)}<div class="small muted">завантажено ${dd(x.upload.at)}</div></td>
+        <td class="nowrap">${x.need_start ? `<span class="badge warn">Вкажіть дату старту</span>${canEdit() ? ` <button class="btn sm" data-start="${esc(x.id)}" data-title="${esc(x.title)}">Вказати</button>` : ''} – ${dd(x.upload.to)}` : `${dd(x.upload.from)} – ${dd(x.upload.to)}`}<div class="small muted">завантажено ${dd(x.upload.at)}${/^Папка/.test(x.upload.by || '') ? ' · з папки на ПК' : ''}</div></td>
         <td class="r nowrap">${uah(x.stat.spend)}</td><td class="r">${n0(x.stat.views)}</td><td class="r">${n0(x.stat.clicks)}</td><td class="r">${pct(x.stat.ctr)}</td>
         <td class="r nowrap">${x.stat.cpc == null ? '—' : uah(x.stat.cpc)}</td><td class="r nowrap">${x.stat.cpo == null ? '—' : uah(x.stat.cpo)}</td>
         <td class="r ad-per">${drrTag(x.stat.drr)}</td><td class="r ad-per">${sumCell(x.stat.ad_sum, x.stat.orders)}</td><td class="r ad-per">${sumCell(x.stat.all.sum, x.stat.all.orders)}</td>
       </tr>`).join('')}</tbody></table></div>${help}`;
-    $$('[data-c]').forEach((tr) => (tr.onclick = () => { location.hash = `#/mpepcads/${tr.dataset.c}`; }));
+    $$('[data-c]').forEach((tr) => (tr.onclick = (e) => { if (e.target.closest('[data-start]')) return; location.hash = `#/mpepcads/${tr.dataset.c}`; }));
+    $$('[data-start]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); askStart(b.dataset.start, b.dataset.title, '', viewList); }));
   }
 
   const COLS = [
@@ -148,7 +209,7 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
       const dl = d.delta;
       $('#eaBody').innerHTML = `
         <div class="card"><b>${esc(c.title)}</b> <span class="small muted">ID ${esc(c.id)}</span>
-          <div class="small muted">Період реклами: ${dd(c.start)} – ${dd(d.upload.to)} · завантажив ${esc(d.upload.by || '—')} ${dd(d.upload.at)}</div>
+          <div class="small muted">Період реклами: ${c.start ? dd(c.start) : '<b class="ad-w">дата старту не вказана</b>'} – ${dd(d.upload.to)} · завантажив ${esc(d.upload.by || '—')} ${dd(d.upload.at)}${canEdit() && c.start ? ' · <a href="#" id="eaChgStart">змінити дату старту</a>' : ''}</div>
           ${d.uploads.length > 1 ? `<div class="small" style="margin-top:6px">Файл станом на: <select id="eaUp">${d.uploads.map((u) => `<option value="${u.id}" ${u.id === d.upload.id ? 'selected' : ''}>${dd(u.to)}</option>`).join('')}</select></div>` : ''}
         </div>
         <div class="ad-kpi">
@@ -158,6 +219,7 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
           <div class="mp-box"><div class="mp-cap">Покази / кліки</div><b>${n0(c.views)} / ${n0(c.clicks)}</b><div class="small muted">CTR ${pct(c.ctr)}</div></div>
           <div class="mp-box" title="Усі замовлення товарів кампанії в магазині Епіцентру від старту реклами до дня «станом на» (без скасованих і відмов)"><div class="mp-cap">Усі замовлення товарів</div><b>${uah(c.all.sum)}</b><div class="small muted">${n0(c.all.orders)} замовл.${shareOf(c.orders, c.all.orders) != null ? ` · з реклами ${nf.format(shareOf(c.orders, c.all.orders))}%` : ''}</div></div>
         </div>
+        ${d.need_start ? `<div class="alert warn">Кампанія прийшла з папки на ПК — вкажіть дату старту реклами, щоб порахувати «Усі замовлення».${canEdit() ? ' <button class="btn sm primary" id="eaSetStart">Вказати дату старту</button>' : ''}</div>` : ''}
         ${dl ? `<div class="alert small">Від попереднього файлу (${dd(dl.from)} → ${dd(dl.to)}): витрати <b>${uah(dl.spend)}</b> · кліки ${n0(dl.clicks)} · з реклами ${n0(dl.orders)} замовл. на ${uah(dl.ad_sum)} · ДРР ${drrTag(dl.drr)}</div>` : ''}
         ${noSale.length ? `<div class="alert warn small">Без продажів з реклами: ${noSale.length} тов., витрати ${uah(waste)} (${nf.format(c.spend ? Math.round((waste / c.spend) * 1000) / 10 : 0)}% бюджету). Епіцентр радить оцінювати товар після ~100 кліків.</div>` : ''}
         ${ordersNote(d, c.start)}
@@ -173,6 +235,8 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
         ${canEdit() ? `<div class="btn-row" style="margin-top:8px"><button class="btn sm danger" id="eaDel">Видалити файл станом на ${dd(d.upload.to)}</button></div>` : ''}
         ${help}`;
       $$('[data-s]').forEach((th) => (th.onclick = () => { const k = th.dataset.s; st.dir = st.sort === k ? -st.dir : (k === 'name' ? 1 : -1); st.sort = k; draw(); }));
+      const ss = $('#eaSetStart') || $('#eaChgStart');
+      if (ss) ss.onclick = (e) => { e.preventDefault(); askStart(id, c.title, c.start, () => viewCampaign(id, uploadId)); };
       const up = $('#eaUp');
       if (up) up.onchange = () => viewCampaign(id, up.value);
       const del = $('#eaDel');
