@@ -262,9 +262,9 @@ export function createMarketPages({ can }) {
       const it = o.items[0];
       const ph = intlPhone(o.phone);
       // Колонка «LP-CRM» (Розетка): номер замовлення в LP-CRM (копіюється) і його статус там.
-      const crm = !rz ? '' : o.crm_id ? `<span class="mp3-c mp3-crm"><span class="num" title="${esc(o.crm_by || '')}">№${esc(o.crm_id)}${cp(o.crm_id, 'Номер у LP-CRM')}</span>${o.crm_status ? `<span class="muted small ell" title="Статус у LP-CRM">${esc(o.crm_status)}</span>` : ''}</span>`
-        : o.crm_code ? `<span class="mp3-c mp3-crm"><span class="muted small" title="${esc(o.crm_by || '')}">передається…</span></span>`
-          : '<span class="mp3-c mp3-crm"><span><span class="mp-tag warn">Не в LP-CRM</span></span></span>';
+      const crm = !rz ? '' : o.crm_id ? `<span class="mp3-c mp3-crmc"><span class="num" title="${esc(o.crm_by || '')}">№${esc(o.crm_id)}${cp(o.crm_id, 'Номер у LP-CRM')}</span>${o.crm_status ? `<span class="muted small ell" title="Статус у LP-CRM">${esc(o.crm_status)}</span>` : ''}</span>`
+        : o.crm_code ? `<span class="mp3-c mp3-crmc"><span class="muted small" title="${esc(o.crm_by || '')}">передається…</span></span>`
+          : '<span class="mp3-c mp3-crmc"><span><span class="mp-tag warn">Не в LP-CRM</span></span></span>';
       const status = rz && String(o.status) === '1' && Number(o.status_group) !== 3 ? `<b>Нове</b> ${waitOf(o)}` : esc(o.status_name || o.status || '—');
       return `<div class="mp3-r${canPick(o) ? ' pick' : ''}${state.sel === keyOf(o) ? ' on' : ''}" data-ok="${esc(keyOf(o))}" tabindex="0">
           ${canPick(o) ? `<label class="mp-pick"><input type="checkbox" data-pick="${esc(keyOf(o))}" ${picked.has(keyOf(o)) ? 'checked' : ''} aria-label="Вибрати ${esc(o.number)}"></label>` : ''}
