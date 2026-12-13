@@ -7,6 +7,7 @@ export function mountHome(app, { services }) {
   const SOURCES = [
     ['b2b', 'b2b.view'],
     ['retail', 'retail.view'],
+    ['market', 'market.view'],
     ['errlog', 'users'],
   ];
   app.get('/api/home', async (c) => {

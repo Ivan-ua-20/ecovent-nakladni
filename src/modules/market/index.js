@@ -15,6 +15,7 @@ import { mountEpcAds } from './epcads.js';
 import { mountMarketItems } from './items.js';
 import { RZ_FAILED, RZ_CANCEL } from './rzstatus.js';
 import { mountMarketRemind, recallSql, RECALL_DAYS } from './remind.js';
+import { mountMarketInbox } from './inbox.js';
 
 const KEEP_DAYS = 45;
 const HISTORY_YEARS = 4; // Розетка: історія типово за 4 роки (період можна обрати), зберігається весь цей час
@@ -1071,6 +1072,8 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
   // після зміни доставки в Розетці — оновити замовлення в базі (служба, адреса)
   const saveRzRaw = async (accId, raw) => saveRows('rozetka', accId, [{ ...ROW.rozetka(raw), pay_known: 1 }]);
   mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf, saveRzRaw });
+  // «Покупці»: переписка й відгуки Розетки з порадами ШІ — inbox.js
+  const inbox = mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup, shopsOf, accOf, rzCall, rzAct, kyivDT, shared });
   app.post('/api/mp/history/start', async (c) => {
     need(c, 'api');
     const b = await c.req.json().catch(() => ({}));
@@ -1090,5 +1093,5 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     return c.json(await services.marking.renameShop(c.req.param('mp'), Number(c.req.param('id')), b.name, c.get('user')));
   });
 
-  return { syncAll };
+  return { syncAll, attention: inbox.attention };
 }

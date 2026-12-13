@@ -166,6 +166,7 @@ for t in tests/*.test.mjs; do node --no-warnings "$t" || break; done   # усі 
 | «Передзвонити», «Подзвонив», ранкове нагадування в Telegram | `src/modules/market/remind.js` |
 | Товари маркетплейсів ↔ товари LP-CRM (довідник, правила прив'язки) | `src/modules/market/items.js`, словник LP-CRM — `src/modules/catalog/index.js` |
 | Вікна «Підтвердіть товари» / «Перевірте, що піде в LP-CRM», «Маркетплейси → Налаштування» | `public/pages/mpcrm.js`, сервер — `src/modules/market/crm.js` |
+| «Покупці»: переписка й відгуки Розетки, поради ШІ (черга й чернетки через конектор) | `src/modules/market/inbox.js`, сторінка — `public/pages/mpinbox.js` |
 | B2B: закупівлі, рахунки, Telegram | `src/modules/b2b/orders.js`, `edits.js`, `tgdocs.js` |
 | B2B «Новини» (статті, файли D1/R2, Telegram-групи партнерів) | `src/modules/b2b/news.js`, сторінки — `public/pages/b2b-news.js` |
 | B2B «ТТН створює Ековент» (отримувач НП, створення ТТН через API НП) | `src/modules/b2b/npttn.js`, API НП — `src/integrations/novaposhta.js`, сторінки — `public/pages/np-picker.js`, `b2b-npttn.js` |
