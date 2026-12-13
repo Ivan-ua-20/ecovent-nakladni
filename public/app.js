@@ -13,6 +13,7 @@ import { createCronPages } from './pages/cron.js';
 import { createMarketPages } from './pages/market.js';
 import { createMpSettingsPage } from './pages/mpcrm.js';
 import { createMpAdsPage } from './pages/mpads.js';
+import { createMpInboxPage } from './pages/mpinbox.js';
 import { createMpEpcAdsPage } from './pages/mpepcads.js';
 import { createAnAiPages } from './pages/anai.js';
 import { createRahunkyPages } from './pages/rahunky.js';
@@ -91,6 +92,7 @@ const SECTIONS = [
     { id: 'mprz', label: 'Розетка' },
     { id: 'mpprom', label: 'Prom' },
     { id: 'mpepc', label: 'Епіцентр' },
+    { id: 'mpinbox', label: 'Покупці' },
     { id: 'mpads', label: 'Реклама' },
     { id: 'mpepcads', label: 'Реклама Епіцентру' },
     { id: 'mpset', label: 'Налаштування' },
@@ -125,7 +127,7 @@ const SECTIONS = [
 ];
 const visibleTabs = (sec) => sec.tabs.filter((t) => !t.perm || can(t.perm));
 // Вкладки, що світяться червоним, коли лічильник не нуль.
-const ALERT_TABS = ['rzctl'];
+const ALERT_TABS = ['rzctl', 'mpinbox'];
 const sectionOf = (routeId) => SECTIONS.find((sec) => sec.tabs.some((t) => t.id === routeId)) || SECTIONS[0];
 // Перша доступна вкладка (партнер — «Каталог», решта — «Формування»).
 const homeRoute = () => {
@@ -163,6 +165,7 @@ function renderNav(active = 'invoice') {
   // непрочитані новини — лічильник біля вкладки «Новини» (один раз після входу; далі оновлює сторінка новин)
   // «Контроль LP-CRM» у Рітейлі: червоний лічильник замовлень без LP-CRM / без ТТН у LP-CRM (один раз при вході в розділ; далі оновлює список)
   if (can('retail.view') && !can('b2b.partner') && !('rzctl' in tabBadges)) { tabBadges.rzctl = 0; api('GET', '/api/rzs/control-count').then((r) => setTabBadge('rzctl', r.n)).catch(() => {}); }
+  if (can('market.view') && !can('b2b.partner') && !('mpinbox' in tabBadges)) { tabBadges.mpinbox = 0; MPINBOX.loadCounts().catch(() => {}); }
   if (can('b2b.partner') && !('pnews' in tabBadges)) { tabBadges.pnews = 0; api('GET', '/api/b2b/p/news/unread').then((r) => setTabBadge('pnews', r.n)).catch(() => {}); }
   $('#navOut').onclick = async (e) => {
     e.preventDefault();
@@ -327,6 +330,7 @@ const { viewNp } = createNpPages();
 const { viewCron } = createCronPages();
 const { viewMarket } = createMarketPages({ can });
 const { viewMpSettings } = createMpSettingsPage({ can });
+const MPINBOX = createMpInboxPage({ can });
 const { viewMpAds } = createMpAdsPage({ can });
 const { viewMpEpcAds } = createMpEpcAdsPage({ can });
 const { viewAsk } = createAnAiPages({ can });
@@ -402,6 +406,7 @@ const routes = {
   mpepc: (id) => viewMarket('epc', id),
   mpset: (tab) => viewMpSettings(tab),
   mpads: (id) => viewMpAds(id),
+  mpinbox: (kind) => MPINBOX.viewInbox(kind),
   mpepcads: (id) => viewMpEpcAds(id),
   rzorders: () => RETAIL.viewOrders(),
   rzctl: () => RETAIL.viewControl(),
@@ -443,7 +448,7 @@ async function route() {
   document.body.classList.toggle('an-mode', sec.id === 'an');
   // Лише перегляд (напр., B2B для менеджера): кнопки змін сховані, сервер зміни й так не прийме.
   main.classList.toggle('ro', Boolean(sec.edit && can(sec.perm) && !can(sec.edit)));
-  main.classList.toggle('mp-wide', ['mprz', 'mpprom', 'mpepc', 'mpads', 'mpepcads'].includes(name)); // маркетплейси — на всю ширину, як кабінет Розетки
+  main.classList.toggle('mp-wide', ['mprz', 'mpprom', 'mpepc', 'mpads', 'mpepcads', 'mpinbox'].includes(name)); // маркетплейси — на всю ширину, як кабінет Розетки
   renderNav(name);
   // На телефоні меню гортається вбік — активний пункт має бути видно
   for (const a of $$('.main-tabs a.active, .subnav a.active')) a.scrollIntoView({ block: 'nearest', inline: 'center' });

@@ -25,6 +25,8 @@ const isBlocked = (p) => under(p, BLOCKED);
 // кабінети (акаунти) сервісів, каси й ФОП з реквізитами — там логіни, паролі, API-ключі й банківські дані, які вводить лише людина на сайті.
 const WRITE_BLOCKED = [...BLOCKED, '/api/me/', '/api/users', '/api/admin/', '/api/jobs/key', '/api/mp/epc-ads/keys', '/api/lpcrm/proxy-test',
   '/api/tg/me', '/api/tg/link', '/api/tg/hook', '/api/odb/hook', '/api/rzs/hook', '/api/mp/rz/me', '/api/mp/rz/require',
+  // відповідь покупцю в Розетку надсилає лише менеджер (ШІ лише записує пораду — /api/mp/inbox/ai/draft)
+  '/api/mp/inbox/send', '/api/mp/inbox/skip',
   '/api/checks/cashiers', '/api/checks/lpweb', '/api/fops', '/api/inv-fops'];
 const WRITE_BLOCKED_RE = /\/(accounts|settings|[\w-]+-settings)(\/|$)/;
 export const writeBlocked = (path) => {

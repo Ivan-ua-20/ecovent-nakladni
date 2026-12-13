@@ -310,3 +310,55 @@ export async function rzRefunds(fetchFn, token, page = 1) {
 export async function rzRefundDetail(fetchFn, token, id) {
   return getJson(fetchFn, token, `/order-refund/detail/${encodeURIComponent(id)}`);
 }
+
+// ---------------------------------------------------------------- переписка й відгуки («Покупці»)
+// Усе лише читає списки (search) — вони НЕ позначають чати й відгуки прочитаними в кабінеті Розетки
+// (на відміну від GET /messages/{id}). Відповіді покупцям Розетка перевіряє на модерації.
+const listOf = (c, key) => (Array.isArray(c?.[key]) ? c[key] : []);
+const pagesOf = (c) => Number(c?._meta?.pageCount) || 1;
+
+// Усі чати з покупцями (прочитані й ні), найсвіжіші першими: msgType 'orders' — по замовленнях, 'items' — по товарах.
+export async function rzChats(fetchFn, token, msgType, page = 1) {
+  const q = new URLSearchParams({ msgType, page: String(page), sort: '-updated', expand: 'messages,user_fio,unread_messages_count,item' });
+  const c = await getContent(fetchFn, token, `/messages/search?${q}`);
+  return { chats: listOf(c, 'chats'), pageCount: pagesOf(c) };
+}
+// Відгуки ('comment') або питання ('question') про товари, найновіші першими, з відповідями (children).
+export async function rzComments(fetchFn, token, { type = 'comment', page = 1, createdFrom = '' } = {}) {
+  const q = new URLSearchParams({ page: String(page), perPage: '50', type, sort: '-created', expand: 'children,has_children' });
+  if (createdFrom) q.set('createdFrom', createdFrom);
+  const c = await getContent(fetchFn, token, `/item-comments/search?${q}`);
+  return { comments: listOf(c, 'itemComments'), pageCount: pagesOf(c) };
+}
+// Відповіді на відгук / питання (is_market: 1 — від продавця).
+export async function rzCommentChildren(fetchFn, token, id) {
+  return listOf(await getContent(fetchFn, token, `/item-comments/child-comments/${encodeURIComponent(id)}`), 'children');
+}
+// Відповідь на відгук або питання про товар (публічна, Розетка спершу модерує).
+export async function rzReplyComment(fetchFn, token, parentId, text) {
+  return getContent(fetchFn, token, '/item-comments/create-comment', { method: 'POST', body: { parent_id: Number(parentId), text, is_reade: 1 } });
+}
+// Відгуки про магазин, найновіші першими.
+export async function rzMarketReviews(fetchFn, token, page = 1) {
+  const c = await getContent(fetchFn, token, `/market-reviews/search?${new URLSearchParams({ page: String(page), sort: '-created_at' })}`);
+  return { reviews: listOf(c, 'marketReviews'), pageCount: pagesOf(c) };
+}
+// Відповіді магазину на відгук про магазин (статус: 1 новий, 2 модерація, 3 заблоковано, 4 опубліковано, 5 заблоковано фільтром).
+export async function rzMarketReplies(fetchFn, token, reviewId) {
+  return listOf(await getContent(fetchFn, token, `/market-review-replies/search?${new URLSearchParams({ market_review_id: String(reviewId) })}`), 'marketReviewReplies');
+}
+export async function rzReplyMarketReview(fetchFn, token, { reviewId, orderId, comment }) {
+  return getContent(fetchFn, token, '/market-review-replies/reply', { method: 'POST', body: { comment, market_review_id: Number(reviewId), order_id: Number(orderId) } });
+}
+// «Переписка з ROZETKA» — звернення (тікети) магазину до підтримки Розетки, з коментарями (seller = null — відповідь Розетки).
+export async function rzTickets(fetchFn, token, page = 1) {
+  const c = await getContent(fetchFn, token, `/feedbacks/search?${new URLSearchParams({ page: String(page), sort: '-updated_at' })}`);
+  return { tickets: listOf(c, 'feedbacks'), pageCount: pagesOf(c) };
+}
+export async function rzTicketReply(fetchFn, token, ticketId, comment) {
+  return getContent(fetchFn, token, '/v1/feedbacks/create-comment', { method: 'POST', body: { feedback_id: Number(ticketId), comment } });
+}
+// Повідомлення в чат з покупцем (по замовленню чи товару).
+export async function rzChatReply(fetchFn, token, { chatId, receiverId, orderId = null, body }) {
+  return getContent(fetchFn, token, '/messages/create', { method: 'POST', body: { chat_id: Number(chatId), receiver_id: Number(receiverId), order_id: orderId ? Number(orderId) : null, body, sendEmailUser: 1 } });
+}

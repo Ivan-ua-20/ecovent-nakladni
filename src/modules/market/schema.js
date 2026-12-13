@@ -3,8 +3,52 @@
 
 export const schema = {
   name: 'market',
-  version: 21,
+  version: 22,
   tables: [
+  // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
+  // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
+  // msgs — гілка JSON [{who: buyer|shop|rz, text, at, by}]; buyer_at / shop_at — останнє повідомлення покупця (Розетки) і магазину;
+  // state: wait — чекає відповіді, done — відповіли, skip — відповідь не потрібна. sig — підпис даних (незмінене не перезаписуємо).
+  // ai_* — порада ШІ (готує Claude через конектор): текст, пояснення й джерела (ai_note, JSON), позначки (ai_flags, JSON),
+  // ai_human — потрібна людина, ai_for — для якого повідомлення покупця (buyer_at), ai_ask — менеджер попросив інший варіант.
+  // sent_* — що надіслав менеджер; sent_ai: 0 без поради, 1 порада без змін, 2 порада зі змінами.
+  `CREATE TABLE IF NOT EXISTS mp_inbox (
+    account_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    id TEXT NOT NULL,
+    order_id TEXT DEFAULT '',
+    item_id TEXT DEFAULT '',
+    item_name TEXT DEFAULT '',
+    author TEXT DEFAULT '',
+    user_id TEXT DEFAULT '',
+    subject TEXT DEFAULT '',
+    last_text TEXT DEFAULT '',
+    mark INTEGER DEFAULT 0,
+    extra TEXT DEFAULT '{}',
+    msgs TEXT DEFAULT '[]',
+    created_at TEXT DEFAULT '',
+    buyer_at TEXT DEFAULT '',
+    shop_at TEXT DEFAULT '',
+    state TEXT DEFAULT 'wait',
+    rz_status TEXT DEFAULT '',
+    sig TEXT DEFAULT '',
+    ai_text TEXT DEFAULT '',
+    ai_note TEXT DEFAULT '',
+    ai_flags TEXT DEFAULT '[]',
+    ai_human INTEGER DEFAULT 0,
+    ai_for TEXT DEFAULT '',
+    ai_at TEXT DEFAULT '',
+    ai_ask TEXT DEFAULT '',
+    sent_text TEXT DEFAULT '',
+    sent_by TEXT DEFAULT '',
+    sent_at TEXT DEFAULT '',
+    sent_ai INTEGER DEFAULT 0,
+    skip_by TEXT DEFAULT '',
+    skip_at TEXT DEFAULT '',
+    synced_at TEXT DEFAULT '',
+    PRIMARY KEY (account_id, kind, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS mp_inbox_state ON mp_inbox (state, kind, buyer_at)`,
   // Реклама Розетки: товари (оголошення), прибрані зі списку кампанії в сервісі (у Розетці — на паузі / завершені / як є).
   `CREATE TABLE IF NOT EXISTS mp_ads_hidden (
     account_id INTEGER NOT NULL,
