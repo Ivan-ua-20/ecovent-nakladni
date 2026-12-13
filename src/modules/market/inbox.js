@@ -43,6 +43,9 @@ const AREA_UA = { convenience: 'Ціна й наявність', manager: 'Об�
 export const INBOX_FORBIDDEN = /(https?:\/\/|www\.|t\.me\/|viber:|[\w.+-]+@[\w-]+\.[a-z]{2,}|@[a-z0-9_]{3,}|\b[a-z0-9-]+\.(com|ua|net|org|me|shop|store|info)\b|(?<!\d)(\+?38[\s-]?)?\(?0\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d))/i;
 const forbidden = INBOX_FORBIDDEN;
 const str = (v, n = 4000) => String(v ?? '').trim().slice(0, n);
+// текст відгуку / питання з Розетки приходить з HTML (<br />, &quot;) — у звичайний текст
+const plain = (v) => String(v ?? '').replace(/<br\s*\/?>\s*\n?/gi, '\n').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
 const at19 = (v) => String(v || '').slice(0, 19).replace('T', ' ');
 const maxAt = (list) => list.reduce((a, x) => (x > a ? x : a), '');
 const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
@@ -77,27 +80,33 @@ export function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup
   const recordOf = (c) => (typeof c.record === 'string' ? parse(c.record, {}) : c.record) || {};
   const commentRow = (kind, c) => {
     const rec = recordOf(c);
-    const head = [c.text, c.dignity && `Переваги: ${c.dignity}`, c.shortcomings && `Недоліки: ${c.shortcomings}`].filter(Boolean).join('\n');
+    const head = [plain(c.text), c.dignity && `Переваги: ${plain(c.dignity)}`, c.shortcomings && `Недоліки: ${plain(c.shortcomings)}`].filter(Boolean).join('\n');
     const kids = (Array.isArray(c.children) ? c.children : []).map((k) => ({
       who: Number(k.is_market) === 1 || (k.is_market === undefined && Number(k.seller_id) > 0) ? 'shop' : 'buyer',
-      text: str(k.text, 2000), at: at19(k.created), by: str(k.name, 80),
+      text: str(plain(k.text), 2000), at: at19(k.created), by: str(k.name, 80),
     })).sort((a, b) => (a.at < b.at ? -1 : 1));
     return finish({
       kind, id: String(c.id), order_id: str(c.orders_id || '', 40), item_id: str(rec.id || c.item?.id || '', 40), item_name: str(rec.title || c.item?.name_ua || c.item?.name || '', 300),
       author: str(c.name, 120), user_id: '', subject: '', mark: Math.max(0, Math.min(5, Number(c.mark) || 0)), rz_status: str(c.status, 40), created_at: at19(c.created),
-      extra: { pros: str(c.dignity, 1000), cons: str(c.shortcomings, 1000), buyer: Number(c.from_buyer) ? 1 : 0, kids: c.has_children ? 1 : 0, url: str(c.item?.url || '', 300) },
-      last_text: str(c.text, 600) || head, msgs: [{ who: 'buyer', text: str(head, 3000), at: at19(c.created) }, ...kids],
+      extra: { pros: str(plain(c.dignity), 1000), cons: str(plain(c.shortcomings), 1000), buyer: Number(c.from_buyer) ? 1 : 0, kids: c.has_children ? 1 : 0, url: str(c.item?.url || '', 300),
+        article: str(c.item?.article, 80), photo: str(c.item?.photo_preview, 300), stock: c.item && c.item.stock_quantity !== undefined ? Number(c.item.stock_quantity) || 0 : null, price: str(c.item?.price, 20) },
+      last_text: str(plain(c.text), 600) || head, msgs: [{ who: 'buyer', text: str(head, 3000), at: at19(c.created) }, ...kids],
     });
   };
   const shopRow = (v) => {
     const areas = Object.keys(AREA_UA).map((k) => ({ k, vote: str(v[`vote_${k}`], 20), text: str(v[`review_${k}`], 600) })).filter((a) => a.vote || a.text);
-    const text = [v.comment, ...areas.filter((a) => a.text).map((a) => `${AREA_UA[a.k]}: ${a.text}`)].filter(Boolean).join('\n');
+    const text = [plain(v.comment), ...areas.filter((a) => a.text).map((a) => `${AREA_UA[a.k]}: ${plain(a.text)}`)].filter(Boolean).join('\n');
+    const goods = Array.isArray(v.order?.items_photos) ? v.order.items_photos : [];
+    const replies = (Array.isArray(v.reply) ? v.reply : v.reply && typeof v.reply === 'object' ? [v.reply] : [])
+      .map((p) => ({ who: 'shop', text: str(plain(p.comment), 3000), at: at19(p.created_at || p.updated_at), by: '' }));
     return finish({
-      kind: 'shop', id: String(v.id), order_id: str(v.order_id || v.order?.id || '', 40), item_id: '', item_name: '', author: str(v.user, 120), user_id: '', subject: '',
+      kind: 'shop', id: String(v.id), order_id: str(v.order_id || v.order?.id || '', 40), item_id: str(goods[0]?.id || '', 40),
+      item_name: str(goods.map((g) => g.item_name).filter(Boolean).join('; '), 300), author: str(v.user, 120), user_id: '', subject: '',
+      done: v.vote === 'like' && !text, inline: Array.isArray(v.reply),
       mark: VOTE_MARK[v.vote] || 0, rz_status: str(v.status, 40), created_at: at19(v.created_at),
       extra: { vote: str(v.vote, 20), areas: areas.map((a) => ({ t: AREA_UA[a.k], v: VOTE_UA[a.vote] || a.vote, bad: ['bad', 'worst'].includes(a.vote) ? 1 : 0, text: a.text })), solved: v.problem_solved ? 1 : 0 },
       last_text: text || (areas.length ? areas.map((a) => `${AREA_UA[a.k]}: ${VOTE_UA[a.vote] || a.vote}`).join(', ') : ''),
-      msgs: [{ who: 'buyer', text: str(text || areas.map((a) => `${AREA_UA[a.k]}: ${VOTE_UA[a.vote] || a.vote}`).join('\n'), 3000), at: at19(v.created_at) }],
+      msgs: [{ who: 'buyer', text: str(text || areas.map((a) => `${AREA_UA[a.k]}: ${VOTE_UA[a.vote] || a.vote}`).join('\n'), 3000), at: at19(v.created_at) }, ...replies],
     });
   };
   const ticketRow = (t) => {
@@ -180,6 +189,7 @@ export function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup
       let checks = 0;
       for (const row of shopRows) {
         const k = known.get(row.id);
+        if (row.inline) continue; // відповіді вже у списку
         if (k && (k.state !== 'wait' || parse(k.extra, {}).rchk)) { row.skip = 1; continue; } // уже перевірений — не перезаписуємо (відповідь лишається в гілці)
         if (checks >= REPLY_CHECKS) continue;
         checks++;
@@ -368,7 +378,7 @@ export function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup
     for (const r of rows) {
       const ctx = await contextOf(r);
       items.push({ account: r.account_id, shop: shops.get(r.account_id) || '', kind: r.kind, id: r.id, for: r.buyer_at, author: r.author, subject: r.subject,
-        item_name: r.item_name || ctx.item?.name || '', item_article: ctx.item?.article || '', item_url: ctx.item?.url || parse(r.extra, {}).url || '', mark: r.mark, extra: parse(r.extra, {}),
+        item_name: r.item_name || ctx.item?.name || '', item_article: ctx.item?.article || parse(r.extra, {}).article || '', item_url: ctx.item?.url || parse(r.extra, {}).url || '', mark: r.mark, extra: parse(r.extra, {}),
         rz_status: r.rz_status, msgs: parse(r.msgs, []), ask: r.ai_ask, previous_ai: r.ai_text || '', order: ctx.order });
     }
     const examples = (await db.all(`SELECT kind, item_name, last_text, sent_text, ai_text, sent_ai FROM mp_inbox WHERE sent_at != '' AND account_id IN (SELECT value FROM json_each(?))

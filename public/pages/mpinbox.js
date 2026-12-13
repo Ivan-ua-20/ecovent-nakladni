@@ -160,8 +160,12 @@ export function createMpInboxPage({ can }) {
     if (o) meta.push(`<a href="#/mprz/${esc(r.account)}">Замовлення магазину</a>`);
     if (r.rz_status && r.kind !== 'order' && r.kind !== 'item' && rzSt(r.rz_status)) meta.push(`Статус: ${esc(rzSt(r.rz_status))}`);
     const title = r.kind === 'support' ? `Тікет №${r.id}${r.subject ? ` · ${r.subject}` : ''}` : r.item_name || (o?.items?.[0]?.name) || (r.order_id ? `Замовлення №${r.order_id}` : r.subject || 'Звернення');
-    const photo = it?.photo ? `<img src="${esc(it.photo)}" alt="" class="ib-ph">` : `<div class="ib-ph">${K.ico}</div>`;
     const ex = r.extra || {};
+    const ph = it?.photo || ex.photo;
+    const photo = ph ? `<img src="${esc(ph)}" alt="" class="ib-ph">` : `<div class="ib-ph">${K.ico}</div>`;
+    if (!it?.article && ex.article) meta.push(`Артикул ${esc(ex.article)}`);
+    if (ex.stock !== null && ex.stock !== undefined) meta.push(ex.stock > 0 ? `На Розетці в наявності: ${ex.stock}` : '<b>Немає в наявності на Розетці</b>');
+    if (!it?.url && ex.url) meta.push(`<a href="${esc(ex.url)}" target="_blank" rel="noopener">Товар на Розетці ↗</a>`);
     const reviewHead = (r.kind === 'review' || r.kind === 'shop') ? `<div class="ib-review"><b>${esc(r.author || 'Покупець')}</b> ${stars(r.mark)} · ${esc(dt(r.created_at))}${ex.buyer ? ' · <span class="ib-tag info">купив на Розетці</span>' : ''}
       ${ex.areas?.length ? `<div class="ib-areas">${ex.areas.map((a) => `<span class="${a.bad ? 'bad' : ''}">${esc(a.t)}: ${esc(a.v || '—')}</span>`).join('')}</div>` : ''}</div>` : '';
     const msgs = (r.msgs || []).map((m, i) => {
