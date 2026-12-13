@@ -20,13 +20,17 @@ let CHATS = {
     { id: 21, sender: 3, body: 'Який фільтр на заміну?', created: '2026-11-09 08:15:00' }] }],
 };
 const COMMENTS = {
-  question: [{ id: 9001, parent_id: null, type: 'question', name: 'Андрій', text: 'Можна підключити злив?', created: '2026-11-09 09:42:00', status: 'active', record: { id: '451', title: 'Осушувач NovaDry 12' }, children: [] },
+  question: [{ id: 9001, parent_id: null, type: 'question', name: 'Андрій', text: 'Можна підключити<br />\nзлив?', created: '2026-11-09 09:42:00', status: 'active', record: { id: '451', title: 'Осушувач NovaDry 12' }, children: [] },
     { id: 9002, parent_id: null, type: 'question', name: 'Олег', text: 'Підійде на 100 мм?', created: '2026-11-08 12:30:00', status: 'active', record: '{"id":"452","title":"DECORA 100"}',
       children: [{ id: 9003, is_market: 1, text: 'Так, підійде.', created: '2026-11-08 13:00:00', name: 'Ековент' }] }],
   comment: [{ id: 9101, parent_id: null, type: 'comment', name: 'Наталія', text: 'Шумить на максимумі', mark: 3, dignity: 'компактний', shortcomings: 'шум', orders_id: 869000111, from_buyer: 1,
     created: '2026-11-08 21:40:00', status: 'active', record: { id: '453', title: 'Levoit Core 300' }, children: [] }],
 };
-const SHOP = [{ id: 7001, order_id: 866000222, user: 'Ігор', vote: 'dislike', vote_delivery: 'bad', review_delivery: 'Чекав 5 днів', comment: null, created_at: '2026-11-08 10:00:00', status: 'active' }];
+const SHOP = [
+  { id: 7002, order_id: 866000333, user: 'Віра', vote: 'like', vote_delivery: 'excellent', comment: null, created_at: '2026-11-08 11:00:00', status: 'active', reply: [] },
+  { id: 7003, order_id: 866000444, user: 'Петро', vote: 'middle', comment: 'Нормально', created_at: '2026-11-08 12:00:00', status: 'active', reply: [{ comment: 'Дякуємо!', created_at: '2026-11-08 13:00:00', status: 4 }],
+    order: { items_photos: [{ id: 451, item_name: 'Осушувач NovaDry 12' }] } },
+  { id: 7001, order_id: 866000222, user: 'Ігор', vote: 'dislike', vote_delivery: 'bad', review_delivery: 'Чекав 5 днів', comment: null, created_at: '2026-11-08 10:00:00', status: 'active' }];
 const TICKETS = [{ id: 412887, text: 'Прошу перевірити фото', ticket_created: '2026-11-08 10:00:00', updated_at: '2026-11-09 10:40:00', status: 'open', theme: 'Модерація', parent_theme: 'Товари', fio: 'Олена',
   comments: [{ id: 1, comment: 'Замініть головне фото протягом 3 днів', created_at: '2026-11-09 10:40:00', seller: null }] }];
 
@@ -74,6 +78,10 @@ assert.deepEqual(sup.msgs.map((m) => m.who), ['shop', 'rz']);
 assert.equal(sup.state, 'wait');
 const shop = (await call('GET', '/api/mp/inbox/one?account=1&kind=shop&id=7001', null, H)).j;
 assert.equal(shop.extra.areas[0].bad, 1);
+const s3 = (await call('GET', '/api/mp/inbox/one?account=1&kind=shop&id=7003', null, H)).j;
+assert.deepEqual([s3.state, s3.item_name, s3.msgs.length], ['done', 'Осушувач NovaDry 12', 2], 'відповідь уже у списку');
+assert.equal((await call('GET', '/api/mp/inbox/one?account=1&kind=shop&id=7002', null, H)).j.state, 'done', 'позитивний без тексту — відповідь не потрібна');
+assert.equal((await call('GET', '/api/mp/inbox/one?account=1&kind=question&id=9001', null, H)).j.msgs[0].text, 'Можна підключити\nзлив?');
 
 // 2) повторна синхронізація без змін — без записів (підпис), чати — лише нові
 const before = (await db.get(`SELECT synced_at FROM mp_inbox WHERE account_id = 1 AND kind = 'order' AND id = '501'`)).synced_at;

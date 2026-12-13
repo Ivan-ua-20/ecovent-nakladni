@@ -13887,11 +13887,11 @@ function mountB2bNews(app, { db, fetchFn = fetch, services = {}, myPartner, part
     return c.json({ rows });
   });
   const CAT_EMOJI = { products: "\u{1F195}", promo: "\u{1F525}", guide: "\u{1F4D8}", video: "\u25B6\uFE0F", other: "\u{1F4F0}" };
-  const plain = (x) => String(x || "").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim();
+  const plain2 = (x) => String(x || "").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim();
   function tgCaption(n) {
     const body = parseJson(n.body, []);
     let bullets = String(n.tg_short || "").split("\n").map((x) => x.trim().replace(/^[-•*🔹▪️✅]+\s*/u, "")).filter(Boolean);
-    if (!bullets.length) bullets = body.filter((b) => b.t === "text").flatMap((b) => [...String(b.html).matchAll(/<h2>([\s\S]*?)<\/h2>/g)].map((m) => plain(m[1]))).filter(Boolean);
+    if (!bullets.length) bullets = body.filter((b) => b.t === "text").flatMap((b) => [...String(b.html).matchAll(/<h2>([\s\S]*?)<\/h2>/g)].map((m) => plain2(m[1]))).filter(Boolean);
     bullets = bullets.slice(0, 4);
     const video = body.some((b) => b.t === "video");
     const prods = body.some((b) => b.t === "product");
@@ -13903,11 +13903,11 @@ function mountB2bNews(app, { db, fetchFn = fetch, services = {}, myPartner, part
     let summary = String(n.summary || "");
     const build = () => [`${n.pinned ? "\u{1F4CC}" : CAT_EMOJI[n.category] || CAT_EMOJI.other} <b>${h8(n.title)}</b>`, summary ? h8(summary) : "", bullets.length ? bullets.map(point).join("\n") : "", foot].filter(Boolean).join("\n\n");
     let cap = build();
-    while (plain(cap).length > 1e3 && bullets.length) {
+    while (plain2(cap).length > 1e3 && bullets.length) {
       bullets = bullets.slice(0, -1);
       cap = build();
     }
-    if (plain(cap).length > 1e3) {
+    if (plain2(cap).length > 1e3) {
       summary = `${summary.slice(0, 300)}\u2026`;
       cap = build();
     }
@@ -14045,7 +14045,7 @@ function mountB2bNews(app, { db, fetchFn = fetch, services = {}, myPartner, part
     const img = n ? pubCover(n) : "";
     const abs = img && img.startsWith("/") ? `${base2}${img}` : img;
     const title = n ? n.title : "\u041D\u043E\u0432\u0438\u043D\u0430 \u0415\u043A\u043E\u0432\u0435\u043D\u0442 \u0434\u043B\u044F \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0456\u0432";
-    const desc = n ? n.summary || plain(parseJson(n.body, []).find((b) => b.t === "text")?.html || "").slice(0, 200) : "\u0423\u0432\u0456\u0439\u0434\u0456\u0442\u044C \u0443 \u043A\u0430\u0431\u0456\u043D\u0435\u0442 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430 \u0415\u043A\u043E\u0432\u0435\u043D\u0442, \u0449\u043E\u0431 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u0438.";
+    const desc = n ? n.summary || plain2(parseJson(n.body, []).find((b) => b.t === "text")?.html || "").slice(0, 200) : "\u0423\u0432\u0456\u0439\u0434\u0456\u0442\u044C \u0443 \u043A\u0430\u0431\u0456\u043D\u0435\u0442 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430 \u0415\u043A\u043E\u0432\u0435\u043D\u0442, \u0449\u043E\u0431 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u0438.";
     const html = `<!doctype html><html lang="uk"><head><meta charset="utf-8"><title>${e(title)} \u2014 \u0415\u043A\u043E\u0432\u0435\u043D\u0442 B2B</title>
 <meta name="description" content="${e(desc)}"><meta property="og:type" content="article"><meta property="og:site_name" content="\u0415\u043A\u043E\u0432\u0435\u043D\u0442 B2B">
 <meta property="og:title" content="${e(title)}"><meta property="og:description" content="${e(desc)}">${abs ? `<meta property="og:image" content="${e(abs)}"><meta name="twitter:card" content="summary_large_image">` : ""}
@@ -23197,6 +23197,7 @@ var AREA_UA = { convenience: "\u0426\u0456\u043D\u0430 \u0439 \u043D\u0430\u044F
 var INBOX_FORBIDDEN = /(https?:\/\/|www\.|t\.me\/|viber:|[\w.+-]+@[\w-]+\.[a-z]{2,}|@[a-z0-9_]{3,}|\b[a-z0-9-]+\.(com|ua|net|org|me|shop|store|info)\b|(?<!\d)(\+?38[\s-]?)?\(?0\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d))/i;
 var forbidden = INBOX_FORBIDDEN;
 var str4 = (v, n = 4e3) => String(v ?? "").trim().slice(0, n);
+var plain = (v) => String(v ?? "").replace(/<br\s*\/?>\s*\n?/gi, "\n").replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\n{3,}/g, "\n\n").trim();
 var at19 = (v) => String(v || "").slice(0, 19).replace("T", " ");
 var maxAt = (list) => list.reduce((a, x) => x > a ? x : a, "");
 var hash2 = (s3) => {
@@ -23249,10 +23250,10 @@ function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup, shops
   const recordOf = (c) => (typeof c.record === "string" ? parse3(c.record, {}) : c.record) || {};
   const commentRow = (kind, c) => {
     const rec = recordOf(c);
-    const head = [c.text, c.dignity && `\u041F\u0435\u0440\u0435\u0432\u0430\u0433\u0438: ${c.dignity}`, c.shortcomings && `\u041D\u0435\u0434\u043E\u043B\u0456\u043A\u0438: ${c.shortcomings}`].filter(Boolean).join("\n");
+    const head = [plain(c.text), c.dignity && `\u041F\u0435\u0440\u0435\u0432\u0430\u0433\u0438: ${plain(c.dignity)}`, c.shortcomings && `\u041D\u0435\u0434\u043E\u043B\u0456\u043A\u0438: ${plain(c.shortcomings)}`].filter(Boolean).join("\n");
     const kids = (Array.isArray(c.children) ? c.children : []).map((k) => ({
       who: Number(k.is_market) === 1 || k.is_market === void 0 && Number(k.seller_id) > 0 ? "shop" : "buyer",
-      text: str4(k.text, 2e3),
+      text: str4(plain(k.text), 2e3),
       at: at19(k.created),
       by: str4(k.name, 80)
     })).sort((a, b) => a.at < b.at ? -1 : 1);
@@ -23268,29 +23269,43 @@ function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup, shops
       mark: Math.max(0, Math.min(5, Number(c.mark) || 0)),
       rz_status: str4(c.status, 40),
       created_at: at19(c.created),
-      extra: { pros: str4(c.dignity, 1e3), cons: str4(c.shortcomings, 1e3), buyer: Number(c.from_buyer) ? 1 : 0, kids: c.has_children ? 1 : 0, url: str4(c.item?.url || "", 300) },
-      last_text: str4(c.text, 600) || head,
+      extra: {
+        pros: str4(plain(c.dignity), 1e3),
+        cons: str4(plain(c.shortcomings), 1e3),
+        buyer: Number(c.from_buyer) ? 1 : 0,
+        kids: c.has_children ? 1 : 0,
+        url: str4(c.item?.url || "", 300),
+        article: str4(c.item?.article, 80),
+        photo: str4(c.item?.photo_preview, 300),
+        stock: c.item && c.item.stock_quantity !== void 0 ? Number(c.item.stock_quantity) || 0 : null,
+        price: str4(c.item?.price, 20)
+      },
+      last_text: str4(plain(c.text), 600) || head,
       msgs: [{ who: "buyer", text: str4(head, 3e3), at: at19(c.created) }, ...kids]
     });
   };
   const shopRow = (v) => {
     const areas = Object.keys(AREA_UA).map((k) => ({ k, vote: str4(v[`vote_${k}`], 20), text: str4(v[`review_${k}`], 600) })).filter((a) => a.vote || a.text);
-    const text = [v.comment, ...areas.filter((a) => a.text).map((a) => `${AREA_UA[a.k]}: ${a.text}`)].filter(Boolean).join("\n");
+    const text = [plain(v.comment), ...areas.filter((a) => a.text).map((a) => `${AREA_UA[a.k]}: ${plain(a.text)}`)].filter(Boolean).join("\n");
+    const goods = Array.isArray(v.order?.items_photos) ? v.order.items_photos : [];
+    const replies = (Array.isArray(v.reply) ? v.reply : v.reply && typeof v.reply === "object" ? [v.reply] : []).map((p) => ({ who: "shop", text: str4(plain(p.comment), 3e3), at: at19(p.created_at || p.updated_at), by: "" }));
     return finish({
       kind: "shop",
       id: String(v.id),
       order_id: str4(v.order_id || v.order?.id || "", 40),
-      item_id: "",
-      item_name: "",
+      item_id: str4(goods[0]?.id || "", 40),
+      item_name: str4(goods.map((g) => g.item_name).filter(Boolean).join("; "), 300),
       author: str4(v.user, 120),
       user_id: "",
       subject: "",
+      done: v.vote === "like" && !text,
+      inline: Array.isArray(v.reply),
       mark: VOTE_MARK[v.vote] || 0,
       rz_status: str4(v.status, 40),
       created_at: at19(v.created_at),
       extra: { vote: str4(v.vote, 20), areas: areas.map((a) => ({ t: AREA_UA[a.k], v: VOTE_UA[a.vote] || a.vote, bad: ["bad", "worst"].includes(a.vote) ? 1 : 0, text: a.text })), solved: v.problem_solved ? 1 : 0 },
       last_text: text || (areas.length ? areas.map((a) => `${AREA_UA[a.k]}: ${VOTE_UA[a.vote] || a.vote}`).join(", ") : ""),
-      msgs: [{ who: "buyer", text: str4(text || areas.map((a) => `${AREA_UA[a.k]}: ${VOTE_UA[a.vote] || a.vote}`).join("\n"), 3e3), at: at19(v.created_at) }]
+      msgs: [{ who: "buyer", text: str4(text || areas.map((a) => `${AREA_UA[a.k]}: ${VOTE_UA[a.vote] || a.vote}`).join("\n"), 3e3), at: at19(v.created_at) }, ...replies]
     });
   };
   const ticketRow = (t) => {
@@ -23405,6 +23420,7 @@ function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup, shops
       let checks = 0;
       for (const row of shopRows) {
         const k = known.get(row.id);
+        if (row.inline) continue;
         if (k && (k.state !== "wait" || parse3(k.extra, {}).rchk)) {
           row.skip = 1;
           continue;
@@ -23620,7 +23636,7 @@ function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup, shops
         author: r.author,
         subject: r.subject,
         item_name: r.item_name || ctx.item?.name || "",
-        item_article: ctx.item?.article || "",
+        item_article: ctx.item?.article || parse3(r.extra, {}).article || "",
         item_url: ctx.item?.url || parse3(r.extra, {}).url || "",
         mark: r.mark,
         extra: parse3(r.extra, {}),
@@ -26723,7 +26739,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "1d38426a7ec9" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "b6bcd3a4fec3" : "dev" }, 200, { "Cache-Control": "no-store" }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);
