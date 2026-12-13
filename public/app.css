@@ -834,6 +834,14 @@ div.ret-v { display: flex; }
 .ret-cp.done { color: var(--ok); border-color: var(--ok); }
 .ret-cp .ic, .ret-cp-hint .ic { width: 15px; height: 15px; }
 .ret-cp-hint { display: inline-flex; vertical-align: middle; }
+/* Розетка: червоний лічильник біля фільтра (0 — сірий), етап «ТТН не передано», дні без відправки */
+.fp-n { flex: none; min-width: 24px; height: 20px; padding: 0 7px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 12px; font-weight: 700; display: inline-grid; place-items: center; }
+.fp-n.z { background: transparent; color: var(--muted); font-weight: 500; }
+.an7-per[data-alarm] { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); font-weight: 600; }
+.an7-per[data-alarm].on { box-shadow: inset 0 0 0 1px var(--bad); }
+.rz-wait { display: inline-block; margin-top: 3px; font-size: 12px; font-weight: 700; color: #fff; background: var(--bad); border-radius: 6px; padding: 2px 7px; white-space: nowrap; }
+.rz-wait.hot { background: #7f1d1d; }
+table.list tr.rz-late td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
 @media (max-width: 900px) { .ret-f select, .ret-f input, .ret-q input, .ret-f input[type=date] { width: 100%; } .ret-f { flex: 1 1 140px; } .ret-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .ret-tabs::-webkit-scrollbar { display: none; } .ret-tab { white-space: nowrap; } }
 
 /* Пошук товару у формах партнера (закупівля, замовлення клієнта): рядок над списком, липкий при прокрутці. */

@@ -18030,6 +18030,16 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     if (!codes.length) return /* @__PURE__ */ new Map();
     return new Map((await db.all(`SELECT * FROM rzs_products WHERE code IN (SELECT value FROM json_each(?))`, [JSON.stringify(codes)])).map((p) => [p.code, p]));
   };
+  const STAGE_SQL = {
+    todo: `o.status IN ('new', 'updated')`,
+    noinv: `o.status IN ('confirmed', 'problem') AND o.invoice_no = '' AND o.ttn = ''`,
+    ready: `o.status IN ('confirmed', 'problem') AND o.ttn = '' AND o.uzd_status IN ('verified', 'skipped')`,
+    nottn: `o.status IN ('confirmed', 'problem') AND o.ttn = ''`,
+    ttnwait: `o.ttn != '' AND o.status NOT IN ('deleted', 'closed', 'delivery_refused') AND CAST(o.tracking_code AS INTEGER) = 1`,
+    nocrm: `o.crm_id = '' AND o.crm_code = '' AND o.status NOT IN ('deleted', 'closed', 'delivery_refused')`,
+    crmnew: "o.crm_new = 1",
+    docs: `o.document_link != ''`
+  };
   app.get("/api/rzs/orders", async (c) => {
     need(c, "retail.view");
     const st = c.req.query("status") || "";
@@ -18040,13 +18050,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     const params = [isRet ? retSince() : st === "ctl" ? ctlSince() : since];
     if (st === "ctl") where.push(CTL_SQL("o"));
     else if (isRet) where.push(RET_SQL("o"), st === "ret_got" ? `o.ret_got_at != ''` : st === "ret_wait" ? `o.ret_got_at = ''` : "1 = 1");
-    else if (st === "todo") where.push(`o.status IN ('new', 'updated')`);
-    else if (st === "nottn") where.push(`o.status IN ('confirmed', 'problem') AND o.ttn = ''`);
-    else if (st === "nocrm") where.push(`o.crm_id = '' AND o.crm_code = '' AND o.status NOT IN ('deleted', 'closed', 'delivery_refused')`);
-    else if (st === "docs") where.push(`o.document_link != ''`);
-    else if (st === "noinv") where.push(`o.status IN ('confirmed', 'problem') AND o.invoice_no = '' AND o.ttn = ''`);
-    else if (st === "crmnew") where.push(`o.crm_new = 1`);
-    else if (st === "ready") where.push(`o.status IN ('confirmed', 'problem') AND o.ttn = '' AND o.uzd_status IN ('verified', 'skipped')`);
+    else if (STAGE_SQL[st]) where.push(STAGE_SQL[st]);
     else if (st && RZS_STATUS[st]) {
       where.push("o.status = ?");
       params.push(st);
@@ -18058,16 +18062,27 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
       where.push(`(o.order_num LIKE ? OR o.order_num LIKE ? OR o.phone LIKE ? OR o.ttn LIKE ? OR o.invoice_no LIKE ? OR ${vars.map(() => "o.customer LIKE ?").join(" OR ")})`);
       params.push(`%${raw2}%`, `%${raw2.toUpperCase()}%`, `%${q.replace(/\D/g, "") || q}%`, `%${q}%`, `%${raw2}%`, ...vars);
     }
-    const [rows, counts, accs] = await Promise.all([
-      db.all(`SELECT o.*, a.name AS account FROM rzs_orders o LEFT JOIN rzs_accounts a ON a.id = o.account_id WHERE ${where.join(" AND ")} ORDER BY o.created_at DESC LIMIT ${isRet ? 3e3 : 300}`, params),
+    const order2 = st === "ttnwait" ? "o.ttn_at, o.created_at" : "o.created_at DESC";
+    const [rows, counts, stageRow, accs] = await Promise.all([
+      db.all(`SELECT o.*, a.name AS account FROM rzs_orders o LEFT JOIN rzs_accounts a ON a.id = o.account_id WHERE ${where.join(" AND ")} ORDER BY ${order2} LIMIT ${isRet ? 3e3 : 300}`, params),
       db.all(`SELECT status, COUNT(*) AS n FROM rzs_orders WHERE created_at >= ? GROUP BY status UNION ALL SELECT 'crmnew', COUNT(*) FROM rzs_orders WHERE created_at >= ? AND crm_new = 1
         UNION ALL SELECT CASE WHEN ret_got_at != '' THEN 'ret_got' ELSE 'ret_wait' END, COUNT(*) FROM rzs_orders WHERE created_at >= ? AND ${RET_SQL("rzs_orders")} GROUP BY 1
         UNION ALL SELECT 'ctl', COUNT(*) FROM rzs_orders o WHERE o.created_at >= ? AND ${CTL_SQL("o")}`, [since, since, retSince(), ctlSince()]),
+      // Лічильники етапів — одним запитом за той самий період, що й список; ttnwait_at — найстаріша не передана ТТН.
+      db.get(`SELECT COUNT(*) AS total, ${Object.entries(STAGE_SQL).map(([k, w]) => `SUM(CASE WHEN ${w} THEN 1 ELSE 0 END) AS ${k}`).join(", ")},
+        MIN(CASE WHEN ${STAGE_SQL.ttnwait} THEN o.ttn_at END) AS ttnwait_at FROM rzs_orders o WHERE o.created_at >= ?`, [since]),
       db.all(`SELECT id, name, synced_at, hook_at, sync_error, sync_error_at FROM rzs_accounts WHERE active = 1`)
     ]);
     const prices = await db.get(`SELECT (SELECT MAX(imported_at) FROM rzs_products) AS imported_at, (SELECT MAX(at) FROM rzs_price_log WHERE field = 'purchase_price') AS changed_at`).catch(() => null);
     const pm = await prodMap(rows);
-    return c.json({ rows: rows.map((r) => publicOrder(r, pm)), counts: Object.fromEntries(counts.map((r) => [r.status, r.n])), statuses: RZS_STATUS, accounts: accs, prices: { imported_at: prices?.imported_at || "", changed_at: prices?.changed_at || "" } });
+    return c.json({
+      rows: rows.map((r) => publicOrder(r, pm)),
+      counts: Object.fromEntries(counts.map((r) => [r.status, r.n])),
+      stages: Object.fromEntries(Object.entries(stageRow || {}).map(([k, v]) => [k, k === "ttnwait_at" ? v || "" : Number(v) || 0])),
+      statuses: RZS_STATUS,
+      accounts: accs,
+      prices: { imported_at: prices?.imported_at || "", changed_at: prices?.changed_at || "" }
+    });
   });
   app.get("/api/rzs/control-count", async (c) => {
     need(c, "retail.view");
@@ -26120,7 +26135,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "857d8ff4ae91" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "f63968c1996d" : "dev" }, 200, { "Cache-Control": "no-store" }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);

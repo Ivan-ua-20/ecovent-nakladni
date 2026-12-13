@@ -186,6 +186,23 @@ await req('POST', `/api/rzs/orders/${ID2}/ttn`, {});
 assert.deepEqual(calls.ttn[1].b.cargoSeats, [{ lengthCm: 50, widthCm: 40, heightCm: 30, weightKg: 7.5 }], 'свої габарити товару');
 assert.match(await errOf(() => req('POST', `/api/rzs/orders/${ID1}/ttn`, {})), /ТТН уже є/);
 assert.equal((await req('GET', '/api/rzs/orders?status=nottn')).rows.length, 0);
+// «ТТН створена — не передано»: код трекінгу НП 1; лічильники етапів — з тими самими умовами, що й фільтри.
+{
+  const old = new Date(Date.now() - 4 * 86400000).toISOString();
+  await db.run(`UPDATE rzs_orders SET tracking_code = 1, ttn_at = ? WHERE id = ?`, [old, ID1]);
+  await db.run(`UPDATE rzs_orders SET tracking_code = 7 WHERE id = ?`, [ID2]);
+  const all = await req('GET', '/api/rzs/orders');
+  assert.equal(all.stages.ttnwait, 1, 'лічильник «ТТН не передано»');
+  assert.equal(all.stages.ttnwait_at, old, 'найстаріша не передана ТТН');
+  assert.equal(all.stages.nottn, 0);
+  assert.equal(all.stages.total, all.rows.length, 'лічильник «Усі»');
+  const w = await req('GET', '/api/rzs/orders?status=ttnwait');
+  assert.deepEqual(w.rows.map((r) => r.id), [ID1], 'фільтр «ТТН не передано» — лише код НП 1');
+  for (const k of ['todo', 'noinv', 'ready', 'nottn', 'ttnwait', 'nocrm', 'crmnew', 'docs']) {
+    assert.equal((await req('GET', `/api/rzs/orders?status=${k}`)).rows.length, all.stages[k], `лічильник = фільтр: ${k}`);
+  }
+  await db.run(`UPDATE rzs_orders SET tracking_code = NULL WHERE id IN (?, ?)`, [ID1, ID2]);
+}
 
 // ---------- 6. Маркування групою ----------
 const mr = await send('POST', '/api/rzs/markings', { ids: [ID1, ID2] });
