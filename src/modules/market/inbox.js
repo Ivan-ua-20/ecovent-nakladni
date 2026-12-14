@@ -11,8 +11,9 @@
 // Фонова задача market-inbox кожні 3 хв забирає нове: чати — щоразу, решту — раз на 10 хв. Лише списки (search) —
 // у кабінеті Розетки нічого не позначається прочитаним. Telegram-сповіщення про нові повідомлення — як і раніше (market-msgs).
 //
-// Поради ШІ: Claude через конектор (MCP, ключ з правом змін) щогодини в робочий час бере чергу без поради
-// (GET /api/mp/inbox/ai/queue) і записує чернетку (POST /api/mp/inbox/ai/draft). Надсилає відповідь у Розетку лише менеджер
+// Поради ШІ — ЛИШЕ ЗА ЗАПИТОМ менеджера: кнопка «✦ Пропозиція відповіді від ШІ» у зверненні (або для кількох у списку) ставить запит
+// (ai_ask). Claude через конектор (MCP, ключ з правом змін) бере лише запитані (GET /api/mp/inbox/ai/queue) і записує
+// пропозицію відповіді (POST /api/mp/inbox/ai/draft) — вона з'являється в полі відповіді на порталі. Надсилає відповідь у Розетку лише менеджер
 // (POST /api/mp/inbox/send) — цей маршрут для конектора заблоковано (mcp: WRITE_BLOCKED). Правки менеджера (sent_ai = 2)
 // повертаються ШІ як приклади в черзі.
 import { fail, need } from '../../core/common.js';
@@ -29,7 +30,7 @@ const KEEP_DAYS = 180;
 const MAX_MSGS = 30;
 const AI_DEFAULT = {
   on: true,
-  every: 60, // хв — як часто ШІ перевіряє чергу (у робочий час)
+  every: 10, // хв — як часто ШІ перевіряє запити менеджерів (у робочий час); лише для підказки на сторінці
   tone: 'На «ви», привітно, коротко й по суті. Звертатися на ім\'я, якщо воно є.',
   sign: '',
   rules: '',
@@ -252,6 +253,7 @@ export function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup
     wait: `state = 'wait'`,
     ai: `state = 'wait' AND ${aiReady} AND ai_human = 0`,
     human: `state = 'wait' AND ai_human = 1 AND ai_for = buyer_at`,
+    asked: `state = 'wait' AND ai_ask != ''`,
     done: `state IN ('done', 'skip')`,
     all: '1 = 1',
   };
@@ -354,25 +356,40 @@ export function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup
     return c.json({ ok: true });
   });
 
-  // Попросити ШІ інший варіант (з побажанням менеджера) — підготує під час наступної перевірки.
+  // Запит до ШІ: пропозиція відповіді (або інший варіант — з побажанням), cancel — скасувати запит.
+  // ai_ask: «побажання · хто · коли» — ШІ бере в роботу лише звернення із запитом.
+  const askText = (c, ask) => {
+    const u = c.get('user');
+    return `${str(ask, 500) || 'пропозиція відповіді'} · ${str(u?.name || u?.login, 40)} · ${kyivNow().slice(11, 16)}`;
+  };
   app.post('/api/mp/inbox/ai-ask', async (c) => {
     need(c, 'market.edit');
     const b = await c.req.json().catch(() => ({}));
     const r = await rowOf(c, b);
-    const u = c.get('user');
-    const ask = str(b.ask, 500) || 'інший варіант';
-    await db.run(`UPDATE mp_inbox SET ai_ask = ? WHERE account_id = ? AND kind = ? AND id = ?`, [`${ask} (${str(u?.name || u?.login, 40)})`, r.account_id, r.kind, r.id]);
+    await db.run(`UPDATE mp_inbox SET ai_ask = ? WHERE account_id = ? AND kind = ? AND id = ?`, [b.cancel ? '' : askText(c, b.ask), r.account_id, r.kind, r.id]);
     return c.json({ ok: true });
+  });
+  // Запит для кількох звернень одразу (напр. усі «Без відповіді» у розділі) — до 30.
+  app.post('/api/mp/inbox/ai-ask-many', async (c) => {
+    need(c, 'market.edit');
+    const b = await c.req.json().catch(() => ({}));
+    const list = (Array.isArray(b.items) ? b.items : []).slice(0, 30);
+    if (!list.length) throw fail(400, 'Оберіть звернення.');
+    const u = c.get('user');
+    const ok = list.filter((x) => shopAllowed(u, 'rozetka', Number(x.account) || 0) && INBOX_KINDS.includes(x.kind));
+    const text = askText(c, b.ask);
+    await db.batch(ok.map((x) => [`UPDATE mp_inbox SET ai_ask = ? WHERE account_id = ? AND kind = ? AND id = ? AND state = 'wait'`, [text, Number(x.account), x.kind, String(x.id)]]));
+    return c.json({ n: ok.length });
   });
 
   // ---------- ШІ (через конектор) ----------
-  // Черга: звернення без актуальної поради або з проханням менеджера — з усім контекстом і прикладами відповідей.
+  // Черга: лише звернення, для яких менеджер попросив пропозицію відповіді, — з усім контекстом і прикладами відповідей.
   app.get('/api/mp/inbox/ai/queue', async (c) => {
     need(c, 'market.edit');
     const limit = Math.max(1, Math.min(30, Number(c.req.query('limit')) || 15));
     const ids = (await myShops(c)).map((a) => a.id);
     const shops = new Map((await myShops(c)).map((a) => [a.id, a.name]));
-    const rows = await db.all(`SELECT * FROM mp_inbox WHERE state = 'wait' AND (ai_for != buyer_at OR ai_ask != '') AND account_id IN (SELECT value FROM json_each(?))
+    const rows = await db.all(`SELECT * FROM mp_inbox WHERE state = 'wait' AND ai_ask != '' AND account_id IN (SELECT value FROM json_each(?))
       ORDER BY buyer_at ASC LIMIT ?`, [JSON.stringify(ids), limit]);
     const items = [];
     for (const r of rows) {
@@ -384,13 +401,13 @@ export function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup
     const examples = (await db.all(`SELECT kind, item_name, last_text, sent_text, ai_text, sent_ai FROM mp_inbox WHERE sent_at != '' AND account_id IN (SELECT value FROM json_each(?))
       ORDER BY sent_at DESC LIMIT 15`, [JSON.stringify(ids)])).map((x) => ({ kind: x.kind, item: x.item_name, question: x.last_text, sent: x.sent_text, ...(x.sent_ai === 2 ? { ai_was: x.ai_text } : {}) }));
     await putSetting('mp_inbox_ai_seen', kyivNow());
-    const total = (await db.get(`SELECT COUNT(*) AS n FROM mp_inbox WHERE state = 'wait' AND (ai_for != buyer_at OR ai_ask != '') AND account_id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)]))?.n || 0;
+    const total = (await db.get(`SELECT COUNT(*) AS n FROM mp_inbox WHERE state = 'wait' AND ai_ask != '' AND account_id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)]))?.n || 0;
     return c.json({
       settings: await aiSettings(), total, items, examples,
       how: 'Для кожного звернення підготуйте чернетку й запишіть POST /api/mp/inbox/ai/draft {account, kind, id, for, text, note:{summary, todo}, sources:[…], flags:[…], human}. '
         + 'Лише факти з картки товару (сайт ecovent-expert.com.ua), замовлення й правил магазину. Без посилань, телефонів, e-mail (Розетка блокує). Без обіцянок знижок, повернень і термінів, яких немає в правилах. '
         + 'Тема зі списку «human» або сумнів → human: true і в note.todo коротко, що зробити менеджеру. kind support — це звернення Розетки до магазину: note.summary — суть і строк, note.todo — що зробити, text — чернетка відповіді Розетці. '
-        + 'question / review / shop — публічні відповіді (їх бачать усі покупці). Якщо є ask — менеджер просить інший варіант: врахуйте побажання.',
+        + 'question / review / shop — публічні відповіді (їх бачать усі покупці). ask — запит менеджера (побажання · хто · коли): врахуйте побажання; previous_ai — попередня пропозиція, якщо просять інший варіант.',
     });
   });
   app.post('/api/mp/inbox/ai/draft', async (c) => {
@@ -426,9 +443,7 @@ export function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup
   app.put('/api/mp/inbox/ai-settings', async (c) => {
     need(c, 'api');
     const b = await c.req.json().catch(() => ({}));
-    const every = Number(b.every);
-    if (![30, 60, 120].includes(every)) throw fail(400, 'Як часто — 30, 60 або 120 хв.');
-    const v = { on: Boolean(b.on), every, tone: str(b.tone, 500), sign: str(b.sign, 100), rules: str(b.rules, 3000), human: str(b.human, 500) };
+    const v = { on: Boolean(b.on), every: AI_DEFAULT.every, tone: str(b.tone, 500), sign: str(b.sign, 100), rules: str(b.rules, 3000), human: str(b.human, 500) };
     await putSetting('mp_inbox_ai', v);
     return c.json(v);
   });

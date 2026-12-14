@@ -89,14 +89,23 @@ now += 4 * 60e3;
 await run();
 assert.equal((await db.get(`SELECT synced_at FROM mp_inbox WHERE account_id = 1 AND kind = 'order' AND id = '501'`)).synced_at, before);
 
-// 3) ШІ: черга з контекстом → чернетка; стара порада для нового повідомлення не показується
+// 3) ШІ лише за запитом менеджера: без запиту черга порожня; запит (один / кілька) → черга з контекстом → чернетка
+assert.equal((await call('GET', '/api/mp/inbox/ai/queue?limit=30', null, H)).j.items.length, 0, 'без запиту ШІ нічого не бере');
+assert.equal((await call('POST', '/api/mp/inbox/ai-ask', { account: 1, kind: 'order', id: '501' }, H)).status, 200);
+const many = await call('POST', '/api/mp/inbox/ai-ask-many', { items: [{ account: 1, kind: 'item', id: '601' }, { account: 1, kind: 'question', id: '9001' }, { account: 1, kind: 'nope', id: '1' }] }, H);
+assert.equal(many.j.n, 2);
+assert.equal((await call('GET', '/api/mp/inbox?kind=item&f=asked&account=1', null, H)).j.rows.length, 1);
 const q = (await call('GET', '/api/mp/inbox/ai/queue?limit=30', null, H)).j;
-assert.ok(q.items.length >= 10 && q.settings.tone && q.how);
+assert.ok(q.items.length === 3 && q.total === 3 && q.settings.tone && q.how);
+assert.ok(q.items[0].ask.startsWith('пропозиція відповіді'));
 const it = q.items.find((x) => x.kind === 'order' && x.account === 1);
 assert.equal(it.order.ttn, '20451000000001');
 let d = await call('POST', '/api/mp/inbox/ai/draft', { account: 1, kind: 'order', id: '501', for: it.for, text: 'Добрий день! ТТН 20451000000001, посилка поїде сьогодні.', note: { summary: 'ТТН є' }, sources: ['Портал: ТТН'] }, H);
 assert.equal(d.status, 200, JSON.stringify(d.j));
 assert.deepEqual(d.j.flags, [], 'номер ТТН — не телефон');
+assert.ok(!(await call('GET', '/api/mp/inbox/ai/queue?limit=30', null, H)).j.items.find((x) => x.id === '501'), 'після пропозиції запит знято');
+await call('POST', '/api/mp/inbox/ai-ask', { account: 1, kind: 'item', id: '601', cancel: 1 }, H);
+assert.ok(!(await call('GET', '/api/mp/inbox/ai/queue?limit=30', null, H)).j.items.find((x) => x.id === '601'), 'запит скасовано');
 d = await call('POST', '/api/mp/inbox/ai/draft', { account: 1, kind: 'item', id: '601', for: '2000-01-01 00:00:00', text: 'x' }, H);
 assert.equal(d.status, 409, 'застаріла порада');
 d = await call('POST', '/api/mp/inbox/ai/draft', { account: 1, kind: 'question', id: '9001', for: (await call('GET', '/api/mp/inbox/one?account=1&kind=question&id=9001', null, H)).j.buyer_at, text: 'Пишіть на 067 123 45 67', human: false }, H);
@@ -141,7 +150,6 @@ await call('POST', '/api/mp/inbox/ai-ask', { account: 1, kind: 'order', id: '501
 assert.ok((await call('GET', '/api/mp/inbox/ai/queue?limit=30', null, H)).j.items.find((x) => x.id === '501' && x.account === 1).ask.startsWith('коротше'));
 const st = (await call('GET', '/api/mp/inbox/ai-settings', null, H)).j;
 assert.equal(st.stats.sent, 4);
-assert.equal((await call('PUT', '/api/mp/inbox/ai-settings', { on: true, every: 45 }, H)).status, 400);
 assert.equal((await call('PUT', '/api/mp/inbox/ai-settings', { on: true, every: 60, tone: 'Привітно', rules: 'Гарантія 2 роки' }, H)).status, 200);
 
 // 6) менеджер бачить лише свій магазин

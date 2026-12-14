@@ -23184,8 +23184,8 @@ var KEEP_DAYS3 = 180;
 var MAX_MSGS = 30;
 var AI_DEFAULT = {
   on: true,
-  every: 60,
-  // хв — як часто ШІ перевіряє чергу (у робочий час)
+  every: 10,
+  // хв — як часто ШІ перевіряє запити менеджерів (у робочий час); лише для підказки на сторінці
   tone: "\u041D\u0430 \xAB\u0432\u0438\xBB, \u043F\u0440\u0438\u0432\u0456\u0442\u043D\u043E, \u043A\u043E\u0440\u043E\u0442\u043A\u043E \u0439 \u043F\u043E \u0441\u0443\u0442\u0456. \u0417\u0432\u0435\u0440\u0442\u0430\u0442\u0438\u0441\u044F \u043D\u0430 \u0456\u043C'\u044F, \u044F\u043A\u0449\u043E \u0432\u043E\u043D\u043E \u0454.",
   sign: "",
   rules: "",
@@ -23491,6 +23491,7 @@ function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup, shops
     wait: `state = 'wait'`,
     ai: `state = 'wait' AND ${aiReady} AND ai_human = 0`,
     human: `state = 'wait' AND ai_human = 1 AND ai_for = buyer_at`,
+    asked: `state = 'wait' AND ai_ask != ''`,
     done: `state IN ('done', 'skip')`,
     all: "1 = 1"
   };
@@ -23608,21 +23609,34 @@ function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup, shops
     else await db.run(`UPDATE mp_inbox SET state = 'skip', skip_by = ?, skip_at = ? WHERE account_id = ? AND kind = ? AND id = ? AND state = 'wait'`, [str4(u?.name || u?.login, 80), kyivNow(), r.account_id, r.kind, r.id]);
     return c.json({ ok: true });
   });
+  const askText = (c, ask) => {
+    const u = c.get("user");
+    return `${str4(ask, 500) || "\u043F\u0440\u043E\u043F\u043E\u0437\u0438\u0446\u0456\u044F \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456"} \xB7 ${str4(u?.name || u?.login, 40)} \xB7 ${kyivNow().slice(11, 16)}`;
+  };
   app.post("/api/mp/inbox/ai-ask", async (c) => {
     need(c, "market.edit");
     const b = await c.req.json().catch(() => ({}));
     const r = await rowOf(c, b);
-    const u = c.get("user");
-    const ask = str4(b.ask, 500) || "\u0456\u043D\u0448\u0438\u0439 \u0432\u0430\u0440\u0456\u0430\u043D\u0442";
-    await db.run(`UPDATE mp_inbox SET ai_ask = ? WHERE account_id = ? AND kind = ? AND id = ?`, [`${ask} (${str4(u?.name || u?.login, 40)})`, r.account_id, r.kind, r.id]);
+    await db.run(`UPDATE mp_inbox SET ai_ask = ? WHERE account_id = ? AND kind = ? AND id = ?`, [b.cancel ? "" : askText(c, b.ask), r.account_id, r.kind, r.id]);
     return c.json({ ok: true });
+  });
+  app.post("/api/mp/inbox/ai-ask-many", async (c) => {
+    need(c, "market.edit");
+    const b = await c.req.json().catch(() => ({}));
+    const list = (Array.isArray(b.items) ? b.items : []).slice(0, 30);
+    if (!list.length) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0437\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F.");
+    const u = c.get("user");
+    const ok = list.filter((x) => shopAllowed(u, "rozetka", Number(x.account) || 0) && INBOX_KINDS.includes(x.kind));
+    const text = askText(c, b.ask);
+    await db.batch(ok.map((x) => [`UPDATE mp_inbox SET ai_ask = ? WHERE account_id = ? AND kind = ? AND id = ? AND state = 'wait'`, [text, Number(x.account), x.kind, String(x.id)]]));
+    return c.json({ n: ok.length });
   });
   app.get("/api/mp/inbox/ai/queue", async (c) => {
     need(c, "market.edit");
     const limit = Math.max(1, Math.min(30, Number(c.req.query("limit")) || 15));
     const ids = (await myShops(c)).map((a) => a.id);
     const shops = new Map((await myShops(c)).map((a) => [a.id, a.name]));
-    const rows = await db.all(`SELECT * FROM mp_inbox WHERE state = 'wait' AND (ai_for != buyer_at OR ai_ask != '') AND account_id IN (SELECT value FROM json_each(?))
+    const rows = await db.all(`SELECT * FROM mp_inbox WHERE state = 'wait' AND ai_ask != '' AND account_id IN (SELECT value FROM json_each(?))
       ORDER BY buyer_at ASC LIMIT ?`, [JSON.stringify(ids), limit]);
     const items = [];
     for (const r of rows) {
@@ -23650,13 +23664,13 @@ function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup, shops
     const examples = (await db.all(`SELECT kind, item_name, last_text, sent_text, ai_text, sent_ai FROM mp_inbox WHERE sent_at != '' AND account_id IN (SELECT value FROM json_each(?))
       ORDER BY sent_at DESC LIMIT 15`, [JSON.stringify(ids)])).map((x) => ({ kind: x.kind, item: x.item_name, question: x.last_text, sent: x.sent_text, ...x.sent_ai === 2 ? { ai_was: x.ai_text } : {} }));
     await putSetting2("mp_inbox_ai_seen", kyivNow());
-    const total = (await db.get(`SELECT COUNT(*) AS n FROM mp_inbox WHERE state = 'wait' AND (ai_for != buyer_at OR ai_ask != '') AND account_id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)]))?.n || 0;
+    const total = (await db.get(`SELECT COUNT(*) AS n FROM mp_inbox WHERE state = 'wait' AND ai_ask != '' AND account_id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)]))?.n || 0;
     return c.json({
       settings: await aiSettings(),
       total,
       items,
       examples,
-      how: "\u0414\u043B\u044F \u043A\u043E\u0436\u043D\u043E\u0433\u043E \u0437\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0439\u0442\u0435 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0443 \u0439 \u0437\u0430\u043F\u0438\u0448\u0456\u0442\u044C POST /api/mp/inbox/ai/draft {account, kind, id, for, text, note:{summary, todo}, sources:[\u2026], flags:[\u2026], human}. \u041B\u0438\u0448\u0435 \u0444\u0430\u043A\u0442\u0438 \u0437 \u043A\u0430\u0440\u0442\u043A\u0438 \u0442\u043E\u0432\u0430\u0440\u0443 (\u0441\u0430\u0439\u0442 ecovent-expert.com.ua), \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0439 \u043F\u0440\u0430\u0432\u0438\u043B \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443. \u0411\u0435\u0437 \u043F\u043E\u0441\u0438\u043B\u0430\u043D\u044C, \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u0456\u0432, e-mail (\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u0431\u043B\u043E\u043A\u0443\u0454). \u0411\u0435\u0437 \u043E\u0431\u0456\u0446\u044F\u043D\u043E\u043A \u0437\u043D\u0438\u0436\u043E\u043A, \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u044C \u0456 \u0442\u0435\u0440\u043C\u0456\u043D\u0456\u0432, \u044F\u043A\u0438\u0445 \u043D\u0435\u043C\u0430\u0454 \u0432 \u043F\u0440\u0430\u0432\u0438\u043B\u0430\u0445. \u0422\u0435\u043C\u0430 \u0437\u0456 \u0441\u043F\u0438\u0441\u043A\u0443 \xABhuman\xBB \u0430\u0431\u043E \u0441\u0443\u043C\u043D\u0456\u0432 \u2192 human: true \u0456 \u0432 note.todo \u043A\u043E\u0440\u043E\u0442\u043A\u043E, \u0449\u043E \u0437\u0440\u043E\u0431\u0438\u0442\u0438 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0443. kind support \u2014 \u0446\u0435 \u0437\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0420\u043E\u0437\u0435\u0442\u043A\u0438 \u0434\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443: note.summary \u2014 \u0441\u0443\u0442\u044C \u0456 \u0441\u0442\u0440\u043E\u043A, note.todo \u2014 \u0449\u043E \u0437\u0440\u043E\u0431\u0438\u0442\u0438, text \u2014 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 \u0420\u043E\u0437\u0435\u0442\u0446\u0456. question / review / shop \u2014 \u043F\u0443\u0431\u043B\u0456\u0447\u043D\u0456 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 (\u0457\u0445 \u0431\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0456 \u043F\u043E\u043A\u0443\u043F\u0446\u0456). \u042F\u043A\u0449\u043E \u0454 ask \u2014 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u043F\u0440\u043E\u0441\u0438\u0442\u044C \u0456\u043D\u0448\u0438\u0439 \u0432\u0430\u0440\u0456\u0430\u043D\u0442: \u0432\u0440\u0430\u0445\u0443\u0439\u0442\u0435 \u043F\u043E\u0431\u0430\u0436\u0430\u043D\u043D\u044F."
+      how: "\u0414\u043B\u044F \u043A\u043E\u0436\u043D\u043E\u0433\u043E \u0437\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0439\u0442\u0435 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0443 \u0439 \u0437\u0430\u043F\u0438\u0448\u0456\u0442\u044C POST /api/mp/inbox/ai/draft {account, kind, id, for, text, note:{summary, todo}, sources:[\u2026], flags:[\u2026], human}. \u041B\u0438\u0448\u0435 \u0444\u0430\u043A\u0442\u0438 \u0437 \u043A\u0430\u0440\u0442\u043A\u0438 \u0442\u043E\u0432\u0430\u0440\u0443 (\u0441\u0430\u0439\u0442 ecovent-expert.com.ua), \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0439 \u043F\u0440\u0430\u0432\u0438\u043B \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443. \u0411\u0435\u0437 \u043F\u043E\u0441\u0438\u043B\u0430\u043D\u044C, \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u0456\u0432, e-mail (\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u0431\u043B\u043E\u043A\u0443\u0454). \u0411\u0435\u0437 \u043E\u0431\u0456\u0446\u044F\u043D\u043E\u043A \u0437\u043D\u0438\u0436\u043E\u043A, \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u044C \u0456 \u0442\u0435\u0440\u043C\u0456\u043D\u0456\u0432, \u044F\u043A\u0438\u0445 \u043D\u0435\u043C\u0430\u0454 \u0432 \u043F\u0440\u0430\u0432\u0438\u043B\u0430\u0445. \u0422\u0435\u043C\u0430 \u0437\u0456 \u0441\u043F\u0438\u0441\u043A\u0443 \xABhuman\xBB \u0430\u0431\u043E \u0441\u0443\u043C\u043D\u0456\u0432 \u2192 human: true \u0456 \u0432 note.todo \u043A\u043E\u0440\u043E\u0442\u043A\u043E, \u0449\u043E \u0437\u0440\u043E\u0431\u0438\u0442\u0438 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0443. kind support \u2014 \u0446\u0435 \u0437\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0420\u043E\u0437\u0435\u0442\u043A\u0438 \u0434\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443: note.summary \u2014 \u0441\u0443\u0442\u044C \u0456 \u0441\u0442\u0440\u043E\u043A, note.todo \u2014 \u0449\u043E \u0437\u0440\u043E\u0431\u0438\u0442\u0438, text \u2014 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 \u0420\u043E\u0437\u0435\u0442\u0446\u0456. question / review / shop \u2014 \u043F\u0443\u0431\u043B\u0456\u0447\u043D\u0456 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 (\u0457\u0445 \u0431\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0456 \u043F\u043E\u043A\u0443\u043F\u0446\u0456). ask \u2014 \u0437\u0430\u043F\u0438\u0442 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0430 (\u043F\u043E\u0431\u0430\u0436\u0430\u043D\u043D\u044F \xB7 \u0445\u0442\u043E \xB7 \u043A\u043E\u043B\u0438): \u0432\u0440\u0430\u0445\u0443\u0439\u0442\u0435 \u043F\u043E\u0431\u0430\u0436\u0430\u043D\u043D\u044F; previous_ai \u2014 \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u044F \u043F\u0440\u043E\u043F\u043E\u0437\u0438\u0446\u0456\u044F, \u044F\u043A\u0449\u043E \u043F\u0440\u043E\u0441\u044F\u0442\u044C \u0456\u043D\u0448\u0438\u0439 \u0432\u0430\u0440\u0456\u0430\u043D\u0442."
     });
   });
   app.post("/api/mp/inbox/ai/draft", async (c) => {
@@ -23695,9 +23709,7 @@ function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup, shops
   app.put("/api/mp/inbox/ai-settings", async (c) => {
     need(c, "api");
     const b = await c.req.json().catch(() => ({}));
-    const every = Number(b.every);
-    if (![30, 60, 120].includes(every)) throw fail(400, "\u042F\u043A \u0447\u0430\u0441\u0442\u043E \u2014 30, 60 \u0430\u0431\u043E 120 \u0445\u0432.");
-    const v = { on: Boolean(b.on), every, tone: str4(b.tone, 500), sign: str4(b.sign, 100), rules: str4(b.rules, 3e3), human: str4(b.human, 500) };
+    const v = { on: Boolean(b.on), every: AI_DEFAULT.every, tone: str4(b.tone, 500), sign: str4(b.sign, 100), rules: str4(b.rules, 3e3), human: str4(b.human, 500) };
     await putSetting2("mp_inbox_ai", v);
     return c.json(v);
   });
@@ -26739,7 +26751,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "b6bcd3a4fec3" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "6b93f9384d05" : "dev" }, 200, { "Cache-Control": "no-store" }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);

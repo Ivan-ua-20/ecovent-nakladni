@@ -13,7 +13,7 @@ const KINDS = [
   { k: 'support', sec: 'Розетка', t: 'Переписка з ROZETKA', ico: '🛟', title: 'Переписка з ROZETKA', hint: 'звернення до підтримки Розетки' },
 ];
 const KIND = Object.fromEntries(KINDS.map((x) => [x.k, x]));
-const FILTERS = [['wait', 'Без відповіді'], ['ai', 'Є порада ШІ'], ['human', 'Потрібна людина'], ['done', 'Відповіли'], ['all', 'Усі']];
+const FILTERS = [['wait', 'Без відповіді'], ['asked', 'Запит до ШІ'], ['ai', 'Є пропозиція ШІ'], ['human', 'Потрібна людина'], ['done', 'Відповіли'], ['all', 'Усі']];
 const FLAG_UA = { contacts: 'є контакти чи посилання — Розетка не пропустить', discount: 'знижка', return: 'повернення', damage: 'пошкодження', complaint: 'скарга', unknown: 'немає даних у картці' };
 // статуси відгуків / питань Розетки — людською мовою (опубліковані не показуємо)
 const RZ_ST = { active: '', auto_activated: '', unapproved: 'на модерації Розетки', postponed: 'відкладено Розеткою', locked: 'заблоковано Розеткою', locked_by_word: 'заблоковано Розеткою',
@@ -90,7 +90,7 @@ export function createMpInboxPage({ can }) {
   function aiInfo() {
     const el = $('#ibAiInfo');
     if (!el || !counts) return;
-    el.textContent = !counts.ai_on ? 'Поради ШІ вимкнено' : counts.ai_seen ? `ШІ перевіряв ${dt(counts.ai_seen)} · далі кожні ${counts.ai_every} хв у робочий час` : 'ШІ ще не перевіряв звернення';
+    el.textContent = !counts.ai_on ? 'Пропозиції ШІ вимкнено' : `✦ Пропозиції ШІ — за запитом (кнопка у зверненні), готові за ~${counts.ai_every} хв у робочий час${counts.ai_seen ? ` · ШІ перевіряв ${dt(counts.ai_seen)}` : ''}`;
   }
 
   function renderNav() {
@@ -98,7 +98,7 @@ export function createMpInboxPage({ can }) {
     const aiN = Object.values(k).reduce((a, x) => a + x.ai, 0);
     $('#ibNav').innerHTML = KINDS.map((x) => `${x.sec ? `<div class="ib-sec">${esc(x.sec)}</div>` : ''}
       <button type="button" class="ib-it ${state.kind === x.k ? 'on' : ''}" data-kind="${x.k}"><span>${x.ico} ${esc(x.t)}</span>${k[x.k]?.wait ? `<span class="ib-pill">${k[x.k].wait}</span>` : ''}</button>`).join('')
-      + `<div class="ib-ainote">Готових порад ШІ: <b>${aiN}</b></div>`;
+      + `<div class="ib-ainote">Готових пропозицій ШІ: <b>${aiN}</b></div>`;
     $$('[data-kind]', $('#ibNav')).forEach((b) => (b.onclick = () => { state.kind = b.dataset.kind; state.sel = ''; state.f = 'wait'; location.hash = `#/mpinbox/${state.kind}`; }));
   }
 
@@ -110,6 +110,19 @@ export function createMpInboxPage({ can }) {
     try { d = await api('GET', `/api/mp/inbox?${qs}`); } catch (e) { $('#ibList').innerHTML = `<div class="alert warn">${esc(e.message)}</div>`; return; }
     $('#ibF').innerHTML = FILTERS.map(([k, t]) => `<button class="chip ${state.f === k ? 'on' : ''}" data-f="${k}">${t}${d.counts[k] ? ` <b>${d.counts[k]}</b>` : ''}</button>`).join('');
     $$('[data-f]').forEach((b) => (b.onclick = () => { state.f = b.dataset.f; load(); }));
+    // запит до ШІ для кількох одразу: звернення «без відповіді» у списку, де ще немає пропозиції чи запиту
+    const askable = d.rows.filter((r) => r.state === 'wait' && !r.ai && !r.ai_ask).slice(0, 30);
+    if (can('market.edit') && counts?.ai_on && askable.length > 1) {
+      $('#ibF').insertAdjacentHTML('beforeend', `<button class="btn sm" id="ibAskAll" title="ШІ підготує пропозиції відповіді для звернень у списку без пропозиції (до 30)">✦ Пропозиції ШІ для ${askable.length}</button>`);
+      $('#ibAskAll').onclick = async (e) => {
+        e.target.disabled = true;
+        try {
+          const r = await api('POST', '/api/mp/inbox/ai-ask-many', { items: askable.map((x) => ({ account: x.account, kind: x.kind, id: x.id })) });
+          toast(`Запит надіслано: ${r.n}. Пропозиції з'являться в полі відповіді за ~${counts.ai_every} хв`);
+          load();
+        } catch (err) { toast(err.message, true); e.target.disabled = false; }
+      };
+    }
     if (!d.rows.length) {
       $('#ibList').innerHTML = `<div class="mp-empty muted">${state.f === 'wait' ? 'Усі звернення опрацьовано 🎉' : 'Нічого немає'}</div>`;
       $('#ibDet').innerHTML = '<div class="ib-empty muted">Оберіть звернення зліва</div>';
@@ -120,8 +133,8 @@ export function createMpInboxPage({ can }) {
       const tags = [];
       if (r.state === 'wait') {
         if (r.ai?.human) tags.push('<span class="ib-tag bad">⚑ Потрібна людина</span>');
-        else if (r.ai) tags.push('<span class="ib-tag ai">✦ Порада ШІ готова</span>');
-        else if (r.ai_ask) tags.push('<span class="ib-tag ai">✦ ШІ готує інший варіант</span>');
+        else if (r.ai_ask) tags.push('<span class="ib-tag ai">✦ ШІ готує пропозицію</span>');
+        else if (r.ai) tags.push('<span class="ib-tag ai">✦ Пропозиція ШІ готова</span>');
         const w = waitTxt(r.buyer_at);
         if (w) tags.push(`<span class="ib-tag wait">чекає ${w}</span>`);
       } else if (r.state === 'skip') tags.push(`<span class="ib-tag grey">без відповіді${r.skip?.by ? ` · ${esc(r.skip.by)}` : ''}</span>`);
@@ -177,26 +190,29 @@ export function createMpInboxPage({ can }) {
     const ai = r.ai;
     const note = ai?.note || {};
     const flags = (ai?.flags || []).map((f) => `<span class="ib-tag bad">⚑ ${esc(FLAG_UA[f] || f)}</span>`).join('');
-    const aiBox = r.state !== 'wait' ? '' : ai ? `
+    const asked = r.ai_ask ? `<div class="ib-ai ib-ai-wait">✦ Запит до ШІ (${esc(r.ai_ask)}). Пропозиція з'явиться в полі відповіді приблизно за ${counts?.ai_every || 10} хв у робочий час — сторінку можна не оновлювати.
+      ${canEdit ? '<button class="btn sm" id="ibAskCancel">Скасувати запит</button>' : ''}</div>` : '';
+    const aiBox = r.state !== 'wait' ? '' : ai ? `${asked}
       <div class="ib-ai">
-        <div class="ib-aih"><b>✦ ${r.kind === 'support' ? 'ШІ: коротко і що зробити' : 'Порада ШІ'}</b> · ${esc(dt(ai.at))}${K.pub ? ' · <b>публічна відповідь — її побачать усі покупці</b>' : ''}${note.confidence ? `<span class="sp">впевненість: ${esc(note.confidence)}</span>` : ''}</div>
+        <div class="ib-aih"><b>✦ ${r.kind === 'support' ? 'ШІ: коротко і що зробити' : 'Пропозиція відповіді від ШІ'}</b> · ${esc(dt(ai.at))}${K.pub ? ' · <b>публічна відповідь — її побачать усі покупці</b>' : ''}${note.confidence ? `<span class="sp">впевненість: ${esc(note.confidence)}</span>` : ''}</div>
+        ${ai.text && !ai.human ? '<div class="ib-why">Текст уже вставлено в поле відповіді нижче — перевірте, за потреби змініть і надішліть.</div>' : ''}
         ${ai.human ? `<div class="ib-human"><b>⚑ Потрібна людина.</b> ${esc(note.todo || 'ШІ радить відповісти особисто.')}</div>` : ''}
         ${note.summary || (note.todo && !ai.human) ? `<div class="ib-why">${note.summary ? `<div><b>Суть:</b> ${esc(note.summary)}</div>` : ''}${note.todo && !ai.human ? `<div><b>Що зробити:</b> ${esc(note.todo)}</div>` : ''}</div>` : ''}
         ${note.sources?.length ? `<div class="ib-why"><b>На чому ґрунтується:</b>${note.sources.map((s) => `<div>📄 ${esc(s)}</div>`).join('')}</div>` : ''}
         ${flags ? `<div class="ib-flags">${flags}</div>` : ''}
-      </div>` : `<div class="ib-ai ib-ai-wait">✦ ${r.ai_ask ? `ШІ підготує інший варіант під час наступної перевірки (${esc(r.ai_ask)}).` : counts?.ai_on ? `Порада ШІ з'явиться під час наступної перевірки (кожні ${counts.ai_every} хв у робочий час).` : 'Поради ШІ вимкнено.'}${r.ai_old ? ' Попередня порада була до нового повідомлення покупця.' : ''}</div>`;
+      </div>` : asked || (r.ai_old ? '<div class="ib-ai ib-ai-wait">✦ Попередня пропозиція ШІ була до нового повідомлення покупця — можна попросити нову.</div>' : '');
     const editor = r.state === 'wait' && canEdit ? `
       <div class="ib-edit">
         <textarea id="ibText" rows="6" placeholder="${r.kind === 'support' ? 'Відповідь Розетці' : K.pub ? 'Публічна відповідь (бачать усі покупці)' : 'Відповідь покупцю'}">${esc(ai?.text || '')}</textarea>
         <div class="ib-chk small" id="ibChk"></div>
         <div class="ib-act">
           <button class="btn primary" id="ibSend">${K.pub ? 'Опублікувати відповідь' : 'Надіслати в Розетку'}</button>
-          ${counts?.ai_on ? '<button class="btn" id="ibAsk">↻ Інший варіант від ШІ</button>' : ''}
+          ${counts?.ai_on && !r.ai_ask ? `<button class="btn ${ai ? '' : 'ib-askbtn'}" id="ibAsk">${ai ? '↻ Інший варіант від ШІ' : '✦ Пропозиція відповіді від ШІ'}</button>` : ''}
           <button class="btn ghost" id="ibSkip">Не потрібна відповідь</button>
           <span class="small muted" id="ibWho"></span>
         </div>
       </div>` : r.state === 'skip' && canEdit ? `<div class="ib-act"><span class="muted small">Позначено «без відповіді»${r.skip?.by ? ` · ${esc(r.skip.by)}` : ''}</span><button class="btn sm" id="ibUnskip">Повернути в «Без відповіді»</button></div>`
-      : r.sent ? `<div class="small muted">Відповів ${esc(r.sent.by)} · ${esc(dt(r.sent.at))}${r.sent.ai === 1 ? ' · порада ШІ без змін' : r.sent.ai === 2 ? ' · порада ШІ зі змінами' : ''}</div>` : '';
+      : r.sent ? `<div class="small muted">Відповів ${esc(r.sent.by)} · ${esc(dt(r.sent.at))}${r.sent.ai === 1 ? ' · пропозиція ШІ без змін' : r.sent.ai === 2 ? ' · пропозиція ШІ зі змінами' : ''}</div>` : '';
     det.innerHTML = `
       <div class="ib-dhead">${photo}<div><h3>${esc(title)}</h3><div class="ib-meta">${meta.filter(Boolean).join('<span>·</span>')}</div></div></div>
       <div class="ib-dbody">${reviewHead}${msgs}${aiBox}${editor}</div>`;
@@ -224,11 +240,25 @@ export function createMpInboxPage({ can }) {
       } catch (err) { toast(err.message, true); e.target.disabled = false; }
     };
     $('#ibSkip').onclick = () => act('/api/mp/inbox/skip', {}, 'Позначено: відповідь не потрібна');
+    if ($('#ibAskCancel')) $('#ibAskCancel').onclick = () => act('/api/mp/inbox/ai-ask', { cancel: 1 }, 'Запит скасовано');
+    // запит висить — раз на 30 с перевіряємо, чи готова пропозиція (поки відкрите це звернення і поле не правили)
+    if (r.ai_ask) {
+      const sel = state.sel;
+      const typed = $('#ibText').value;
+      const same = () => state.sel === sel && $('#ibText') && $('#ibText').value === typed;
+      setTimeout(async function poll() {
+        if (!same()) return;
+        const n = await api('GET', `/api/mp/inbox/one?${new URLSearchParams({ account: r.account, kind: r.kind, id: r.id })}`).catch(() => null);
+        if (!same()) return;
+        if (n && !n.ai_ask) { toast('✦ Пропозиція ШІ готова'); await loadCounts(); renderNav(); load(); return; }
+        setTimeout(poll, 30e3);
+      }, 30e3);
+    }
     if ($('#ibAsk')) $('#ibAsk').onclick = () => {
-      const m = modal('Інший варіант від ШІ', `<p class="small muted" style="margin-top:0">ШІ підготує новий варіант під час наступної перевірки (до ${counts.ai_every} хв).</p>
-        <label class="small">Що змінити (необов'язково)<input id="ibAskT" placeholder="коротше, офіційніше, додати про гарантію…" style="width:100%"></label>`,
+      const m = modal(ai ? 'Інший варіант від ШІ' : 'Пропозиція відповіді від ШІ', `<p class="small muted" style="margin-top:0">ШІ підготує ${ai ? 'новий варіант' : 'пропозицію відповіді'} приблизно за ${counts.ai_every} хв у робочий час — вона з'явиться в полі відповіді.</p>
+        <label class="small">${ai ? 'Що змінити' : 'Побажання'} (необов'язково)<input id="ibAskT" placeholder="коротше, офіційніше, додати про гарантію…" style="width:100%"></label>`,
       { footer: '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="ibAskGo">Попросити</button>', focus: '#ibAskT' });
-      $('#ibAskGo', m.el).onclick = async () => { await act('/api/mp/inbox/ai-ask', { ask: $('#ibAskT', m.el).value.trim() }, 'ШІ підготує інший варіант'); m.close(); };
+      $('#ibAskGo', m.el).onclick = async () => { await act('/api/mp/inbox/ai-ask', { ask: $('#ibAskT', m.el).value.trim() || (ai ? 'інший варіант' : '') }, 'Запит до ШІ надіслано'); m.close(); };
     };
   }
 
@@ -245,7 +275,6 @@ export function createMpInboxPage({ can }) {
       <p class="small muted">ШІ (Claude через конектор порталу) у робочий час бере звернення без поради, дивиться картку товару, замовлення, ТТН і попередні відповіді й записує чернетку. Надсилає завжди менеджер. ${d.seen ? `Остання перевірка: ${esc(dt(d.seen))}.` : 'ШІ ще не перевіряв.'}</p>
       <div class="ib-set">
         <label>Поради ШІ</label><select id="aiOn" ${dis}><option value="1" ${s.on ? 'selected' : ''}>Увімкнено</option><option value="0" ${s.on ? '' : 'selected'}>Вимкнено</option></select>
-        <label>Як часто ШІ перевіряє</label><select id="aiEvery" ${dis}>${[[30, 'Кожні 30 хв'], [60, 'Щогодини'], [120, 'Кожні 2 год']].map(([v, t]) => `<option value="${v}" ${s.every === v ? 'selected' : ''}>${t} у робочий час</option>`).join('')}</select>
         <label>Звертання й тон</label><textarea id="aiTone" rows="2" ${dis}>${esc(s.tone)}</textarea>
         <label>Підпис</label><input id="aiSign" value="${esc(s.sign)}" placeholder="напр. «Команда Ековент»" ${dis}>
         <label>Правила магазину для ШІ</label><textarea id="aiRules" rows="5" placeholder="Гарантія, строки відправки, повернення, оплата, що є в комплекті…" ${dis}>${esc(s.rules)}</textarea>
@@ -258,7 +287,7 @@ export function createMpInboxPage({ can }) {
     if (!admin) return;
     $('#aiSave', m.el).onclick = async () => {
       try {
-        await api('PUT', '/api/mp/inbox/ai-settings', { on: $('#aiOn', m.el).value === '1', every: Number($('#aiEvery', m.el).value), tone: $('#aiTone', m.el).value,
+        await api('PUT', '/api/mp/inbox/ai-settings', { on: $('#aiOn', m.el).value === '1', tone: $('#aiTone', m.el).value,
           sign: $('#aiSign', m.el).value, rules: $('#aiRules', m.el).value, human: $('#aiHuman', m.el).value });
         toast('Збережено'); m.close(); await loadCounts(); aiInfo();
       } catch (e) { toast(e.message, true); }
