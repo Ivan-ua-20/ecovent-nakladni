@@ -113,7 +113,7 @@ export function createMpInboxPage({ can }) {
     // запит до ШІ для кількох одразу: звернення «без відповіді» у списку, де ще немає пропозиції чи запиту
     const askable = d.rows.filter((r) => r.state === 'wait' && !r.ai && !r.ai_ask).slice(0, 30);
     if (can('market.edit') && counts?.ai_on && askable.length > 1) {
-      $('#ibF').insertAdjacentHTML('beforeend', `<button class="btn sm" id="ibAskAll" title="ШІ підготує чернетки відповідей для звернень у списку без чернетки (до 30)">✦ Чернетки ШІ для ${askable.length}</button>`);
+      $('#ibF').insertAdjacentHTML('beforeend', `<button class="btn sm" id="ibAskAll" title="ШІ напише чернетки відповідей для звернень у списку без чернетки (до 30)">✦ Чернетки ШІ для ${askable.length}</button>`);
       $('#ibAskAll').onclick = async (e) => {
         e.target.disabled = true;
         try {
@@ -191,31 +191,38 @@ export function createMpInboxPage({ can }) {
     const note = ai?.note || {};
     const flags = (ai?.flags || []).map((f) => `<span class="ib-tag bad">⚑ ${esc(FLAG_UA[f] || f)}</span>`).join('');
     const pubNote = K.pub ? ' · <b>публічна відповідь — її побачать усі покупці</b>' : '';
-    const asked = r.ai_ask ? `<div class="ib-ai ib-ai-wait">✦ Запит до ШІ (${esc(r.ai_ask)}). Чернетка з'явиться тут приблизно за ${counts?.ai_every || 10} хв у робочий час — сторінку можна не оновлювати.
-      ${canEdit ? '<button class="btn sm" id="ibAskCancel">Скасувати запит</button>' : ''}</div>` : '';
-    // Окремий блок «Чернетка ШІ»: менеджер або підтверджує й надсилає як є, або бере в поле відповіді й змінює
-    const aiBox = r.state !== 'wait' ? '' : ai ? `${asked}
+    // Блок «Чернетка ШІ» — завжди під полем відповіді (поки звернення чекає відповіді):
+    // порожній → кнопка «Написати чернетку»; запит → «ШІ пише…»; готово → текст і «Підтвердити й надіслати» / «Змінити» / «Інший варіант»
+    const draftHead = (extra = '') => `<div class="ib-aih"><b>✦ Чернетка ШІ</b>${extra}${pubNote}${note.confidence && ai ? `<span class="sp">впевненість: ${esc(note.confidence)}</span>` : ''}</div>`;
+    let aiBox = '';
+    if (r.state === 'wait' && !counts?.ai_on && !ai) aiBox = `<div class="ib-ai" id="ibDraft">${draftHead()}<div class="ib-draft muted">Чернетки ШІ вимкнено в «✦ ШІ-помічник».</div></div>`;
+    else if (r.state === 'wait' && r.ai_ask) aiBox = `<div class="ib-ai" id="ibDraft">${draftHead()}
+      <div class="ib-draft ib-writing">✦ ШІ пише чернетку… (${esc(r.ai_ask)}). З'явиться тут приблизно за ${counts?.ai_every || 10} хв у робочий час — сторінку можна не оновлювати.</div>
+      ${canEdit ? '<div class="ib-act ib-dact"><button class="btn ghost" id="ibAskCancel">Скасувати запит</button></div>' : ''}</div>`;
+    else if (r.state === 'wait' && ai) aiBox = `
       <div class="ib-ai" id="ibDraft">
-        <div class="ib-aih"><b>✦ Чернетка ШІ</b> · ${esc(dt(ai.at))}${pubNote}${note.confidence ? `<span class="sp">впевненість: ${esc(note.confidence)}</span>` : ''}</div>
+        ${draftHead(` · ${esc(dt(ai.at))}`)}
         ${ai.human ? `<div class="ib-human"><b>⚑ Потрібна людина.</b> ${esc(note.todo || 'ШІ радить відповісти особисто.')}</div>` : ''}
         ${ai.text ? `<div class="ib-draft">${esc(ai.text).replace(/\n/g, '<br>')}</div>` : '<div class="ib-draft muted">ШІ не пропонує тексту — відповідь краще написати самостійно.</div>'}
         ${note.summary || (note.todo && !ai.human) ? `<div class="ib-why">${note.summary ? `<div><b>Суть:</b> ${esc(note.summary)}</div>` : ''}${note.todo && !ai.human ? `<div><b>Що зробити:</b> ${esc(note.todo)}</div>` : ''}</div>` : ''}
         ${note.sources?.length ? `<div class="ib-why"><b>На чому ґрунтується:</b>${note.sources.map((s) => `<div>📄 ${esc(s)}</div>`).join('')}</div>` : ''}
         ${flags ? `<div class="ib-flags">${flags}</div>` : ''}
-        ${canEdit && ai.text ? `<div class="ib-act ib-dact">
-          <button class="btn primary" id="ibOk">✓ Підтвердити й ${K.pub ? 'опублікувати' : 'надіслати'}</button>
-          <button class="btn" id="ibUse">✎ Змінити</button>
-          ${counts?.ai_on && !r.ai_ask ? '<button class="btn ghost" id="ibAsk">↻ Інший варіант</button>' : ''}
+        ${canEdit ? `<div class="ib-act ib-dact">
+          ${ai.text ? `<button class="btn primary" id="ibOk">✓ Підтвердити й ${K.pub ? 'опублікувати' : 'надіслати'}</button>
+          <button class="btn" id="ibUse">✎ Змінити</button>` : ''}
+          ${counts?.ai_on ? '<button class="btn ghost" id="ibAsk">↻ Інший варіант</button>' : ''}
           <span class="small" id="ibOkChk"></span>
-        </div>` : canEdit && counts?.ai_on && !r.ai_ask ? '<div class="ib-act ib-dact"><button class="btn" id="ibAsk">↻ Інший варіант від ШІ</button></div>' : ''}
-      </div>` : asked || (r.ai_old ? '<div class="ib-ai ib-ai-wait">✦ Попередня чернетка ШІ була до нового повідомлення покупця — можна попросити нову.</div>' : '');
+        </div>` : ''}
+      </div>`;
+    else if (r.state === 'wait') aiBox = `<div class="ib-ai ib-ai-empty" id="ibDraft">${draftHead()}
+      <div class="ib-draft muted">${r.ai_old ? 'Попередня чернетка була до нового повідомлення покупця. ' : ''}ШІ напише тут чернетку відповіді — ви її підтвердите й надішлете або зміните.</div>
+      ${canEdit ? '<div class="ib-act ib-dact"><button class="btn ib-askbtn" id="ibAsk">✦ Написати чернетку</button></div>' : ''}</div>`;
     const editor = r.state === 'wait' && canEdit ? `
       <div class="ib-edit">
-        <textarea id="ibText" rows="5" placeholder="${r.kind === 'support' ? 'Відповідь Розетці' : K.pub ? 'Публічна відповідь (бачать усі покупці)' : 'Відповідь покупцю'}${ai?.text ? ' — або підтвердьте чернетку ШІ вище' : ''}"></textarea>
+        <textarea id="ibText" rows="5" placeholder="${r.kind === 'support' ? 'Відповідь Розетці' : K.pub ? 'Публічна відповідь (бачать усі покупці)' : 'Відповідь покупцю'}${ai?.text ? ' — або підтвердьте чернетку ШІ нижче' : ''}"></textarea>
         <div class="ib-chk small" id="ibChk"></div>
         <div class="ib-act">
           <button class="btn primary" id="ibSend">${K.pub ? 'Опублікувати відповідь' : 'Надіслати в Розетку'}</button>
-          ${counts?.ai_on && !r.ai_ask && !ai ? '<button class="btn ib-askbtn" id="ibAsk">✦ Чернетка від ШІ</button>' : ''}
           <button class="btn ghost" id="ibSkip">Не потрібна відповідь</button>
           <span class="small muted" id="ibWho"></span>
         </div>
@@ -223,7 +230,7 @@ export function createMpInboxPage({ can }) {
       : r.sent ? `<div class="small muted">Відповів ${esc(r.sent.by)} · ${esc(dt(r.sent.at))}${r.sent.ai === 1 ? ' · чернетка ШІ без змін' : r.sent.ai === 2 ? ' · чернетка ШІ зі змінами' : ''}</div>` : '';
     det.innerHTML = `
       <div class="ib-dhead">${photo}<div><h3>${esc(title)}</h3><div class="ib-meta">${meta.filter(Boolean).join('<span>·</span>')}</div></div></div>
-      <div class="ib-dbody">${reviewHead}${msgs}${aiBox}${editor}</div>`;
+      <div class="ib-dbody">${reviewHead}${msgs}${editor}${aiBox}</div>`;
     if (!$('#ibText')) { if ($('#ibUnskip')) $('#ibUnskip').onclick = () => act('/api/mp/inbox/skip', { undo: 1 }); return; }
     rzWho(r.account).then((h) => { if ($('#ibWho')) { $('#ibWho').innerHTML = h; wireRzWho(det); } }).catch(() => {});
     const check = () => {
@@ -277,7 +284,7 @@ export function createMpInboxPage({ can }) {
       }, 30e3);
     }
     if ($('#ibAsk')) $('#ibAsk').onclick = () => {
-      const m = modal(ai ? 'Інший варіант від ШІ' : 'Чернетка від ШІ', `<p class="small muted" style="margin-top:0">ШІ підготує ${ai ? 'новий варіант' : 'чернетку відповіді'} приблизно за ${counts.ai_every} хв у робочий час — вона з'явиться в блоці «Чернетка ШІ».</p>
+      const m = modal(ai ? 'Інший варіант від ШІ' : 'Чернетка від ШІ', `<p class="small muted" style="margin-top:0">ШІ підготує ${ai ? 'новий варіант' : 'чернетку відповіді'} приблизно за ${counts.ai_every} хв у робочий час — вона з'явиться в блоці «Чернетка ШІ» під полем відповіді.</p>
         <label class="small">${ai ? 'Що змінити' : 'Побажання'} (необов'язково)<input id="ibAskT" placeholder="коротше, офіційніше, додати про гарантію…" style="width:100%"></label>`,
       { footer: '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="ibAskGo">Попросити</button>', focus: '#ibAskT' });
       $('#ibAskGo', m.el).onclick = async () => { await act('/api/mp/inbox/ai-ask', { ask: $('#ibAskT', m.el).value.trim() || (ai ? 'інший варіант' : '') }, 'Запит до ШІ надіслано'); m.close(); };
