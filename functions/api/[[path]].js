@@ -23611,7 +23611,7 @@ function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup, shops
   });
   const askText = (c, ask) => {
     const u = c.get("user");
-    return `${str4(ask, 500) || "\u043F\u0440\u043E\u043F\u043E\u0437\u0438\u0446\u0456\u044F \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456"} \xB7 ${str4(u?.name || u?.login, 40)} \xB7 ${kyivNow().slice(11, 16)}`;
+    return `${str4(ask, 500) || "\u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456"} \xB7 ${str4(u?.name || u?.login, 40)} \xB7 ${kyivNow().slice(11, 16)}`;
   };
   app.post("/api/mp/inbox/ai-ask", async (c) => {
     need(c, "market.edit");
@@ -26751,7 +26751,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "6b93f9384d05" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "b2468985205c" : "dev" }, 200, { "Cache-Control": "no-store" }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);
