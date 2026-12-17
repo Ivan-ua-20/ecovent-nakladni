@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'market',
-  version: 22,
+  version: 23,
   tables: [
   // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
   // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
@@ -240,6 +240,16 @@ export const schema = {
     used_at TEXT DEFAULT '',
     revoked_at TEXT DEFAULT ''
   )`,
+  // Замовлення LP-CRM за останні 60 днів — для «Знайти в LP-CRM» за ТТН і телефоном (crmindex.js)
+  `CREATE TABLE IF NOT EXISTS mp_crm_index (
+    code TEXT PRIMARY KEY,
+    status INTEGER NOT NULL DEFAULT 0,
+    day TEXT NOT NULL DEFAULT '',
+    ttn TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE INDEX IF NOT EXISTS mp_crm_index_ttn ON mp_crm_index (ttn)`,
+  `CREATE INDEX IF NOT EXISTS mp_crm_index_phone ON mp_crm_index (phone)`,
   ],
   // після додавання колонок: дублі (кілька замовлень одного покупця) — пошук за останніми 9 цифрами телефону й за активними
   after: [
