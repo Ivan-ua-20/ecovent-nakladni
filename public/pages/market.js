@@ -226,7 +226,7 @@ export function createMarketPages({ can }) {
         return `<span class="badge ok" title="${esc(tip)}">✓ відгук${o.review_mark ? ` ★${o.review_mark}` : ''}</span>${o.review_n > 1 ? ` <span class="muted">×${o.review_n}</span>` : ''}${part}${twoNote}${more && can('market.edit') ? `${asked}<button class="btn sm" data-rvask="${esc(o.account_id)}:${esc(o.id)}">Нагадати ще</button>` : ''}`;
       }
       if (!o.ok) return asked || '<span class="muted">—</span>';
-      if (!can('market.edit')) return `${twoNote}${asked}`;
+      if (!can('market.edit')) return `<span class="muted">без відгуку</span>${twoNote}${asked}`;
       return `${twoNote}${asked}<button class="btn sm ${o.asked_at ? '' : 'primary'}" data-rvask="${esc(o.account_id)}:${esc(o.id)}">${o.asked_at ? 'Ще раз' : 'Нагадати'}</button>`;
     };
     const keyOf = (o) => `${o.account_id}:${o.id}`;
@@ -256,6 +256,17 @@ export function createMarketPages({ can }) {
     const dupTag = (o) => (o.dups?.length ? `<span class="mp-tag warn" title="${esc(`Інші замовлення цього покупця (±14 днів):\n${o.dups.map(dupLine).join('\n')}`)}">+${o.dups.length} замовл. покупця${(() => { const sh = [...new Set(o.dups.filter((x) => x.account_id !== o.account_id).map((x) => name.get(x.account_id) || x.account_id))]; return sh.length ? ` · є в «${esc(sh.join('», «'))}»` : ''; })()}</span>` : '')
       + (o.dup_of ? ` <span class="mp-tag warn" title="Розетка позначила це замовлення дублем">дубль №${esc(o.dup_of)}</span>` : '');
     const showRv = () => rz && (state.grp === 'success' || state.rv);
+    // Колонка «Відгук на товар» (Розетка): в усіх розділах; кнопки нагадування — лише в «Успішних». Відгуки про магазин сюди не входять.
+    const rvCol = (o) => {
+      if (showRv()) return rvCell(o);
+      if (o.review_n > 0) {
+        const ri = revInfo(o);
+        const tip = `Відгук на товар:\n${(o.reviews || []).map((v) => `★${v.mark || '—'} ${v.goods}${v.name ? ` — ${v.name}` : ''}${v.created_at ? `, ${dDay(v.created_at.slice(0, 10))}` : ''}`).join('\n')}`;
+        return `<span class="badge ok" title="${esc(tip)}">✓ відгук${o.review_mark ? ` ★${o.review_mark}` : ''}</span><span class="muted ell">${ri.total > 1 ? `на ${ri.doneN} з ${ri.total} товарів` : `на товар${o.review_n > 1 ? ` ×${o.review_n}` : ''}`}</span>`;
+      }
+      if (!o.ok) return '<span class="muted" title="Відгук на товар ще не залишили: замовлення не завершене">—</span>';
+      return `<span class="muted" title="На товар із цього замовлення відгуку немає">без відгуку</span>${o.asked_at ? `<span class="muted ell" title="${esc(o.asked_by || '')}">нагадали ${esc(dDay(o.asked_at.slice(0, 10)).slice(0, 5))}</span>` : ''}`;
+    };
     const thumb = (o) => { const ph = o.items.find((x) => x.photo)?.photo; return ph ? `<img class="mp3-thumb" src="${esc(ph)}" alt="" loading="lazy">` : '<span class="mp3-thumb"></span>'; };
     const rowHtml = (o) => {
       byKey.set(keyOf(o), o);
@@ -272,7 +283,8 @@ export function createMarketPages({ can }) {
           <span class="mp3-c mp3-no"><span class="num">${esc(o.number)}${cp(o.number, 'Номер замовлення')}</span><span class="muted small ell">${esc(hm(o.created_at))}${many ? ` · ${esc(name.get(o.account_id) || '')}` : ''}</span></span>
           <span class="mp3-c"><span class="ell" style="font-weight:500">${it ? esc(it.name) : '—'}${it ? cp(it.name, 'Назва товару') : ''}</span><span class="muted small ell">${it?.qty > 1 ? `× ${it.qty} · ` : ''}${o.items.length > 1 ? `+${o.items.length - 1} товар · ` : ''}${it?.id ? `код ${esc(it.id)}${cp(it.id, 'Код товару')}` : ''}</span></span>
           <span class="mp3-c"><span class="ell">${esc(o.customer || '—')}${o.customer ? cp(o.customer, 'ПІБ') : ''} ${dupTag(o)}</span><span class="muted small ell">${ph ? `${telLink(ph)}${cp(ph, 'Телефон')} · ` : ''}${esc(o.delivery || '')}${o.ttn ? ` · ТТН ${esc(o.ttn)}${cp(o.ttn, 'ТТН')}` : ''}</span></span>
-          ${crm}<span class="mp3-c mp3-tags">${payTag(o)}${o.called_at ? `<span class="mp-tag ok" title="${esc(fmtDateTime(o.called_at))}">подзвонив${o.called_by ? ` · ${esc(o.called_by)}` : ''}</span>` : ''}${showRv() ? `<span data-rvcell="${esc(keyOf(o))}" class="small">${rvCell(o)}</span>` : ''}</span>
+          ${crm}<span class="mp3-c mp3-tags">${payTag(o)}${o.called_at ? `<span class="mp-tag ok" title="${esc(fmtDateTime(o.called_at))}">подзвонив${o.called_by ? ` · ${esc(o.called_by)}` : ''}</span>` : ''}</span>
+          ${rz ? `<span class="mp3-c mp3-rv small" data-rvcell="${esc(keyOf(o))}">${rvCol(o)}</span>` : ''}
           <span class="mp3-st"><span class="mp3-dot" style="background:${stColor(o)}"></span>${status}</span>
           ${rz ? `<span class="mp3-calls">${callChip(o)}${chatChip(o)}</span>` : ''}
           <span class="mp3-sum${Number(o.status_group) === 3 ? ' x' : ''}">${uah(o.total)}${cp(String(o.total), 'Сума')}</span>
