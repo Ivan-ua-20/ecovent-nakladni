@@ -8,6 +8,7 @@ import { fail, need, nowIso, loadSettings } from '../../core/common.js';
 import { shopAllowed, accessOf } from '../../core/auth.js';
 import { addNewOrder, getOrdersBatch, getStatuses } from '../../integrations/lpcrm.js';
 import { ttnOf } from '../analytics/index.js';
+import { createCrmIndex } from './crmindex.js';
 
 const newCode = () => `${Math.round(Date.now() / 100)}${String(Math.floor(10000 + Math.random() * 90000))}`;
 const normTtn = (v) => String(v ?? '').replace(/\s/g, '').toUpperCase();
@@ -91,7 +92,7 @@ export function partsToLines(parts, qty, price) {
     ...extra.map((p) => ({ product_id: p.product_id, count: r2((Number(p.qty) || 1) * q), price: r2(p.price) }))];
 }
 
-export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {}, rzOrderOf, items, shopsOf = async () => ({}), payInfo = async () => null }) {
+export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {}, onCleanup = () => {}, rzOrderOf, items, shopsOf = async () => ({}), payInfo = async () => null }) {
   const flowOf = async () => {
     try { return { ...FLOW_DEFAULT, ...JSON.parse((await db.get(`SELECT value FROM settings WHERE key = 'mp_crm_flow'`))?.value || '{}') }; } catch { return { ...FLOW_DEFAULT }; }
   };
@@ -326,6 +327,15 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
   });
 
   // ---------- знайти в LP-CRM ----------
+  // Перед пошуком браузер освіжає індекс замовлень LP-CRM (нові й прийняті, відправлені, завершені… — див. crmindex.js).
+  const index = createCrmIndex({ db, fetchFn });
+  onCleanup(() => index.cleanup());
+  app.post('/api/mp/crm/index', async (c) => {
+    need(c, 'market.edit');
+    const cr = await creds();
+    if (!cr) throw fail(400, 'Не налаштовано LP-CRM у «Налаштуваннях».');
+    return c.json(await index.step(cr));
+  });
   const FIND_BATCH = 150; // замовлень за одне звернення (LP-CRM — один пакетний запит)
   async function findCrm(rows) {
     rows = rows.filter((r) => !r.crm_id && !r.crm_code);
@@ -336,16 +346,21 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
     if (rows.some((r) => r.ttn)) await services.analytics?.ttnQuick?.().catch(() => 0);
     const ttns = [...new Set(rows.map((r) => normTtn(r.ttn)).filter(Boolean))];
     const phones = [...new Set(rows.flatMap((r) => [phone9(r.phone), phone9(r.recipient_phone)]).filter((p) => p.length === 9))];
-    const [a, b, k] = await Promise.all([
+    const [a, b, k, x] = await Promise.all([
       ttns.length ? db.all(`SELECT code FROM an_ttn_recent WHERE ttn IN (SELECT value FROM json_each(?))`, [J(ttns)]).catch(() => []) : [],
       ttns.length ? db.all(`SELECT code FROM an_orders WHERE ttn IN (SELECT value FROM json_each(?))`, [J(ttns)]).catch(() => []) : [],
       db.all(`SELECT code FROM order_keys WHERE k IN (SELECT value FROM json_each(?))`, [J([...ttns, ...phones.map((p) => `p:${p}`)])]).catch(() => []),
+      index.codesFor(ttns, phones),
     ]);
-    let codes = [...new Set([...a, ...b, ...k].map((r) => String(r.code)))];
+    let codes = [...new Set([...a, ...b, ...k, ...x].map((r) => String(r.code)))];
     const used = new Set(codes.length ? (await db.all(`SELECT crm_code FROM mp_orders WHERE crm_code IN (SELECT value FROM json_each(?))`, [J(codes)])).map((r) => r.crm_code) : []);
     codes = codes.filter((x) => !used.has(x)).slice(0, 300);
     const crm = codes.length ? await getOrdersBatch(fetchFn, cr, codes).catch((e) => { throw fail(502, `LP-CRM: ${e.message}`); }) : [];
-    const list = crm.map((o) => ({ id: String(o.id ?? ''), code: String(o.order_id ?? ''), ttn: ttnOf(o), phone: phone9(o.phone), name: String(o.bayer_name ?? ''), raw: o }))
+    let names = {};
+    try { names = JSON.parse((await db.get(`SELECT value FROM settings WHERE key = 'an_status_names'`))?.value || '{}') || {}; } catch { /* без назв */ }
+    const statusName = (id) => String(names[id]?.name ?? names[id] ?? '').trim();
+    const list = crm.map((o) => ({ id: String(o.id ?? ''), code: String(o.order_id ?? ''), ttn: ttnOf(o), phone: phone9(o.phone), name: String(o.bayer_name ?? ''),
+      day: String(o.datetime || '').slice(0, 10), status: statusName(o.status), raw: o }))
       .filter((o) => /^\d+$/.test(o.id) && o.code);
     const taken = new Set();
     const now = nowIso();
@@ -362,8 +377,10 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
         continue;
       }
       const ps = [phone9(r.phone), phone9(r.recipient_phone)].filter((p) => p.length === 9);
-      const maybe = [...hit, ...list.filter((o) => ps.includes(o.phone) && !hit.includes(o))].filter((o) => !taken.has(o.code)).slice(0, 5);
-      if (maybe.length) out.suggest.push({ key: key(r), number: r.number, customer: r.customer, crm: maybe.map((o) => ({ id: o.id, name: o.name, ttn: o.ttn, by: o.ttn && o.ttn === t ? 'ТТН' : 'телефон' })) });
+      // у постійного покупця замовлень кілька — першими ті, що ближчі за датою до замовлення Розетки
+      const gap = (o) => Math.abs(Date.parse(o.day) - Date.parse(String(r.created_at).slice(0, 10))) || 0;
+      const maybe = [...hit, ...list.filter((o) => ps.includes(o.phone) && !hit.includes(o)).sort((p, q) => gap(p) - gap(q))].filter((o) => !taken.has(o.code)).slice(0, 5);
+      if (maybe.length) out.suggest.push({ key: key(r), number: r.number, customer: r.customer, crm: maybe.map((o) => ({ id: o.id, name: o.name, ttn: o.ttn, day: o.day, status: o.status, by: o.ttn && o.ttn === t ? 'ТТН' : 'телефон' })) });
       else out.notFound++;
     }
     if (st.length) await db.batch(st);

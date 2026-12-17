@@ -918,7 +918,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
   const items = mountMarketItems({ db, services, onCron });
   // оплата замовлення з Розетки (спосіб, статус, коли оплачено) — для виду оплати й коментаря в LP-CRM
   const payInfo = async (o) => payInfoOf(await rzCall(await accOf('rozetka', o.account_id), (t) => rzGetOrder(fetchFn, t, o.id, 'payment')));
-  mountMarketCrm(app, { db, fetchFn, services, onCron, rzOrderOf, items, shopsOf, payInfo });
+  mountMarketCrm(app, { db, fetchFn, services, onCron, onCleanup, rzOrderOf, items, shopsOf, payInfo });
   mountMarketRemind(app, { db, services, onCron, shopsOf, kyivDT, failed: RZ_FAILED, rzOrderOf, shared, clock: shared.clock });
   const markAsked = async (o, user, via) => {
     const at = nowIso();
