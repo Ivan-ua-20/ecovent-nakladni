@@ -5662,7 +5662,7 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
     const nextAt2 = gapMin && lastSync ? new Date(Date.parse(lastSync) + gapMin * 6e4).toISOString() : "";
     return { perDay, gapMin, used, left: perDay ? Math.max(0, perDay - used) : null, nextAt: nextAt2 && Date.parse(nextAt2) > Date.now() ? nextAt2 : "" };
   }
-  const hhmm = (iso) => new Date(iso).toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
+  const hhmm2 = (iso) => new Date(iso).toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
   function summary(s3) {
     const left = s3.units?.length || 0;
     const total = s3.unitsTotal || 1;
@@ -5691,7 +5691,7 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
     if (cur && cur.phase !== "done" && !cur.error && !b.force) return c.json({ state: summary(cur), already: true });
     if (c.get("anOwn")) {
       const lastDaily = (await db.get(`SELECT value FROM settings WHERE key = 'an_last_daily'`))?.value || "";
-      if (lastDaily && Date.now() - Date.parse(lastDaily) <= 20 * 36e5) throw fail(429, `\u0410\u043D\u0430\u043B\u0456\u0442\u0438\u043A\u0430 \u043E\u043D\u043E\u0432\u043B\u044E\u0454\u0442\u044C\u0441\u044F \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u043E \u0440\u0430\u0437 \u043D\u0430 \u0434\u043E\u0431\u0443; \u043E\u0441\u0442\u0430\u043D\u043D\u0454 \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u2014 ${hhmm(lastDaily)}.`);
+      if (lastDaily && Date.now() - Date.parse(lastDaily) <= 20 * 36e5) throw fail(429, `\u0410\u043D\u0430\u043B\u0456\u0442\u0438\u043A\u0430 \u043E\u043D\u043E\u0432\u043B\u044E\u0454\u0442\u044C\u0441\u044F \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u043E \u0440\u0430\u0437 \u043D\u0430 \u0434\u043E\u0431\u0443; \u043E\u0441\u0442\u0430\u043D\u043D\u0454 \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u2014 ${hhmm2(lastDaily)}.`);
     }
     const st = await getSt();
     if (mode === "today") {
@@ -5700,7 +5700,7 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
       if (r.perDay && r.used >= r.perDay) {
         throw fail(429, `\u041B\u0456\u043C\u0456\u0442 \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u044C \u043D\u0430 \u0441\u044C\u043E\u0433\u043E\u0434\u043D\u0456 \u0432\u0438\u0447\u0435\u0440\u043F\u0430\u043D\u043E (${r.perDay}). \u0414\u0430\u043D\u0456 \u0437\u0430 30 \u0434\u043D\u0456\u0432 \u043E\u043D\u043E\u0432\u043B\u044F\u0442\u044C\u0441\u044F \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u043E \u0437\u0430\u0432\u0442\u0440\u0430; \u043B\u0456\u043C\u0456\u0442 \u0437\u0430\u0434\u0430\u0454 \u0432\u043B\u0430\u0441\u043D\u0438\u043A \u0443 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445 \u0430\u043D\u0430\u043B\u0456\u0442\u0438\u043A\u0438.`);
       }
-      if (r.nextAt) throw fail(429, `\u0414\u0430\u043D\u0456 \u043E\u043D\u043E\u0432\u043B\u044E\u0432\u0430\u043B\u0438\u0441\u044C \u043E ${hhmm(last)} \u2014 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0435 \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043C\u043E\u0436\u043D\u0430 \u043E ${hhmm(r.nextAt)}.`);
+      if (r.nextAt) throw fail(429, `\u0414\u0430\u043D\u0456 \u043E\u043D\u043E\u0432\u043B\u044E\u0432\u0430\u043B\u0438\u0441\u044C \u043E ${hhmm2(last)} \u2014 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0435 \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043C\u043E\u0436\u043D\u0430 \u043E ${hhmm2(r.nextAt)}.`);
       await putSetting2("an_today_cnt", JSON.stringify({ day: kyivDay(), n: r.used + 1 }));
     }
     return c.json(await syncBegin(mode, st));
@@ -17542,6 +17542,12 @@ var SYNC_DAYS = 14;
 var SYNC_PAGES = 8;
 var SYNC_GAP_MS = 2 * 60 * 1e3;
 var PAGE_PAUSE_MS = 700;
+var AUTO_DAYS = 3;
+var AUTO_MAX = 10;
+var AUTO_EVERY = [15, 30, 60, 120];
+var AUTO_DELAY = [0, 15, 30, 60, 120];
+var hhmm = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || "")) ? String(v) : "";
+var autoInHours = (time, from, to) => !from || !to || from === to ? true : from < to ? time >= from && time < to : time >= from || time < to;
 var keyHint2 = (k) => k ? `${MASK}${String(k).slice(-4)}` : "";
 var newCode2 = () => `${Math.round(Date.now() / 100)}${String(Math.floor(1e4 + Math.random() * 9e4))}`;
 var num5 = (v) => {
@@ -17590,6 +17596,12 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     active: a.active,
     synced_at: a.synced_at,
     hook_at: a.hook_at,
+    auto_confirm: !!a.auto_confirm,
+    auto_every: a.auto_every ?? 30,
+    auto_delay: a.auto_delay ?? 30,
+    auto_from: a.auto_from || "",
+    auto_to: a.auto_to || "",
+    auto_at: a.auto_at || "",
     hook: { url: origin ? `${origin}/api/rzs/hook/${a.id}` : "", user: a.hook_user, pass: a.hook_pass }
   });
   const accOf = async (id) => {
@@ -17617,6 +17629,11 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     notify_inv: b.notify_inv === void 0 ? cur.notify_inv ? 1 : 0 : b.notify_inv ? 1 : 0,
     notify_ttn: b.notify_ttn === void 0 ? cur.notify_ttn ? 1 : 0 : b.notify_ttn ? 1 : 0,
     notify_users: b.notify_users === void 0 ? cur.notify_users || "" : JSON.stringify((Array.isArray(b.notify_users) ? b.notify_users : []).map(Number).filter((x) => x > 0).slice(0, 50)),
+    auto_confirm: b.auto_confirm === void 0 ? cur.auto_confirm ? 1 : 0 : b.auto_confirm ? 1 : 0,
+    auto_every: AUTO_EVERY.includes(Number(b.auto_every)) ? Number(b.auto_every) : cur.auto_every ?? 30,
+    auto_delay: b.auto_delay !== void 0 && b.auto_delay !== "" && AUTO_DELAY.includes(Number(b.auto_delay)) ? Number(b.auto_delay) : cur.auto_delay ?? 30,
+    auto_from: hhmm(b.auto_from === void 0 ? cur.auto_from : b.auto_from),
+    auto_to: hhmm(b.auto_to === void 0 ? cur.auto_to : b.auto_to),
     active: b.active === void 0 ? cur.active ?? 1 : b.active ? 1 : 0
   });
   app.post("/api/rzs/accounts", async (c) => {
@@ -17636,6 +17653,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     const cur = await accOf(c.req.param("id"));
     const b = await c.req.json();
     const f = accFields(b, cur);
+    if (!f.auto_from !== !f.auto_to) throw fail(400, "\u0413\u043E\u0434\u0438\u043D\u0438 \u0430\u0432\u0442\u043E\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F: \u0432\u043A\u0430\u0436\u0456\u0442\u044C \u0456 \u043F\u043E\u0447\u0430\u0442\u043E\u043A, \u0456 \u043A\u0456\u043D\u0435\u0446\u044C \u2014 \u0430\u0431\u043E \u0437\u0430\u043B\u0438\u0448\u0442\u0435 \u043E\u0431\u0438\u0434\u0432\u0430 \u043F\u043E\u0440\u043E\u0436\u043D\u0456\u043C\u0438 (\u0446\u0456\u043B\u043E\u0434\u043E\u0431\u043E\u0432\u043E).");
     let token = cur.token;
     const t = String(b.token ?? "").trim();
     if (t && !t.startsWith(MASK) && t !== cur.token) {
@@ -17644,9 +17662,30 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     }
     const pass = b.new_hook_pass ? randomToken(12) : cur.hook_pass;
     await db.run(
-      `UPDATE rzs_accounts SET name = ?, token = ?, price_list_id = ?, crm_office = ?, crm_delivery = ?, crm_site = ?, crm_field1 = ?, notify_inv = ?, notify_ttn = ?, notify_users = ?, active = ?, hook_pass = ? WHERE id = ?`,
-      [f.name || cur.name, token, f.price_list_id, f.crm_office, f.crm_delivery, f.crm_site, f.crm_field1, f.notify_inv, f.notify_ttn, f.notify_users, f.active, pass, cur.id]
+      `UPDATE rzs_accounts SET name = ?, token = ?, price_list_id = ?, crm_office = ?, crm_delivery = ?, crm_site = ?, crm_field1 = ?, notify_inv = ?, notify_ttn = ?, notify_users = ?, active = ?, hook_pass = ?,
+        auto_confirm = ?, auto_every = ?, auto_delay = ?, auto_from = ?, auto_to = ? WHERE id = ?`,
+      [
+        f.name || cur.name,
+        token,
+        f.price_list_id,
+        f.crm_office,
+        f.crm_delivery,
+        f.crm_site,
+        f.crm_field1,
+        f.notify_inv,
+        f.notify_ttn,
+        f.notify_users,
+        f.active,
+        pass,
+        f.auto_confirm,
+        f.auto_every,
+        f.auto_delay,
+        f.auto_from,
+        f.auto_to,
+        cur.id
+      ]
     );
+    if (f.auto_confirm !== (cur.auto_confirm ? 1 : 0)) await logAudit(db, { user: c.get("user"), kind: "rzs", refId: cur.id, action: f.auto_confirm ? "\u0443\u0432\u0456\u043C\u043A\u043D\u0435\u043D\u043E \u0430\u0432\u0442\u043E\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C \u0420\u043E\u0437\u0435\u0442\u043A\u0438" : "\u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E \u0430\u0432\u0442\u043E\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C \u0420\u043E\u0437\u0435\u0442\u043A\u0438", changes: [] });
     if (token !== cur.token) await logAudit(db, { user: c.get("user"), kind: "rzs", refId: cur.id, action: "\u0437\u043C\u0456\u043D\u0435\u043D\u043E \u0442\u043E\u043A\u0435\u043D \u0420\u043E\u0437\u0435\u0442\u043A\u0438", changes: [{ field: "token", from: keyHint2(cur.token), to: keyHint2(token) }] });
     return c.json({ ok: true });
   });
@@ -18113,7 +18152,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
       // Лічильники етапів — одним запитом за той самий період, що й список; ttnwait_at — найстаріша не передана ТТН.
       db.get(`SELECT COUNT(*) AS total, ${Object.entries(STAGE_SQL).map(([k, w]) => `SUM(CASE WHEN ${w} THEN 1 ELSE 0 END) AS ${k}`).join(", ")},
         MIN(CASE WHEN ${STAGE_SQL.ttnwait} THEN o.ttn_at END) AS ttnwait_at FROM rzs_orders o WHERE o.created_at >= ?`, [since]),
-      db.all(`SELECT id, name, synced_at, hook_at, sync_error, sync_error_at FROM rzs_accounts WHERE active = 1`)
+      db.all(`SELECT id, name, synced_at, hook_at, sync_error, sync_error_at, auto_confirm, auto_every, auto_delay, auto_from, auto_to, auto_at FROM rzs_accounts WHERE active = 1`)
     ]);
     const prices = await db.get(`SELECT (SELECT MAX(imported_at) FROM rzs_products) AS imported_at, (SELECT MAX(at) FROM rzs_price_log WHERE field = 'purchase_price') AS changed_at`).catch(() => null);
     const pm = await prodMap(rows);
@@ -18143,11 +18182,13 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
   app.post("/api/rzs/orders/:id/confirm", async (c) => {
     need(c, "retail.edit");
     const r = await orderRow(c.req.param("id"));
-    const a = await accOf(r.account_id);
     const b = await c.req.json().catch(() => ({}));
+    const res = await confirmOrder(r, await accOf(r.account_id), { serials: b.serials || {}, note: `\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432(\u043B\u0430) ${userName8(c.get("user"))}` });
+    return c.json({ ok: true, status: res.status, warnings: res.warnings.map((w) => w.message || String(w)) });
+  });
+  async function confirmOrder(r, a, { serials = {}, note, auto = false }) {
     if (!["new", "updated", "confirmed"].includes(r.status)) throw fail(400, `\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \xAB${RZS_STATUS[r.status] || r.status}\xBB \u2014 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0438 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430.`);
     const o = publicOrder(r);
-    const serials = b.serials || {};
     const products = o.products.map((p) => {
       const sn = (Array.isArray(serials[p.supplierCode]) ? serials[p.supplierCode] : String(serials[p.supplierCode] || "").split(/[\s,;]+/)).map((x) => String(x).trim()).filter(Boolean);
       if (r.sn_required && sn.length !== p.quantity) throw fail(400, `\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u0432\u0438\u043C\u0430\u0433\u0430\u0454 \u0441\u0435\u0440\u0456\u0439\u043D\u0456 \u043D\u043E\u043C\u0435\u0440\u0438: \xAB${p.name || p.supplierCode}\xBB \u2014 ${p.quantity} \u0448\u0442.`);
@@ -18157,11 +18198,82 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     const sent = new Map(products.map((p) => [p.supplierCode, p]));
     const confirmed = JSON.parse(r.products || "[]").map((x) => ({ ...x, ...sent.get(String(x.supplierCode)) }));
     await db.run(
-      `UPDATE rzs_orders SET status = ?, products = ?, confirmed_at = COALESCE(NULLIF(confirmed_at, ''), ?), note = ? WHERE id = ?`,
-      [res.status || "confirmed", JSON.stringify(confirmed), nowIso(), `\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432(\u043B\u0430) ${userName8(c.get("user"))}`, r.id]
+      `UPDATE rzs_orders SET status = ?, products = ?, confirmed_at = COALESCE(NULLIF(confirmed_at, ''), ?), note = ?, auto_at = ?, auto_error = '' WHERE id = ?`,
+      [res.status || "confirmed", JSON.stringify(confirmed), nowIso(), note, auto ? nowIso() : r.auto_at || "", r.id]
     );
-    return c.json({ ok: true, status: res.status, warnings: res.warnings.map((w) => w.message || String(w)) });
-  });
+    return res;
+  }
+  const manualWhy = (r, o) => {
+    if (r.status === "updated") return "\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0437\u043C\u0456\u043D\u0438\u043B\u043E\u0441\u044F \u043F\u0456\u0441\u043B\u044F \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043D\u044F \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0439\u043E\u0433\u043E";
+    if (r.sn_required) return "\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u0432\u0438\u043C\u0430\u0433\u0430\u0454 \u0441\u0435\u0440\u0456\u0439\u043D\u0456 \u043D\u043E\u043C\u0435\u0440\u0438";
+    if (!o.products.length || o.products.some((p2) => !(p2.quantity > 0))) return "\u043D\u0435\u043C\u0430\u0454 \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u0430\u0431\u043E \u043A\u0456\u043B\u044C\u043A\u043E\u0441\u0442\u0456";
+    const p = o.products.find((x) => !x.product_id);
+    return p ? `\u0442\u043E\u0432\u0430\u0440 ${p.supplierCode} \u043D\u0435 \u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u043D\u043E \u0434\u043E LP-CRM (\xAB\u0420\u0456\u0442\u0435\u0439\u043B \u2192 \u0422\u043E\u0432\u0430\u0440\u0438\xBB)` : "";
+  };
+  async function autoConfirm() {
+    const accs = await db.all(`SELECT * FROM rzs_accounts WHERE active = 1 AND auto_confirm = 1`);
+    if (!accs.length) return { skipped: "\u0430\u0432\u0442\u043E\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E" };
+    const out = { confirmed: 0, manual: 0, failed: 0 };
+    for (const a of accs) {
+      const now = Date.now();
+      const time = rzsDateTime(new Date(now)).slice(11, 16);
+      if (!autoInHours(time, a.auto_from, a.auto_to)) {
+        out.skipped = "\u043F\u043E\u0437\u0430 \u0433\u043E\u0434\u0438\u043D\u0430\u043C\u0438 \u0440\u043E\u0431\u043E\u0442\u0438";
+        continue;
+      }
+      const claim = await db.run(
+        `UPDATE rzs_accounts SET auto_at = ? WHERE id = ? AND auto_confirm = 1 AND COALESCE(auto_at, '') < ?`,
+        [new Date(now).toISOString(), a.id, new Date(now - (a.auto_every || 30) * 6e4 + 6e4).toISOString()]
+      );
+      if (!claim.changes) {
+        out.fresh = true;
+        continue;
+      }
+      try {
+        await syncAccount(a, { days: AUTO_DAYS });
+      } catch (e) {
+        if (e.pending) await db.run(`UPDATE rzs_accounts SET auto_at = '' WHERE id = ?`, [a.id]);
+        out.error = String(e.message || e).slice(0, 200);
+        continue;
+      }
+      const rows = await db.all(
+        `SELECT * FROM rzs_orders WHERE account_id = ? AND status IN ('new', 'updated') AND created_at >= ? AND created_at <= ? ORDER BY auto_error != '', created_at LIMIT 100`,
+        [a.id, rzsDateTime(new Date(now - AUTO_DAYS * 864e5)), rzsDateTime(new Date(now - (a.auto_delay ?? 30) * 6e4))]
+      );
+      const pm = await prodMap(rows);
+      const st = [];
+      const mark = (r, why) => {
+        if (r.auto_error !== why) st.push([`UPDATE rzs_orders SET auto_error = ? WHERE id = ?`, [why, r.id]]);
+      };
+      const todo = [];
+      for (const r of rows) {
+        const why = manualWhy(r, publicOrder(r, pm));
+        if (why) {
+          out.manual++;
+          mark(r, `\u041F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u044C\u0442\u0435 \u0432\u0440\u0443\u0447\u043D\u0443: ${why}.`);
+        } else todo.push(r);
+      }
+      for (const r of todo.slice(0, AUTO_MAX)) {
+        try {
+          if (out.confirmed || out.failed) await new Promise((res) => setTimeout(res, PAGE_PAUSE_MS));
+          await confirmOrder(r, a, { note: "\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u043E", auto: true });
+          out.confirmed++;
+        } catch (e) {
+          if (e.pending) {
+            await db.run(`UPDATE rzs_accounts SET auto_at = '' WHERE id = ?`, [a.id]);
+            break;
+          }
+          out.failed++;
+          mark(r, `\u0410\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u043E \u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E: ${String(e.message || e).slice(0, 250)}`);
+          if ([401, 429].includes(e.rzsStatus) || e.status >= 500) break;
+        }
+      }
+      if (todo.slice(AUTO_MAX).some((r) => !r.auto_error) && !out.failed) await db.run(`UPDATE rzs_accounts SET auto_at = '' WHERE id = ?`, [a.id]);
+      if (st.length) await db.batch(st);
+    }
+    return out;
+  }
+  onCron("rzsconfirm", "\u0420\u043E\u0437\u0435\u0442\u043A\u0430 (\u0440\u0456\u0442\u0435\u0439\u043B): \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u043D\u043E\u0432\u0438\u0445 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C", autoConfirm);
   function seatsFor(o) {
     const seats = [];
     const missing = [];
@@ -26874,7 +26986,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "ce881c5bbed5" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "63f872763c2b" : "dev" }, 200, { "Cache-Control": "no-store" }));
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);
@@ -28374,7 +28486,7 @@ var schema12 = {
 // src/modules/retail/schema.js
 var schema13 = {
   name: "retail",
-  version: 9,
+  version: 10,
   tables: [
     // Кабінети постачальника Розетки: токен (JWT) бачить лише сервер; прайс і параметри передачі замовлень у LP-CRM.
     `CREATE TABLE IF NOT EXISTS rzs_accounts (
@@ -28486,7 +28598,17 @@ var schema13 = {
     ["rzs_orders", "ret_got_at", "TEXT DEFAULT ''"],
     ["rzs_orders", "ret_manual", "INTEGER DEFAULT 0"],
     // ТТН у замовленні LP-CRM (поле ТТН, не статус): контроль «передано на відправку» — має збігатися з ТТН Розетки.
-    ["rzs_orders", "crm_ttn", "TEXT DEFAULT ''"]
+    ["rzs_orders", "crm_ttn", "TEXT DEFAULT ''"],
+    // Автоматичне підтвердження нових замовлень: увімкнено, кожні скільки хвилин, вік замовлення (хв), години роботи
+    // («08:00», порожньо — цілодобово), останній запуск. У замовленні — коли підтверджено автоматично і чому не вдалося.
+    ["rzs_accounts", "auto_confirm", "INTEGER DEFAULT 0"],
+    ["rzs_accounts", "auto_every", "INTEGER DEFAULT 30"],
+    ["rzs_accounts", "auto_delay", "INTEGER DEFAULT 30"],
+    ["rzs_accounts", "auto_from", "TEXT DEFAULT ''"],
+    ["rzs_accounts", "auto_to", "TEXT DEFAULT ''"],
+    ["rzs_accounts", "auto_at", "TEXT DEFAULT ''"],
+    ["rzs_orders", "auto_at", "TEXT DEFAULT ''"],
+    ["rzs_orders", "auto_error", "TEXT DEFAULT ''"]
   ]
 };
 
