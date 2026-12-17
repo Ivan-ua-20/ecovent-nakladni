@@ -75,6 +75,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Етапи замовлення — строго по черзі: 1 підтвердити → 2 Розетка звіряє документи (ЮЗД) → 3 ТТН → 4 маркування і LP-CRM.
 // blockedWhy(o, дія) — чому дію зараз не можна (порожньо — можна).
 const UZD_OK = ['verified', 'skipped'];
+// Автопідтвердження: опис розкладу й позначка в замовленні.
+const autoText = (a) => `кожні ${a.auto_every} хв${a.auto_delay ? `, замовлення старші за ${a.auto_delay} хв` : ''}${a.auto_from && a.auto_to ? `, з ${a.auto_from} до ${a.auto_to}` : ', цілодобово'}`;
+const autoNote = (o) => (o.auto_error && ['new', 'updated'].includes(o.status) ? `<div class="small" style="color:var(--bad);max-width:240px">${esc(o.auto_error)}</div>`
+  : o.auto_at ? `<div class="small muted">підтверджено автоматично ${esc(fmtDateTime(o.auto_at))}</div>` : '');
 const isConfirmed = (o) => !['new', 'updated', 'deleted'].includes(o.status);
 function blockedWhy(o, k) {
   if (o.status === 'deleted') return 'замовлення видалене';
@@ -145,7 +149,7 @@ export function createRetailPages(ctx) {
       <div class="head-row"><h2>${ctl ? 'Розетка — контроль LP-CRM' : 'Розетка — замовлення'}</h2><div class="btn-row">${can('retail.edit') ? '<button class="btn" id="rzFind" title="Знайти за ТТН замовлення, які вже є в LP-CRM, і прив’язати">🔗 Знайти в LP-CRM</button>' : ''}<button class="btn primary" id="rzSync">Оновити з Розетки</button></div></div>
       ${accounts.length ? `<div class="small muted" style="margin-bottom:10px">${lastSync ? `Оновлено: ${esc(fmtDateTime(lastSync))}` : 'Ще не оновлювалось'}${lastHook ? ` · вебхук Розетки: ${esc(fmtDateTime(lastHook))}` : ' · вебхук ще не надходив'}
         · ціни товарів: ${pr.imported_at ? `файл завантажено ${esc(fmtDateTime(pr.imported_at))}` : 'файл ще не завантажували'}${pr.changed_at ? `, остання зміна ціни ${esc(fmtDateTime(pr.changed_at))}` : ''}${can('refs.edit') ? ' (<a href="#/rzpricelog">журнал</a>)' : ''}</div>
-        ${accounts.filter((a) => a.sync_error).map((a) => `<div class="alert warn small" style="margin-bottom:10px">⚠️ Останнє оновлення з Розетки${accounts.length > 1 ? ` («${esc(a.name)}»)` : ''} не вдалося${a.sync_error_at ? ` (${esc(fmtDateTime(a.sync_error_at))})` : ''}: ${esc(a.sync_error)}. Натисніть «Оновити з Розетки» ще раз.</div>`).join('')}`
+        ${accounts.filter((a) => a.auto_confirm).map((a) => `<div class="small muted" style="margin-bottom:10px">✅ Автопідтвердження${accounts.length > 1 ? ` («${esc(a.name)}»)` : ''}: ${esc(autoText(a))}${a.auto_at ? ` · останній запуск ${esc(fmtDateTime(a.auto_at))}` : ''}</div>`).join('')}${accounts.filter((a) => a.sync_error).map((a) => `<div class="alert warn small" style="margin-bottom:10px">⚠️ Останнє оновлення з Розетки${accounts.length > 1 ? ` («${esc(a.name)}»)` : ''} не вдалося${a.sync_error_at ? ` (${esc(fmtDateTime(a.sync_error_at))})` : ''}: ${esc(a.sync_error)}. Натисніть «Оновити з Розетки» ще раз.</div>`).join('')}`
         : `<div class="alert warn" style="margin-bottom:12px">Кабінет постачальника Розетки ще не підключено${can('api') ? ' — «Налаштування Розетки»' : ' — зверніться до адміністратора'}.</div>`}
       ${fpLayout(`${fpGroup('Пошук', `<input id="rzQ" type="search" placeholder="№ Розетки, клієнт, телефон, ТТН, рахунок" value="${esc(filter.q)}" aria-label="Пошук замовлення">`)}
         ${fpGroup('Етапи', Object.entries(VIEWS).filter(([k]) => !RET_VIEWS.includes(k) && k !== 'ctl').map(([k, v]) => { const n = k ? stages[k] : stages.total; return fpBtn(`<span>${esc(v)}</span>${fpN(n)}`, filter.view === k, `data-v="${k}"${k === 'ttnwait' && n ? ' data-alarm="1"' : ''}`); }).join(''))}
@@ -171,7 +175,7 @@ export function createRetailPages(ctx) {
           <td>${esc(o.customer)}${cp(o.customer, 'ПІБ')}<div class="small muted">${esc(o.city || '')}${o.city && o.phone ? ' · ' : ''}${esc(o.phone || '')}${cp(o.phone, 'телефон')}</div></td>
           <td class="small hide-m">${o.products.map((p) => `${esc(p.name || p.supplierCode)} × ${p.quantity}`).join('<br>')}</td>
           <td class="r nowrap">${o.cod ? money(o.cod) : '—'}</td>
-          <td><span class="badge ${ST_CLS[o.status] || ''}">${esc(o.status_name)}</span>${o.uzd_name ? `<div><span class="badge ${UZD_CLS[o.uzd_status] || ''}">${esc(o.uzd_name)}</span></div>` : ''}</td>
+          <td><span class="badge ${ST_CLS[o.status] || ''}">${esc(o.status_name)}</span>${o.uzd_name ? `<div><span class="badge ${UZD_CLS[o.uzd_status] || ''}">${esc(o.uzd_name)}</span></div>` : ''}${autoNote(o)}</td>
           <td class="small" style="min-width:170px;max-width:250px">${o.ttn ? `<b class="nowrap">${esc(o.ttn)}</b>${cp(o.ttn, 'ТТН')}${o.tracking_status ? `<div class="muted">${esc(o.tracking_status)}</div>` : ''}` : '—'}${retTtn(o) || isRet(o) ? `<div class="badge ${o.ret_got_at ? 'ok' : 'bad'}">${o.ret_got_at ? '✅ повернення отримано' : '↩ повернення'}${retTtn(o) ? ` ${esc(retTtn(o))}` : ''}</div>${cp(retTtn(o), 'ТТН повернення')}${o.ret_status ? `<div class="muted">${esc(o.ret_status)}</div>` : ''}` : ''}</td>
           <td class="small">${ttnAtCell(o)}</td>
           <td class="small nowrap">${o.invoice_no ?`<b>${esc(o.invoice_no)}</b>${cp(o.invoice_no, '№ рахунку')}` : '<span class="muted">—</span>'}</td>
@@ -363,7 +367,7 @@ export function createRetailPages(ctx) {
             <div class="small">LP-CRM: ${o.crm_id ? `№ <b>${esc(o.crm_id)}</b>${cp(o.crm_id, '№ LP-CRM')}` : o.crm_code ? 'передано' : '—'}${o.crm_status ? ` · ${esc(o.crm_status)}` : ''}</div>
             ${edit ? `<div class="btn-row" style="margin-top:4px"><input id="omCrmNo" value="${esc(o.crm_id || '')}" placeholder="№ замовлення в LP-CRM" inputmode="numeric" style="max-width:170px" aria-label="Номер замовлення в LP-CRM">
               <button type="button" class="btn sm" id="omLink">${o.crm_id || o.crm_code ? 'Змінити' : '🔗 Прив’язати'}</button>${o.crm_id || o.crm_code ? '<button type="button" class="btn sm danger" id="omUnlink">Відв’язати</button>' : ''}</div>` : ''}
-            ${o.note ? `<div class="small muted">${esc(o.note)}</div>` : ''}</div></div>
+            ${autoNote(o)}${o.note ? `<div class="small muted">${esc(o.note)}</div>` : ''}</div></div>
         <table class="list"><thead><tr><th>Товар</th><th class="r">К-сть</th><th class="r">Ціна закупівлі</th><th>Товар LP-CRM</th>${o.sn_required ? '<th>Серійні номери</th>' : ''}</tr></thead><tbody>
           ${o.products.map((p) => `<tr><td>${esc(p.name || '—')}${cp(p.name, 'назву товару')}<div class="small muted">арт. ${esc(p.supplierCode)}${cp(p.supplierCode, 'артикул')}${p.rzCode ? ` · код Розетки ${esc(p.rzCode)}` : ''}</div></td>
             <td class="r">${p.quantity}${p.confirmedQuantity != null && p.confirmedQuantity !== p.quantity ? `<div class="small muted">підтв. ${p.confirmedQuantity}</div>` : ''}</td>
@@ -566,6 +570,7 @@ export function createRetailPages(ctx) {
             ['Доставка LP-CRM', esc(a.crm_delivery || '—')],
             ['Оновлено з Розетки', a.synced_at ? esc(fmtDateTime(a.synced_at)) : '—'],
             ['Вебхук', a.hook_at ? esc(fmtDateTime(a.hook_at)) : 'ще не надходив'],
+            ['Автопідтвердження', a.auto_confirm ? esc(autoText(a)) : 'вимкнено'],
             ['🔔 Telegram', `${[a.notify_inv ? 'з’явився рахунок' : '', a.notify_ttn ? 'можна створити ТТН' : ''].filter(Boolean).join(', ') || 'вимкнено'}${(a.notify_inv || a.notify_ttn) ? ` → ${a.notify_users.length ? `${a.notify_users.length} корист.` : 'власник і адміністратори'}` : ''}`],
           ].map(([k, v]) => `<div class="an7-kv small"><span>${k}</span><b>${v}</b></div>`).join('')}</div>
           <div class="f"><span>Вебхук для Кабінету Розетки (Налаштування → Вебхуки)</span>
@@ -585,6 +590,14 @@ export function createRetailPages(ctx) {
           <div class="grid2"><label class="f"><span>ID доставки в LP-CRM (Нова пошта — 1)</span><input name="crm_delivery" value="${esc(a?.crm_delivery ?? '1')}" inputmode="numeric"></label>
             <label class="f"><span>Сайт-джерело в LP-CRM</span><input name="crm_site" value="${esc(a?.crm_site || '')}" placeholder="rozetka.com.ua"></label></div>
           <label class="f"><span>«Додаткове поле 1» в LP-CRM</span><input name="crm_field1" value="${esc(a ? a.crm_field1 ?? '' : 'Riteil(Rozetka)')}" placeholder="Riteil(Rozetka)"><span class="small muted">Заповнюється в кожному замовленні Розетки, переданому в LP-CRM (порожньо — не заповнювати).</span></label>
+          ${a ? `<fieldset class="card form-stack" style="margin:0"><legend class="small"><b>✅ Автоматичне підтвердження</b></legend>
+            <label class="check"><input type="checkbox" name="auto_confirm" ${a.auto_confirm ? 'checked' : ''}> Підтверджувати нові замовлення автоматично («Нове» → «Підтверджене», повна кількість)</label>
+            <div class="grid2"><label class="f"><span>Як часто</span><select name="auto_every">${[[15, 'кожні 15 хв'], [30, 'кожні 30 хв'], [60, 'щогодини'], [120, 'кожні 2 години']].map(([v, t]) => `<option value="${v}" ${a.auto_every === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+              <label class="f"><span>Лише замовлення, старші за</span><select name="auto_delay">${[[0, 'одразу'], [15, '15 хв'], [30, '30 хв'], [60, '1 годину'], [120, '2 години']].map(([v, t]) => `<option value="${v}" ${a.auto_delay === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+              <label class="f"><span>Працює з (порожньо — цілодобово)</span><input type="time" name="auto_from" value="${esc(a.auto_from)}"></label>
+              <label class="f"><span>до</span><input type="time" name="auto_to" value="${esc(a.auto_to)}"></label></div>
+            <div class="small muted">Наявність товару портал не перевіряє. Менеджер підтверджує сам: «Оновлені» замовлення, із серійними номерами і з товаром, не прив'язаним до LP-CRM.</div>
+          </fieldset>` : ''}
           <fieldset class="card form-stack" style="margin:0"><legend class="small"><b>🔔 Сповіщення в Telegram-бот</b></legend>
             <label class="check"><input type="checkbox" name="notify_inv" ${a?.notify_inv ? 'checked' : ''}> З’явився вхідний рахунок (Вчасно) — після підтвердження замовлення</label>
             <label class="check"><input type="checkbox" name="notify_ttn" ${a?.notify_ttn ? 'checked' : ''}> Можна створювати ТТН — документи звірено (ЮЗД)</label>
@@ -596,7 +609,7 @@ export function createRetailPages(ctx) {
       $('#raSave', m.el).onclick = async (e) => {
         const f = $('#raF', m.el);
         const d = Object.fromEntries(new FormData(f));
-        if (a) { d.active = f.active.checked; d.new_hook_pass = f.new_hook_pass.checked; }
+        if (a) { d.active = f.active.checked; d.new_hook_pass = f.new_hook_pass.checked; d.auto_confirm = f.auto_confirm.checked; }
         d.notify_inv = f.notify_inv.checked;
         d.notify_ttn = f.notify_ttn.checked;
         d.notify_users = $$('[name=nu]', m.el).filter((x) => x.checked).map((x) => Number(x.value));

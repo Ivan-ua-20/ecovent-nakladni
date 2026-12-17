@@ -23,6 +23,14 @@ const SYNC_DAYS = 14;
 const SYNC_PAGES = 8; // по 50 замовлень; решта — наступним зверненням
 const SYNC_GAP_MS = 2 * 60 * 1000;
 const PAGE_PAUSE_MS = 700;
+// Автопідтвердження: за скільки днів беремо нові замовлення, скільки за один запуск, дозволені інтервали (хв).
+const AUTO_DAYS = 3;
+const AUTO_MAX = 10;
+const AUTO_EVERY = [15, 30, 60, 120];
+const AUTO_DELAY = [0, 15, 30, 60, 120];
+const hhmm = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? String(v) : '');
+// Чи в межах годин роботи (Київ); from > to — через північ.
+export const autoInHours = (time, from, to) => (!from || !to || from === to ? true : from < to ? time >= from && time < to : time >= from || time < to);
 const keyHint = (k) => (k ? `${MASK}${String(k).slice(-4)}` : '');
 const newCode = () => `${Math.round(Date.now() / 100)}${String(Math.floor(10000 + Math.random() * 90000))}`;
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
@@ -49,6 +57,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
   const publicAcc = (a, origin = '') => ({
     id: a.id, name: a.name, token: keyHint(a.token), price_list_id: a.price_list_id, crm_office: a.crm_office, crm_delivery: a.crm_delivery,
     crm_site: a.crm_site, crm_field1: a.crm_field1 ?? '', sync_error: a.sync_error || '', sync_error_at: a.sync_error_at || '', notify_inv: !!a.notify_inv, notify_ttn: !!a.notify_ttn, notify_users: (() => { try { return JSON.parse(a.notify_users || '[]'); } catch { return []; } })(), active: a.active, synced_at: a.synced_at, hook_at: a.hook_at,
+    auto_confirm: !!a.auto_confirm, auto_every: a.auto_every ?? 30, auto_delay: a.auto_delay ?? 30, auto_from: a.auto_from || '', auto_to: a.auto_to || '', auto_at: a.auto_at || '',
     hook: { url: origin ? `${origin}/api/rzs/hook/${a.id}` : '', user: a.hook_user, pass: a.hook_pass },
   });
   const accOf = async (id) => {
@@ -77,6 +86,11 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     notify_inv: b.notify_inv === undefined ? (cur.notify_inv ? 1 : 0) : (b.notify_inv ? 1 : 0),
     notify_ttn: b.notify_ttn === undefined ? (cur.notify_ttn ? 1 : 0) : (b.notify_ttn ? 1 : 0),
     notify_users: b.notify_users === undefined ? (cur.notify_users || '') : JSON.stringify((Array.isArray(b.notify_users) ? b.notify_users : []).map(Number).filter((x) => x > 0).slice(0, 50)),
+    auto_confirm: b.auto_confirm === undefined ? (cur.auto_confirm ? 1 : 0) : (b.auto_confirm ? 1 : 0),
+    auto_every: AUTO_EVERY.includes(Number(b.auto_every)) ? Number(b.auto_every) : (cur.auto_every ?? 30),
+    auto_delay: b.auto_delay !== undefined && b.auto_delay !== '' && AUTO_DELAY.includes(Number(b.auto_delay)) ? Number(b.auto_delay) : (cur.auto_delay ?? 30),
+    auto_from: hhmm(b.auto_from === undefined ? cur.auto_from : b.auto_from),
+    auto_to: hhmm(b.auto_to === undefined ? cur.auto_to : b.auto_to),
     active: b.active === undefined ? (cur.active ?? 1) : (b.active ? 1 : 0),
   });
   app.post('/api/rzs/accounts', async (c) => {
@@ -96,6 +110,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     const cur = await accOf(c.req.param('id'));
     const b = await c.req.json();
     const f = accFields(b, cur);
+    if (!f.auto_from !== !f.auto_to) throw fail(400, 'Години автопідтвердження: вкажіть і початок, і кінець — або залиште обидва порожніми (цілодобово).');
     let token = cur.token;
     const t = String(b.token ?? '').trim();
     if (t && !t.startsWith(MASK) && t !== cur.token) {
@@ -103,8 +118,11 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
       token = t;
     }
     const pass = b.new_hook_pass ? randomToken(12) : cur.hook_pass;
-    await db.run(`UPDATE rzs_accounts SET name = ?, token = ?, price_list_id = ?, crm_office = ?, crm_delivery = ?, crm_site = ?, crm_field1 = ?, notify_inv = ?, notify_ttn = ?, notify_users = ?, active = ?, hook_pass = ? WHERE id = ?`,
-      [f.name || cur.name, token, f.price_list_id, f.crm_office, f.crm_delivery, f.crm_site, f.crm_field1, f.notify_inv, f.notify_ttn, f.notify_users, f.active, pass, cur.id]);
+    await db.run(`UPDATE rzs_accounts SET name = ?, token = ?, price_list_id = ?, crm_office = ?, crm_delivery = ?, crm_site = ?, crm_field1 = ?, notify_inv = ?, notify_ttn = ?, notify_users = ?, active = ?, hook_pass = ?,
+        auto_confirm = ?, auto_every = ?, auto_delay = ?, auto_from = ?, auto_to = ? WHERE id = ?`,
+      [f.name || cur.name, token, f.price_list_id, f.crm_office, f.crm_delivery, f.crm_site, f.crm_field1, f.notify_inv, f.notify_ttn, f.notify_users, f.active, pass,
+        f.auto_confirm, f.auto_every, f.auto_delay, f.auto_from, f.auto_to, cur.id]);
+    if (f.auto_confirm !== (cur.auto_confirm ? 1 : 0)) await logAudit(db, { user: c.get('user'), kind: 'rzs', refId: cur.id, action: f.auto_confirm ? 'увімкнено автопідтвердження замовлень Розетки' : 'вимкнено автопідтвердження замовлень Розетки', changes: [] });
     if (token !== cur.token) await logAudit(db, { user: c.get('user'), kind: 'rzs', refId: cur.id, action: 'змінено токен Розетки', changes: [{ field: 'token', from: keyHint(cur.token), to: keyHint(token) }] });
     return c.json({ ok: true });
   });
@@ -494,7 +512,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
       // Лічильники етапів — одним запитом за той самий період, що й список; ttnwait_at — найстаріша не передана ТТН.
       db.get(`SELECT COUNT(*) AS total, ${Object.entries(STAGE_SQL).map(([k, w]) => `SUM(CASE WHEN ${w} THEN 1 ELSE 0 END) AS ${k}`).join(', ')},
         MIN(CASE WHEN ${STAGE_SQL.ttnwait} THEN o.ttn_at END) AS ttnwait_at FROM rzs_orders o WHERE o.created_at >= ?`, [since]),
-      db.all(`SELECT id, name, synced_at, hook_at, sync_error, sync_error_at FROM rzs_accounts WHERE active = 1`),
+      db.all(`SELECT id, name, synced_at, hook_at, sync_error, sync_error_at, auto_confirm, auto_every, auto_delay, auto_from, auto_to, auto_at FROM rzs_accounts WHERE active = 1`),
     ]);
     const prices = await db.get(`SELECT (SELECT MAX(imported_at) FROM rzs_products) AS imported_at, (SELECT MAX(at) FROM rzs_price_log WHERE field = 'purchase_price') AS changed_at`).catch(() => null);
     const pm = await prodMap(rows);
@@ -522,11 +540,13 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
   app.post('/api/rzs/orders/:id/confirm', async (c) => {
     need(c, 'retail.edit');
     const r = await orderRow(c.req.param('id'));
-    const a = await accOf(r.account_id);
     const b = await c.req.json().catch(() => ({}));
+    const res = await confirmOrder(r, await accOf(r.account_id), { serials: b.serials || {}, note: `підтвердив(ла) ${userName(c.get('user'))}` });
+    return c.json({ ok: true, status: res.status, warnings: res.warnings.map((w) => w.message || String(w)) });
+  });
+  async function confirmOrder(r, a, { serials = {}, note, auto = false }) {
     if (!['new', 'updated', 'confirmed'].includes(r.status)) throw fail(400, `Замовлення «${RZS_STATUS[r.status] || r.status}» — підтвердити не можна.`);
     const o = publicOrder(r);
-    const serials = b.serials || {};
     const products = o.products.map((p) => {
       const sn = (Array.isArray(serials[p.supplierCode]) ? serials[p.supplierCode] : String(serials[p.supplierCode] || '').split(/[\s,;]+/)).map((x) => String(x).trim()).filter(Boolean);
       if (r.sn_required && sn.length !== p.quantity) throw fail(400, `Розетка вимагає серійні номери: «${p.name || p.supplierCode}» — ${p.quantity} шт.`);
@@ -536,10 +556,62 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     // Без повторного читання замовлення: Розетка обмежує частоту запитів, а групове підтвердження й так іде одне за одним.
     const sent = new Map(products.map((p) => [p.supplierCode, p]));
     const confirmed = JSON.parse(r.products || '[]').map((x) => ({ ...x, ...sent.get(String(x.supplierCode)) }));
-    await db.run(`UPDATE rzs_orders SET status = ?, products = ?, confirmed_at = COALESCE(NULLIF(confirmed_at, ''), ?), note = ? WHERE id = ?`,
-      [res.status || 'confirmed', JSON.stringify(confirmed), nowIso(), `підтвердив(ла) ${userName(c.get('user'))}`, r.id]);
-    return c.json({ ok: true, status: res.status, warnings: res.warnings.map((w) => w.message || String(w)) });
-  });
+    await db.run(`UPDATE rzs_orders SET status = ?, products = ?, confirmed_at = COALESCE(NULLIF(confirmed_at, ''), ?), note = ?, auto_at = ?, auto_error = '' WHERE id = ?`,
+      [res.status || 'confirmed', JSON.stringify(confirmed), nowIso(), note, auto ? nowIso() : r.auto_at || '', r.id]);
+    return res;
+  }
+
+  // ---------- автоматичне підтвердження нових замовлень (вмикається в налаштуваннях кабінету, типово вимкнено) ----------
+  // Чому замовлення має підтвердити менеджер (порожньо — можна автоматично).
+  const manualWhy = (r, o) => {
+    if (r.status === 'updated') return 'замовлення змінилося після створення — перевірте його';
+    if (r.sn_required) return 'Розетка вимагає серійні номери';
+    if (!o.products.length || o.products.some((p) => !(p.quantity > 0))) return 'немає товарів або кількості';
+    const p = o.products.find((x) => !x.product_id);
+    return p ? `товар ${p.supplierCode} не прив'язано до LP-CRM («Рітейл → Товари»)` : '';
+  };
+  async function autoConfirm() {
+    const accs = await db.all(`SELECT * FROM rzs_accounts WHERE active = 1 AND auto_confirm = 1`);
+    if (!accs.length) return { skipped: 'автопідтвердження вимкнено' };
+    const out = { confirmed: 0, manual: 0, failed: 0 };
+    for (const a of accs) {
+      const now = Date.now();
+      const time = rzsDateTime(new Date(now)).slice(11, 16);
+      if (!autoInHours(time, a.auto_from, a.auto_to)) { out.skipped = 'поза годинами роботи'; continue; }
+      const claim = await db.run(`UPDATE rzs_accounts SET auto_at = ? WHERE id = ? AND auto_confirm = 1 AND COALESCE(auto_at, '') < ?`,
+        [new Date(now).toISOString(), a.id, new Date(now - (a.auto_every || 30) * 60e3 + 60e3).toISOString()]);
+      if (!claim.changes) { out.fresh = true; continue; }
+      // Спершу свіжі статуси з Розетки: скасоване чи вже підтверджене не чіпаємо. Не вдалося оновити — нічого не підтверджуємо.
+      try { await syncAccount(a, { days: AUTO_DAYS }); } catch (e) { if (e.pending) await db.run(`UPDATE rzs_accounts SET auto_at = '' WHERE id = ?`, [a.id]); out.error = String(e.message || e).slice(0, 200); continue; }
+      const rows = await db.all(`SELECT * FROM rzs_orders WHERE account_id = ? AND status IN ('new', 'updated') AND created_at >= ? AND created_at <= ? ORDER BY auto_error != '', created_at LIMIT 100`,
+        [a.id, rzsDateTime(new Date(now - AUTO_DAYS * 86400e3)), rzsDateTime(new Date(now - (a.auto_delay ?? 30) * 60e3))]);
+      const pm = await prodMap(rows);
+      const st = [];
+      const mark = (r, why) => { if (r.auto_error !== why) st.push([`UPDATE rzs_orders SET auto_error = ? WHERE id = ?`, [why, r.id]]); };
+      const todo = [];
+      for (const r of rows) {
+        const why = manualWhy(r, publicOrder(r, pm));
+        if (why) { out.manual++; mark(r, `Підтвердьте вручну: ${why}.`); } else todo.push(r);
+      }
+      for (const r of todo.slice(0, AUTO_MAX)) {
+        try {
+          if (out.confirmed || out.failed) await new Promise((res) => setTimeout(res, PAGE_PAUSE_MS)); // Розетка обмежує частоту запитів
+          await confirmOrder(r, a, { note: 'підтверджено автоматично', auto: true });
+          out.confirmed++;
+        } catch (e) {
+          if (e.pending) { await db.run(`UPDATE rzs_accounts SET auto_at = '' WHERE id = ?`, [a.id]); break; }
+          out.failed++;
+          mark(r, `Автоматично не підтверджено: ${String(e.message || e).slice(0, 250)}`);
+          if ([401, 429].includes(e.rzsStatus) || e.status >= 500) break; // токен, ліміт або збій Розетки — решта наступного разу
+        }
+      }
+      // Не вмістилися ще не пробувані — наступний запуск розкладу продовжить, не чекаючи інтервалу.
+      if (todo.slice(AUTO_MAX).some((r) => !r.auto_error) && !out.failed) await db.run(`UPDATE rzs_accounts SET auto_at = '' WHERE id = ?`, [a.id]);
+      if (st.length) await db.batch(st);
+    }
+    return out;
+  }
+  onCron('rzsconfirm', 'Розетка (рітейл): автоматичне підтвердження нових замовлень', autoConfirm);
 
   // Місця для ТТН: на одиницю товару — свої габарити товару (якщо задані) або з каталогу Розетки; × кількість.
   function seatsFor(o) {
