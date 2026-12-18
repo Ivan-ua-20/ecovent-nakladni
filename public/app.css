@@ -841,6 +841,12 @@ div.ret-v { display: flex; }
 .an7-per[data-alarm].on { box-shadow: inset 0 0 0 1px var(--bad); }
 .rz-wait { display: inline-block; margin-top: 3px; font-size: 12px; font-weight: 700; color: #fff; background: var(--bad); border-radius: 6px; padding: 2px 7px; white-space: nowrap; }
 .rz-wait.hot { background: #7f1d1d; }
+/* Замовлення Розетки: усе вміщається без прокрутки вбік */
+table.rz-list th, table.rz-list td { padding: 9px 8px; overflow-wrap: break-word; }
+@media (min-width: 761px) { table.rz-list td { vertical-align: top; } }
+table.rz-list .badge { white-space: normal; border-radius: 8px; }
+.rz-crm { font-size: 14px; white-space: nowrap; }
+.rz-cod, .rz-ttn-at { margin-top: 3px; }
 table.list tr.rz-late td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
 @media (max-width: 900px) { .ret-f select, .ret-f input, .ret-q input, .ret-f input[type=date] { width: 100%; } .ret-f { flex: 1 1 140px; } .ret-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .ret-tabs::-webkit-scrollbar { display: none; } .ret-tab { white-space: nowrap; } }
 
