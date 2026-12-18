@@ -25,6 +25,7 @@ import { mountMarket } from './modules/market/index.js';
 import { mountChecks } from './modules/checks/index.js';
 import { mountTelephony } from './modules/telephony/index.js';
 import { mountMcp } from './modules/mcp/index.js';
+import { mountActivity } from './modules/activity/index.js';
 
 // shared — стан, що живе довше за одне звернення (на Cloudflare застосунок створюється на кожен запит,
 // а об'єкт shared з pages-entry.js — один на ізолят): мітка останньої чистки, кеш чеків, замок синхронізації.
@@ -116,6 +117,7 @@ export function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infi
   // Версія сайту (відбиток public/, задається під час збірки): браузер перевіряє її й після викладки оновлює сторінку.
   // Без входу — шлях /api/public/ відкритий. Без збірки (тести, npm run dev) — 'dev'.
   app.get('/api/public/version', (c) => c.json({ v: typeof __SITE_VERSION__ === 'string' ? __SITE_VERSION__ : 'dev' }, 200, { 'Cache-Control': 'no-store' }));
+  services.activity = mountActivity(app, ctx); // історія обробки замовлень: у неї пишуть модулі нижче
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
   mountAdmin(app, ctx);

@@ -92,7 +92,7 @@ export function partsToLines(parts, qty, price) {
     ...extra.map((p) => ({ product_id: p.product_id, count: r2((Number(p.qty) || 1) * q), price: r2(p.price) }))];
 }
 
-export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () => {}, onCleanup = () => {}, rzOrderOf, items, shopsOf = async () => ({}), payInfo = async () => null }) {
+export function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCron = () => {}, onCleanup = () => {}, rzOrderOf, items, shopsOf = async () => ({}), payInfo = async () => null }) {
   const flowOf = async () => {
     try { return { ...FLOW_DEFAULT, ...JSON.parse((await db.get(`SELECT value FROM settings WHERE key = 'mp_crm_flow'`))?.value || '{}') }; } catch { return { ...FLOW_DEFAULT }; }
   };
@@ -323,6 +323,7 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
     const ordered = JSON.parse(o.items || '[]');
     const single = lines.filter((l) => l.item_id && lines.filter((x) => x.item_id === l.item_id).length === 1 && ordered.some((i) => String(i.id) === l.item_id));
     await items.linkMany('rozetka', o.account_id, single.map((l) => { const it = ordered.find((i) => String(i.id) === l.item_id); return { item_id: l.item_id, name: it?.name || '', article: it?.article || '', offer: it?.offer || '', product_id: l.product_id, source: 'manual' }; }), by, { onlyEmpty: true });
+    await services.activity?.log(c, ev(o, 'crm', `створено в LP-CRM${crmId ? `: № ${crmId}` : ''}`, { crm: crmId }));
     return c.json({ ok: true, crm_id: crmId, code });
   });
 
@@ -337,7 +338,7 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
     return c.json(await index.step(cr));
   });
   const FIND_BATCH = 150; // замовлень за одне звернення (LP-CRM — один пакетний запит)
-  async function findCrm(rows) {
+  async function findCrm(rows, by = null) {
     rows = rows.filter((r) => !r.crm_id && !r.crm_code);
     const out = { checked: rows.length, linked: [], suggest: [], notFound: 0 };
     if (!rows.length) return out;
@@ -362,6 +363,7 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
     const list = crm.map((o) => ({ id: String(o.id ?? ''), code: String(o.order_id ?? ''), ttn: ttnOf(o), phone: phone9(o.phone), name: String(o.bayer_name ?? ''),
       day: String(o.datetime || '').slice(0, 10), status: statusName(o.status), raw: o }))
       .filter((o) => /^\d+$/.test(o.id) && o.code);
+    const linkedEv = [];
     const taken = new Set();
     const now = nowIso();
     const st = [];
@@ -372,6 +374,7 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
         taken.add(hit[0].code);
         st.push([`UPDATE mp_orders SET crm_id = ?, crm_code = ?, crm_at = ?, crm_by = ?, crm_checked_at = '' WHERE mp = 'rozetka' AND account_id = ? AND id = ? AND crm_id = '' AND crm_code = ''`,
           [hit[0].id, hit[0].code, now, `знайдено за ТТН ${t}`, r.account_id, r.id]]);
+        linkedEv.push(ev(r, 'crm', `знайдено в LP-CRM за ТТН: № ${hit[0].id}`, { crm: hit[0].id }));
         out.linked.push({ key: key(r), number: r.number, crm_id: hit[0].id });
         await learn('rozetka', r, hit[0].raw).catch(() => {});
         continue;
@@ -384,6 +387,7 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
       else out.notFound++;
     }
     if (st.length) await db.batch(st);
+    if (linkedEv.length) await services.activity?.logMany(by, linkedEv);
     return out;
   }
   app.post('/api/mp/crm/find', async (c) => {
@@ -407,7 +411,7 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
       if (isDay(b.to)) { where.push('created_at < ?'); params.push(`${b.to} 99`); }
       if (b.before) { where.push('created_at < ?'); params.push(String(b.before).slice(0, 19)); }
       const rows = await db.all(`SELECT * FROM mp_orders WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ?`, [...params, FIND_BATCH]);
-      const r = await findCrm(rows);
+      const r = await findCrm(rows, c);
       return c.json({ ...r, next: rows.length === FIND_BATCH ? rows[rows.length - 1].created_at : '' });
     }
     const list = Array.isArray(b.orders) ? b.orders.slice(0, 300) : [];
@@ -416,7 +420,7 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
     for (const x of list) {
       try { rows.push(await rzOrderOf(x, c)); } catch (e) { if (e.status === 403) throw e; }
     }
-    return c.json(await findCrm(rows));
+    return c.json(await findCrm(rows, c));
   });
 
   // Ручна прив'язка: № замовлення LP-CRM (як у картці) або його код; порожньо — відв'язати.
@@ -428,6 +432,7 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
     const by = userName(c.get('user'));
     if (!val) {
       await db.run(`UPDATE mp_orders SET crm_id = '', crm_code = '', crm_at = '', crm_status = '', crm_by = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [`відв'язав(ла) ${by}`, o.account_id, o.id]);
+      await services.activity?.log(c, ev(o, 'crm', `відв'язано від LP-CRM${o.crm_id ? ` (було № ${o.crm_id})` : ''}`));
       return c.json({ ok: true, crm_id: '' });
     }
     if (!/^\d{1,20}$/.test(val)) throw fail(400, 'Номер замовлення LP-CRM — лише цифри.');
@@ -449,6 +454,7 @@ export function mountMarketCrm(app, { db, fetchFn, services = {}, onCron = () =>
     if (other) throw fail(400, `Це замовлення LP-CRM уже прив'язане до замовлення Розетки №${other.number}.`);
     await db.run(`UPDATE mp_orders SET crm_id = ?, crm_code = ?, crm_at = ?, crm_by = ?, crm_status = '', crm_checked_at = '' WHERE mp = 'rozetka' AND account_id = ? AND id = ?`,
       [id, code, nowIso(), `прив'язав(ла) ${by}`, o.account_id, o.id]);
+    await services.activity?.log(c, ev(o, 'crm', `прив'язано до LP-CRM: № ${id || code}`, { crm: id }));
     if (crmRaw) await learn('rozetka', o, crmRaw).catch(() => {});
     if (code) await refreshStatus({ force: true, only: [{ account_id: o.account_id, id: o.id, crm_id: id, crm_code: code }] }).catch(() => 0);
     const fresh = await db.get(`SELECT crm_id, crm_status FROM mp_orders WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [o.account_id, o.id]);

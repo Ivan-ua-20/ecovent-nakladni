@@ -179,7 +179,7 @@ export function createRetailPages(ctx) {
           <td class="small" style="min-width:170px;max-width:250px">${o.ttn ? `<b class="nowrap">${esc(o.ttn)}</b>${cp(o.ttn, 'ТТН')}${o.tracking_status ? `<div class="muted">${esc(o.tracking_status)}</div>` : ''}` : '—'}${retTtn(o) || isRet(o) ? `<div class="badge ${o.ret_got_at ? 'ok' : 'bad'}">${o.ret_got_at ? '✅ повернення отримано' : '↩ повернення'}${retTtn(o) ? ` ${esc(retTtn(o))}` : ''}</div>${cp(retTtn(o), 'ТТН повернення')}${o.ret_status ? `<div class="muted">${esc(o.ret_status)}</div>` : ''}` : ''}</td>
           <td class="small">${ttnAtCell(o)}</td>
           <td class="small nowrap">${o.invoice_no ?`<b>${esc(o.invoice_no)}</b>${cp(o.invoice_no, '№ рахунку')}` : '<span class="muted">—</span>'}</td>
-          <td class="small" data-nosel>${o.document_link ? `<a class="badge ok" href="${esc(o.document_link)}" target="_blank" rel="noopener">📄 є</a>` : '<span class="muted">ще немає</span>'}
+          <td class="small" data-nosel>${o.document_link ? `<a class="badge ok" data-rzdoc="${esc(o.id)}" href="${esc(o.document_link)}" target="_blank" rel="noopener">📄 є</a>` : '<span class="muted">ще немає</span>'}
             ${o.docs_at ? `<div class="muted">${esc(fmtDateTime(o.docs_at))}</div>` : ''}</td>
           <td class="small hide-m">${o.crm_id ? `№ <b>${esc(o.crm_id)}</b>${cp(o.crm_id, '№ LP-CRM')}` : o.crm_code ? 'передано' : '—'}${o.crm_status ? `<div><span class="badge ${o.crm_new ? 'warn' : 'info'}">${esc(o.crm_status)}</span></div>` : ''}${ctlWhy(o) ? `<div><span class="badge bad">⚠ ${esc(ctlWhy(o))}</span></div>` : ''}</td>
         </tr>`).join('')}</tbody></table></div>`
@@ -333,6 +333,11 @@ export function createRetailPages(ctx) {
     toast(`Вивантажено: очікуємо ${wait.length} · отримано ${got.length}`);
   }
 
+  // Документи відкриває сам браузер з Розетки — повідомляємо портал, щоб це було в «Історії».
+  document.addEventListener('click', (e) => {
+    const a = e.target?.closest?.('[data-rzdoc]');
+    if (a) api('POST', `/api/rzs/orders/${encodeURIComponent(a.dataset.rzdoc)}/doc-opened`).catch(() => {});
+  });
   async function markings(ids) {
     const win = window.open('', '_blank');
     if (win) win.document.write('<p style="font:16px sans-serif;padding:24px">Отримую маркування з Розетки…</p>');
@@ -363,7 +368,7 @@ export function createRetailPages(ctx) {
             <div class="small muted">${esc([o.delivery_type, o.delivery_company].filter(Boolean).join(' · '))}${o.cod ? ` · післяплата <b>${money(o.cod)} грн</b>` : ''}</div></div>
           <div><span class="badge ${ST_CLS[o.status] || ''}">${esc(o.status_name)}</span> ${o.uzd_name ? `<span class="badge ${UZD_CLS[o.uzd_status] || ''}">${esc(o.uzd_name)}</span>` : ''}
             <div class="small">ТТН: ${o.ttn ? `<b>${esc(o.ttn)}</b>${cp(o.ttn, 'ТТН')}${o.tracking_status ? ` · ${esc(o.tracking_status)}` : ''}` : '—'}</div>
-            <div class="small">Документи: ${o.document_link ? `<a href="${esc(o.document_link)}" target="_blank" rel="noopener">📄 відкрити</a>` : 'ще немає'}${o.docs_at ? ` · з ${esc(fmtDateTime(o.docs_at))}` : ''}${o.invoice_no ? ` · рахунок Вчасно № ${esc(o.invoice_no)}${cp(o.invoice_no, '№ рахунку')}` : ''}</div>
+            <div class="small">Документи: ${o.document_link ? `<a data-rzdoc="${esc(o.id)}" href="${esc(o.document_link)}" target="_blank" rel="noopener">📄 відкрити</a>` : 'ще немає'}${o.docs_at ? ` · з ${esc(fmtDateTime(o.docs_at))}` : ''}${o.invoice_no ? ` · рахунок Вчасно № ${esc(o.invoice_no)}${cp(o.invoice_no, '№ рахунку')}` : ''}</div>
             <div class="small">LP-CRM: ${o.crm_id ? `№ <b>${esc(o.crm_id)}</b>${cp(o.crm_id, '№ LP-CRM')}` : o.crm_code ? 'передано' : '—'}${o.crm_status ? ` · ${esc(o.crm_status)}` : ''}</div>
             ${edit ? `<div class="btn-row" style="margin-top:4px"><input id="omCrmNo" value="${esc(o.crm_id || '')}" placeholder="№ замовлення в LP-CRM" inputmode="numeric" style="max-width:170px" aria-label="Номер замовлення в LP-CRM">
               <button type="button" class="btn sm" id="omLink">${o.crm_id || o.crm_code ? 'Змінити' : '🔗 Прив’язати'}</button>${o.crm_id || o.crm_code ? '<button type="button" class="btn sm danger" id="omUnlink">Відв’язати</button>' : ''}</div>` : ''}

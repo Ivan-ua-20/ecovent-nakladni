@@ -708,6 +708,11 @@ export function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
 
   // ---------------------------------------------------------------- рішення людини і група «Маркетплейс»
   // ✓ «Усе добре» (mark = ok) і ✕ «Не зважати» (mark = skip); mark = '' — скасувати рішення.
+  // Рішення по замовленню — у загальну «Історію».
+  async function checked(c, code, text) {
+    const o = await db.get(`SELECT id, buyer, total, ttn FROM chk_orders WHERE code = ?`, [code]).catch(() => null);
+    if (o) await services.activity?.log(c, { area: 'chk', act: 'check', text: `перевірка: ${text}`, crm: o.id, ref: o.id ? '' : code, party: o.buyer, total: o.total, ttn: o.ttn });
+  }
   app.put('/api/checks/orders/:code/mark', async (c) => {
     need(c, 'users');
     const b = await c.req.json();
@@ -718,6 +723,7 @@ export function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
     await db.run(`INSERT INTO chk_marks (code, mark, note, who, at) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(code) DO UPDATE SET mark = excluded.mark, note = excluded.note, who = excluded.who, at = excluded.at`,
     [code, mark, String(b.note || '').slice(0, 500), userName(c), nowIso()]);
+    await checked(c, code, `${{ ok: 'позначено «Усе добре»', skip: 'позначено «Не зважати»', '': 'скасовано рішення перевірки' }[mark]}${b.note ? `: ${String(b.note).slice(0, 300)}` : ''}`);
     return c.json({ ok: true });
   });
   // ! — надіслати замовлення з проблемами в групу «Маркетплейс» у Telegram.
@@ -744,6 +750,7 @@ export function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
     if (!sent) throw fail(502, 'Telegram не прийняв повідомлення. Перевірте, що бот є в групі «Маркетплейс».');
     await db.run(`INSERT INTO chk_marks (code, mark, sent_at, sent_by) VALUES (?, '', ?, ?)
       ON CONFLICT(code) DO UPDATE SET sent_at = excluded.sent_at, sent_by = excluded.sent_by`, [code, nowIso(), userName(c)]);
+    await checked(c, code, 'надіслано в групу «Маркетплейс» у Telegram');
     return c.json({ ok: true });
   });
   // Група в Telegram: код → бота додають у групу і пишуть там «/link КОД» (код діє 30 хв).

@@ -121,6 +121,9 @@ export function mountRahunky(app, { db, services, onCleanup }) {
     return c.json({ ...row, data: JSON.parse(row.data) });
   });
 
+  // Рахунок — у загальну «Історію»: за № замовлення LP-CRM або за номером самого рахунку.
+  const billed = (c, d, what) => services.activity?.log(c, { area: 'rah', act: 'invoice', text: `${what} рахунок № ${d.number}`, crm: d.source === 'crm' ? d.number : '',
+    ref: d.source === 'crm' ? '' : `Рахунок ${d.number}`, party: d.client?.name, total: d.total, fop: d.fop?.short_name });
   app.post('/api/rahunky', async (c) => {
     need(c, 'docs.edit');
     const b = await c.req.json();
@@ -138,6 +141,7 @@ export function mountRahunky(app, { db, services, onCleanup }) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [data.number, data.source, data.orderRef, data.fop.id, data.fop.short_name, data.client.name, data.total, JSON.stringify(data), nowIso(), userName(c)],
     );
+    await billed(c, data, 'створено');
     return c.json({ id: r.lastId, data });
   });
 
@@ -153,12 +157,15 @@ export function mountRahunky(app, { db, services, onCleanup }) {
       `UPDATE invoices SET fop_id = ?, fop_name = ?, client_name = ?, total = ?, data = ?, updated_at = ?, updated_by = ? WHERE id = ?`,
       [data.fop.id, data.fop.short_name, data.client.name, data.total, JSON.stringify(data), nowIso(), userName(c), row.id],
     );
+    await billed(c, data, 'змінено');
     return c.json({ id: row.id, data });
   });
 
   app.delete('/api/rahunky/:id', async (c) => {
     need(c, 'docs.edit');
+    const row = await db.get(`SELECT data FROM invoices WHERE id = ?`, [c.req.param('id')]);
     await db.run(`DELETE FROM invoices WHERE id = ?`, [c.req.param('id')]);
+    if (row) await billed(c, JSON.parse(row.data), 'видалено');
     return c.json({ ok: true });
   });
 

@@ -33,7 +33,7 @@ const phone12 = (p) => { const d = String(p || '').replace(/\D/g, ''); return d.
 const CACHE = new Map();
 const TTL = { settings: 10 * 60e3, order: 5 * 60e3 };
 
-export function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf, saveRzRaw = async () => {} }) {
+export function mountMarketTtn(app, { done = () => {}, db, fetchFn, rzCall, rzAct, accOf, rzOrderOf, saveRzRaw = async () => {} }) {
   // створення ТТН — від імені менеджера (його вхід у Розетку), якщо підключено
   const act = (c, acc, fn) => (rzAct ? rzAct(c, acc, fn) : rzCall(acc, fn));
   const cached = async (key, ttl, load) => {
@@ -223,6 +223,7 @@ export function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrder
     }
     if (!ttn) throw fail(502, 'Розетка не повернула номер ТТН — перевірте замовлення в кабінеті Розетки, ТТН могла створитися.');
     await db.run(`UPDATE mp_orders SET ttn = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [ttn, o.account_id, o.id]);
+    await done(c, o, 'ttn', `створено ТТН ${ttn}`, { ttn });
     return c.json({ ok: true, ttn, carrier, price: res.price || null });
   });
 
@@ -294,6 +295,7 @@ export function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrder
     forget(acc, o);
     const raw = await rzCall(acc, (t) => rzGetOrder(fetchFn, t, o.id, 'delivery,status_data,purchases,payment')).catch((e) => { if (e.pending) throw e; return null; });
     if (raw) await saveRzRaw(acc.id, raw);
+    await done(c, o, 'edit', `змінено доставку${raw ? `: ${str(raw.delivery?.delivery_service_name, 80)}` : ''}`);
     return c.json({ ok: true, delivery: raw ? str(raw.delivery?.delivery_service_name, 80) : '', place: raw ? placeOf(raw) : null });
   });
 
@@ -306,6 +308,7 @@ export function mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrder
     const carrier = carrierOf(o.delivery) || (/^(RMP|PRM|UNK)-/i.test(o.ttn) ? 'rd' : /^\d{14}$/.test(o.ttn) ? 'np' : 'me');
     const pdf = carrier === 'rd' ? await rzCall(acc, (t) => rzTtnPdf(fetchFn, t, o.ttn)) : await rzCall(acc, (t) => rzCarrierPdf(fetchFn, t, carrier, o.ttn));
     if (!pdf) throw fail(404, 'Розетка не віддала файл ТТН — спробуйте за хвилину або надрукуйте в кабінеті Розетки.');
+    await done(c, o, 'print', `надруковано маркування: ТТН ${o.ttn}`);
     return new Response(pdf, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="TTN-${o.ttn}.pdf"`, 'Cache-Control': 'no-store' } });
   });
 }
