@@ -82,7 +82,7 @@ const fetchFn = async (url, opts = {}) => {
       { id: 1, campaign_id: 10, item_id: 111, max_day_money: '6.50', status: 'active', stat: { clicks: 30, views: 600, money: '150.00', transactions: 3, cpo: '50.00', cpc: '5.00' }, is_editable: true,
         item: { id: 111, name_ua: 'Пилосос білий', article: '71526 V200', price: '9499.00', price_old: '11100.00', photo_preview: 'https://x/1.jpg', url: 'https://rozetka.com.ua/111/p111', catalog_category: { name: 'Пилососи' }, stock_quantity: 100, sell_status: 'available' }, rate: { min: '1.70', current: '6.50' } },
       { id: 2, campaign_id: 10, item_id: 222, max_day_money: '5.50', status: 'active', start_date: '2026-11-26 00:00:00', stat: { clicks: 20, views: 400, money: '100.00', transactions: 2, cpo: '50.00', cpc: '5.00' }, is_editable: true,
-        item: { id: 222, name: 'Пилосос сірий', price: '9499.00' }, rate: { min: '1.70', current: '5.50' } }], _meta: { pageCount: 1 } });
+        item: { id: 222, name: 'Пилосос сірий', price: '9499.00' }, rate: { min: '1.70', current: '5.50' } }, ...(globalThis.ADDED || [])], _meta: { pageCount: 1 } });
   }
   if (u.pathname === '/raising-campaigns/10') return ok({ id: 10, title: 'Пилососи', start_date: '2026-09-22', end_date: '2029-09-22', daily_budget: 600, current_limit_budget: globalThis.LEFT10 ?? '120.50', status: 'active', statistics: { views: 1000, clicks: 50, money: '250.00', transactions: 5, cpo: '50.00', cpc: '5.00' } });
   return new Response('{}', { status: 404 });
@@ -392,5 +392,12 @@ globalThis.LEFT10 = '590'; // Розетка обнулила: залишок б
 r = await req(`/api/mp/ads/campaigns?account=1&from=2026-11-28&to=2026-11-28`);
 assert.equal(r.j.campaigns[0].spend.today, 10);
 globalThis.LEFT10 = undefined; NOW = Date.parse('2026-11-28T10:00:00Z');
+
+// Розетка додає товар у кампанію із затримкою: портал перечитав кампанію одразу, а товар з'явився пізніше —
+// наступне відкриття має його показати, а не список із кешу.
+assert.equal((await req(`/api/mp/ads/campaigns/10?account=1&${P}`)).j.items.length, 2);
+globalThis.ADDED = [{ id: 3, campaign_id: 10, item_id: 5, max_day_money: '9', status: 'active', start_date: '2026-11-28', stat: {}, is_editable: true, item: { id: 5, name: 'Осушувач' }, rate: { min: '1.77', current: '9' } }];
+assert.deepEqual((await req(`/api/mp/ads/campaigns/10?account=1&${P}`)).j.items.map((x) => x.item_id), ['111', '222', '5'], 'щойно доданий товар видно одразу');
+globalThis.ADDED = null;
 
 console.log('OK — маркетплейси: реклама Розетки (перегляд, витрати за день/період, керування, групові зміни)');

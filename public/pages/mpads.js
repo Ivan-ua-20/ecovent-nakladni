@@ -360,11 +360,19 @@ export function createMpAdsPage({ can = () => true } = {}) {
         if (bad.length) {
           const name = (id) => list.find((x) => String(x.id) === String(id))?.name || id;
           modal('Не всі товари додано', `<div class="small">${bad.map((b) => `<div class="ad-r">${esc(name(b.item_id))}: ${esc(b.error)}</div>`).join('')}</div>`, { footer: '<button class="btn primary" data-close>Зрозуміло</button>' });
-        } else if (r.completed === false) toast('Розетка ще додає товари — оновіть сторінку за хвилину.');
+        }
+        const ids = list.map((x) => String(x.id)).filter((x) => !bad.some((b) => String(b.item_id) === x));
+        st.wait = ids.length ? { campaign: String(k.id), ids, tries: 0 } : null;
         after?.();
       } catch (er) { toast(er.message, true); go.disabled = false; }
     };
   }
+  // Щойно додані товари Розетка показує в кампанії не одразу (до кількох хвилин): самі перевіряємо й оновлюємо список.
+  const WAIT_S = [4, 8, 15, 25, 40, 60];
+  const waiting = (d) => (st.wait && st.wait.campaign === String(d.campaign.id) ? st.wait.ids.filter((x) => !d.items.some((i) => String(i.item_id) === x && i.status !== 'finished')) : []);
+  const waitHtml = (n) => (st.wait.tries < WAIT_S.length
+    ? `<span class="spinner"></span> Розетка додає товари в кампанію: ще ${n}. Список оновиться сам.`
+    : `Розетка ще не показала додані товари (${n}). Оновіть сторінку за кілька хвилин; якщо їх не буде — перевірте кампанію в кабінеті Розетки. <button class="btn sm" id="adWaitGo">Перевірити зараз</button>`);
   // Правка «на місці»: клітинка стає полем з ✓; Enter — зберегти, Esc — скасувати.
   function inlineEdit(cell, value, saveFn) {
     const was = cell.innerHTML;
@@ -560,6 +568,23 @@ export function createMpAdsPage({ can = () => true } = {}) {
         } catch (er) { toast(er.message, true); btn0.disabled = false; }
       };
     };
+    // busy — людина щось редагує або вибирає: не перемальовуємо сторінку під руками
+    const busyNow = () => edits.size > 0 || picked.size > 0 || Boolean(document.querySelector('.modal-bg'));
+    const waitAdded = () => {
+      const n = waiting(d).length;
+      if (!n) { if (st.wait?.campaign === String(k.id)) st.wait = null; return; }
+      if (st.wait.tries >= WAIT_S.length) return;
+      setTimeout(async () => {
+        if (my !== gen || !$('#adBody') || !st.wait) return;
+        if (busyNow()) return waitAdded();
+        st.wait.tries++;
+        const f = await api('GET', `/api/mp/ads/campaigns/${id}?${qs()}`).catch(() => null);
+        if (my !== gen || !$('#adBody') || !st.wait) return;
+        if (f && waiting(f).length < n && !busyNow()) return again();
+        if (st.wait.tries >= WAIT_S.length) { if (!busyNow()) draw(); return; }
+        waitAdded();
+      }, WAIT_S[st.wait.tries] * 1000);
+    };
     const draw = () => {
       const cur = { sort: st.isort, dir: st.idir };
       // Прибрані в сервісі й завершені в Розетці — сховані (перемикачі над таблицею); підсумки — лише по видимих.
@@ -628,7 +653,8 @@ export function createMpAdsPage({ can = () => true } = {}) {
       const tw = (n) => (n === 1 ? 'товар' : n >= 2 && n <= 4 ? 'товари' : 'товарів');
       // фонове дозавантаження перемальовує таблицю — не губимо поле ставки, яке зараз редагують
       const act = document.activeElement?.dataset?.redit ? { id: document.activeElement.dataset.redit, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
-      $('#adBody').innerHTML = `
+      const wn = waiting(d).length;
+      $('#adBody').innerHTML = `${wn ? `<div class="alert info" id="adWait" role="status">${waitHtml(wn)}</div>` : ''}
         <div class="head-row" style="margin-top:4px"><h3 style="margin:0">${esc(k.title)} ${badge(k.status)} <span class="small muted" style="font-weight:400">реклама ${dd(k.start)} – ${dd(k.end)} · бюджет ${uah(k.budget)}/день${k.left_today != null && k.status === 'active' ? ` · ${k.left_today <= 0 ? `<span class="ad-r" title="${exhTitle(k.exhausted)}">${exhText(k.exhausted)}</span>` : `залишок ${uah(k.left_today)}`}` : ''}</span></h3>
           <div class="btn-row">${canEdit() && k.status !== 'finished' ? `<button class="btn" id="adCEd">✎ Редагувати</button><button class="btn" id="adBud">Бюджет</button><button class="btn primary" id="adAddG">+ Додати товари</button><button class="btn" id="adCst">${k.status === 'active' ? '⏸ Призупинити' : '▶ Запустити'}</button>` : ''}<button class="btn" id="adHistC">🕘 Історія змін</button><a class="btn" href="#/mpads">← До кампаній</a></div></div>
         <div class="ad-kpi">
@@ -699,6 +725,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
       if ($('#adCEd')) $('#adCEd').onclick = () => campDialog('edit', k, { after: again });
       $('#adHistC').onclick = () => histDialog(k);
       $$('[data-rhist]').forEach((td) => (td.onclick = () => rateHistDialog(byAd.get(td.dataset.rhist))));
+      if ($('#adWaitGo')) $('#adWaitGo').onclick = () => { st.wait.tries = 0; again(); };
       if ($('#adAddG')) $('#adAddG').onclick = () => goodsDialog(k, again);
       if ($('#adBud')) $('#adBud').onclick = () => askNumber(`Бюджет на день — «${k.title}»`, 'Бюджет на день, грн', k.budget, 'Ставка жодного товару не може бути більшою за бюджет на день.', (v) => saveBudget(k, v, again));
       if ($('#adCst')) $('#adCst').onclick = () => { const to = k.status === 'active' ? 'paused' : 'active'; campStatus(k, to, () => { k.status = to; draw(); }); };
@@ -808,6 +835,7 @@ export function createMpAdsPage({ can = () => true } = {}) {
       }));
     };
     draw();
+    waitAdded();
     fillPast(d.items, (x) => x.item_id, { campaign: k.id }, draw, () => my === gen && Boolean($('#adBody')));
     fillReviews(d.items, draw, () => my === gen && Boolean($('#adBody')));
     fillTotal(d.items, draw, () => my === gen && Boolean($('#adBody')));
