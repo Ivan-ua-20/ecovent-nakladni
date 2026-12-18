@@ -103,6 +103,23 @@ const day = (d) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' })
 assert.deepEqual(await keys(`from=${day(3)}&to=${day(3)}`), ['777']);
 assert.ok((await req('GET', '/api/activity/users')).j.some((u) => u.name === 'Юлія' && u.orders === 1));
 
+// 4а) «Склад: друк» — що надруковано, коли й ким
+const kinds = (r) => r.printed.map((x) => `${x.kind}:${x.user}:${x.n}`).sort();
+l = await list();
+assert.deepEqual(kinds(row(l, '108600')), ['mark:Власник:2']);
+assert.deepEqual(kinds(row(l, 'РОЗ1')), ['doc:Власник:1']);
+assert.deepEqual(kinds(row(l, '777')), ['inv:Власник:1', 'inv:Юлія:1']);
+assert.deepEqual(kinds(row(l, '900001')), []);
+assert.equal((await req('POST', '/api/rzs/markings', { ids: ['u1'] })).status, 200);
+assert.deepEqual(kinds(row(await list(), 'РОЗ1')), ['doc:Власник:1', 'mark:Власник:1']);
+assert.deepEqual(await keys('print=mark'), ['108600', 'РОЗ1']);
+assert.deepEqual(await keys('print=inv'), ['777']);
+assert.deepEqual(await keys(`print=inv&user=${encodeURIComponent('Юлія')}`), ['777']);
+assert.deepEqual(await keys(`print=mark&user=${encodeURIComponent('Юлія')}`), []);
+assert.deepEqual(await keys('print=none'), ['108500', '900001', '900002']);
+assert.deepEqual(await keys(`from=${day(3)}&to=${day(3)}&print=any`), ['777']);
+assert.deepEqual(kinds(row(await list(`from=${day(3)}&to=${day(3)}`), '777')), ['inv:Власник:1', 'inv:Юлія:1'], 'друк — за весь час, не лише за період');
+
 // 5) доступ: менеджер без B2B і рітейлу, лише магазин 1 — бачить свій магазин і друк, але не внутрішні дії B2B
 await db.run(`INSERT INTO users (login, name, role, password_hash, active, created_at, access) VALUES ('m', 'Менеджер', 'manager', ?, 1, ?, ?)`,
   [await hashPassword('secret123'), ago(1), JSON.stringify({ b2b: 'none', retail: 'none', market: 'work', returns: 'none', shops: ['rozetka:1'], tg: [] })]);

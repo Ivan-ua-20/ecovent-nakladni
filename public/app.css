@@ -1596,6 +1596,10 @@ tr:hover .rz-cp, .modal .rz-cp, .rz-cp:focus-visible { opacity: 1; }
 .hs-types { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .hs-acts { display: flex; flex-wrap: wrap; gap: 4px; }
 .hs-at { white-space: nowrap; }
+.hs-pr { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 6px; padding: 1px 0; }
+.hs-pr-k { white-space: nowrap; }
+.hs-pr.no { color: var(--muted); }
+.hs-pr.no .hs-pr-k { padding-left: 18px; }
 .hs-list td { vertical-align: top; }
 .hs-pages { justify-content: center; align-items: center; margin-top: 12px; }
 .hs-head { margin-bottom: 12px; }

@@ -14,6 +14,11 @@ export const ACTS = {
   pay: 'Оплата', file: 'Файли', pickup: 'Адресний забір', invoice: 'Рахунок', return: 'Повернення', call: 'Дзвінок', review: 'Відгук', msg: 'Повідомлення', check: 'Перевірка',
 };
 export const TYPES = { fop: 'Накладна ФОП', b2b: 'B2B', rzs: 'Рітейл (Розетка)', mp: 'Маркетплейси' };
+// Що саме надруковано (колонка «Склад: друк»): маркування, накладна чи документи до посилки — за текстом дії «Друк».
+const PRINTS = ['mark', 'inv', 'doc'];
+const PRINT_KIND = `CASE WHEN l.act != 'print' THEN '' WHEN l.text LIKE 'надруковано маркування%' THEN 'mark' WHEN l.text LIKE 'надруковано накладну%' OR l.text LIKE 'накладна —%' THEN 'inv' ELSE 'doc' END`;
+// Друк маркування й документів записується з цього часу (накладні — і раніше): для давніших замовлень «не друкували» стверджувати не можна.
+const PRINTS_SINCE = '2026-12-18T14:31:00.000Z';
 const AREAS = ['nakl', 'np', 'rah', 'rzs', 'b2b', 'mp', 'chk'];
 const str = (v, n) => String(v ?? '').trim().slice(0, n);
 const ago = (d) => new Date(Date.now() - d * 86400000).toISOString();
@@ -107,6 +112,11 @@ export function mountActivity(app, { db, onCleanup = () => {}, onCron = () => {}
       having.push(`SUM(l.act = ?${f('user') ? ' AND l.user_name = ?' : ''}) > 0`); hp.push(f('act'), ...(f('user') ? [f('user')] : []));
     }
     if (f('fop', 120)) { having.push(`SUM(l.fop = ?) > 0`); hp.push(f('fop', 120)); }
+    const pk = f('print');
+    if (PRINTS.includes(pk) || pk === 'any') { // разом із менеджером — друкувала саме ця людина
+      having.push(`SUM(${pk === 'any' ? `l.act = 'print'` : `${PRINT_KIND} = ?`}${f('user') ? ' AND l.user_name = ?' : ''}) > 0`);
+      hp.push(...(pk === 'any' ? [] : [pk]), ...(f('user') ? [f('user')] : []));
+    } else if (pk === 'none') having.push(`l.okey NOT IN (SELECT x.okey FROM order_log x WHERE x.act = 'print')`);
     const TYPE = `CASE WHEN SUM(l.otype = 'b2b') > 0 THEN 'b2b' WHEN SUM(l.otype = 'rzs') > 0 THEN 'rzs' WHEN SUM(l.otype = 'mp') > 0 THEN 'mp' ELSE 'fop' END`;
     if (TYPES[f('type')]) { having.push(`${TYPE} = ?`); hp.push(f('type')); }
     const q = f('q', 60).replace(/^№\s*/, '');
@@ -124,11 +134,21 @@ export function mountActivity(app, { db, onCleanup = () => {}, onCron = () => {}
         FROM order_log l WHERE ${base.join(' AND ')} GROUP BY l.okey ${having.length ? `HAVING ${having.join(' AND ')}` : ''})
       SELECT g.*, (SELECT COUNT(*) FROM g) AS orders, (SELECT l.user_name || '|' || l.auto || '|' || l.text FROM order_log l WHERE l.okey = g.okey AND l.at = g.last_at ${v.w.map((x) => `AND ${x}`).join(' ')} ORDER BY l.id DESC LIMIT 1) AS last
       FROM g ORDER BY last_at DESC LIMIT ${SIZE} OFFSET ?`, [...baseP, ...hp, ...v.p, page * SIZE]);
+    // Друк — за весь час, а не лише за обраний період: надруковане вчора не повинно виглядати ненадрукованим сьогодні.
+    const pr = rows.length ? await db.all(`SELECT l.okey, ${PRINT_KIND} AS kind, l.user_name AS user, COUNT(*) AS n, MAX(l.at) AS at, MIN(l.at) AS first FROM order_log l
+      WHERE l.okey IN (SELECT value FROM json_each(?)) ${v.w.map((x) => `AND ${x}`).join(' ')} GROUP BY l.okey, kind, l.user_name ORDER BY at DESC`, [JSON.stringify(rows.map((r) => r.okey)), ...v.p]) : [];
+    const printed = new Map();
+    for (const { okey, first, ...x } of pr) {
+      const o = printed.get(okey) || printed.set(okey, { list: [], first }).get(okey);
+      if (first < o.first) o.first = first;
+      if (x.kind) o.list.push(x);
+    }
     return c.json({
       total: rows[0]?.orders || 0, page, size: SIZE, acts: ACTS, types: TYPES,
       rows: rows.map(({ orders, last, users, acts, ...r }) => {
         const [by, auto, ...t] = String(last || '').split('|');
-        return { ...r, users: String(users || '').split(',').filter(Boolean), acts: String(acts || '').split(',').filter(Boolean), last_by: by, last_auto: auto === '1', last_text: t.join('|') };
+        const p = printed.get(r.okey);
+        return { ...r, printed: p?.list || [], prints_known: !!p && p.first >= PRINTS_SINCE, users: String(users || '').split(',').filter(Boolean), acts: String(acts || '').split(',').filter(Boolean), last_by: by, last_auto: auto === '1', last_text: t.join('|') };
       }),
     });
   });

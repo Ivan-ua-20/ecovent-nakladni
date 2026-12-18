@@ -10,22 +10,38 @@ export function createHistoryPages(ctx) {
   const ACTS = { print: 'Друк', open: 'Відкрито', edit: 'Зміни', create: 'Створено', confirm: 'Підтверджено', ttn: 'ТТН', crm: 'LP-CRM', status: 'Статус', cancel: 'Скасовано', pay: 'Оплата', file: 'Файли',
     pickup: 'Адресний забір', invoice: 'Рахунок', return: 'Повернення', call: 'Дзвінок', review: 'Відгук', msg: 'Повідомлення', check: 'Перевірка' };
   const ACT_CLS = { print: 'ok', confirm: 'ok', ttn: 'info', crm: 'info', cancel: 'bad', return: 'warn' };
-  const st = { q: '', type: '', user: '', act: '', fop: '', period: '30', page: 0 };
+  const PRINT = { mark: 'Маркування', inv: 'Накладна', doc: 'Документи' };
+  const st = { q: '', type: '', user: '', act: '', print: '', fop: '', period: '30', page: 0 };
   const typeBadge = (t) => `<span class="badge ${TYPES[t]?.[1] || ''}">${esc(TYPES[t]?.[0] || t)}</span>`;
   const shiftDay = (n) => new Date(Date.parse(`${todayKyiv()}T12:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
   const range = () => (st.period === '0' ? { from: todayKyiv() } : st.period === '1' ? { from: shiftDay(1), to: shiftDay(1) } : { from: shiftDay(Number(st.period)) });
+  // «Склад: друк» — що вже надруковано (коли й ким) і чого ще бракує. Накладна ФОП — для звичайних замовлень і маркетплейсів,
+  // документи — для рітейлу Розетки й закупівель B2B.
+  function printCell(r) {
+    const need = r.type === 'rzs' ? ['mark', 'doc'] : r.type === 'b2b' ? (r.ttn ? ['mark'] : ['doc']) : ['mark', 'inv'];
+    return Object.keys(PRINT).map((k) => {
+      const list = r.printed.filter((x) => x.kind === k);
+      if (!list.length && !need.includes(k)) return '';
+      if (!list.length) {
+        const no = k === 'inv' || r.prints_known;
+        return `<div class="hs-pr no"><span class="hs-pr-k">${PRINT[k]}</span><span${no ? '' : ' title="Друк маркування й документів записується з 18.12.2026 — раніше портал цього не зберігав"'}>${no ? 'ще не друкували' : 'немає запису'}</span></div>`;
+      }
+      return `<div class="hs-pr"><span class="hs-pr-k">✅ ${PRINT[k]}</span><span>${list.map((x) => `<span class="hs-at">${esc(fmtDateTime(x.at))}</span> · <b>${esc(x.user || 'хто — не збережено')}</b>${x.n > 1 ? ` ×${x.n}` : ''}`).join('<br>')}</span></div>`;
+    }).join('');
+  }
   const title = (r) => (r.crm_id ? `№${r.crm_id}` : r.ref || r.okey);
 
   async function viewHistory() {
     const opt = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(t)}</option>`).join('');
     main.innerHTML = `
       <div class="head-row"><h2>Історія обробки замовлень</h2></div>
-      <div class="small muted hs-note">Хто, коли й що зробив із замовленням на порталі: друк, маркування, підтвердження, ТТН, передача в LP-CRM, зміни. Натисніть рядок — усі дії по порядку.</div>
+      <div class="small muted hs-note">«Склад: друк» — хто й коли надрукував маркування, накладну й документи. Далі — усе інше, що робили на порталі: підтвердження, ТТН, передача в LP-CRM, зміни. Натисніть рядок — усі дії по порядку.</div>
       <div class="hs-filters">
         <input id="hQ" type="text" placeholder="Номер, ТТН або ПІБ" aria-label="Пошук: номер, ТТН або ПІБ" value="${esc(st.q)}">
         <select id="hPeriod" aria-label="Період">${opt([['0', 'Сьогодні'], ['1', 'Вчора'], ['7', '7 днів'], ['30', '30 днів'], ['90', '90 днів']], st.period)}</select>
         <select id="hUser" aria-label="Менеджер"><option value="">Усі менеджери</option></select>
         <select id="hAct" aria-label="Дія"><option value="">Усі дії</option>${opt(Object.entries(ACTS), st.act)}</select>
+        <select id="hPrint" aria-label="Друк на складі">${opt([['', 'Друк: усі'], ['any', 'Щось надруковано'], ['mark', 'Маркування надруковано'], ['inv', 'Накладну надруковано'], ['doc', 'Документи надруковано'], ['none', 'Нічого не друкували']], st.print)}</select>
         <select id="hFop" aria-label="ФОП"><option value="">Усі ФОПи</option>${opt(ctx.boot.fops.map((f) => [f.short_name, f.short_name]), st.fop)}</select>
       </div>
       <div class="hs-types" id="hTypes">${[['', 'Усі замовлення'], ...Object.entries(TYPES).map(([k, v]) => [k, v[0]])].map(([k, t]) => `<button class="chip ${k === st.type ? 'on' : ''}" data-type="${k}">${esc(t)}</button>`).join('')}</div>
@@ -33,25 +49,26 @@ export function createHistoryPages(ctx) {
     let seq = 0;
     const load = async () => {
       const my = ++seq;
-      const qs = new URLSearchParams(Object.entries({ q: st.q, type: st.type, user: st.user, act: st.act, fop: st.fop, page: st.page, ...range() }).filter(([, v]) => v));
+      const qs = new URLSearchParams(Object.entries({ q: st.q, type: st.type, user: st.user, act: st.act, print: st.print, fop: st.fop, page: st.page, ...range() }).filter(([, v]) => v));
       const d = await api('GET', `/api/activity?${qs}`).catch((e) => ({ error: e.message }));
       const box = $('#hList');
       if (my !== seq || !box) return;
       if (d.error) { box.innerHTML = `<div class="alert bad">${esc(d.error)}</div>`; return; }
       const rows = d.rows || [];
-      const filtered = st.q || st.type || st.user || st.act || st.fop;
+      const filtered = st.q || st.type || st.user || st.act || st.print || st.fop;
       if (!rows.length) {
         box.innerHTML = `<div class="card empty"><div class="big">${filtered ? 'Нічого не знайдено' : 'За цей період дій ще немає'}</div>${filtered ? 'Змініть фільтри або період.<div class="btn-row" style="justify-content:center;margin-top:12px"><button class="btn" id="hClear">Скинути фільтри</button></div>' : 'Тут з’являться всі замовлення, з якими працювали на порталі.'}</div>`;
-        if ($('#hClear')) $('#hClear').onclick = () => { Object.assign(st, { q: '', type: '', user: '', act: '', fop: '', page: 0 }); viewHistory(); };
+        if ($('#hClear')) $('#hClear').onclick = () => { Object.assign(st, { q: '', type: '', user: '', act: '', print: '', fop: '', page: 0 }); viewHistory(); };
         return;
       }
       const pages = Math.ceil(d.total / d.size);
       box.innerHTML = `<div class="small muted" style="margin-bottom:8px">Замовлень: <b>${d.total}</b></div>
-        <div class="hs-wrap"><table class="list hs-list"><thead><tr><th>Замовлення</th><th>Клієнт</th><th>Що робили</th><th>Хто обробляв</th><th>Остання дія</th></tr></thead><tbody>
+        <div class="hs-wrap"><table class="list hs-list"><thead><tr><th>Замовлення</th><th>Клієнт</th><th>Склад: друк</th><th>Що робили</th><th>Хто обробляв</th><th>Остання дія</th></tr></thead><tbody>
         ${rows.map((r) => `<tr class="click" tabindex="0" data-o="${esc(r.okey)}">
           <td><b>${esc(title(r))}</b> ${typeBadge(r.type)}${r.crm_id && r.ref ? `<div class="small muted">${esc(r.ref)}</div>` : ''}${r.ttn ? `<div class="small muted">ТТН ${esc(r.ttn)}</div>` : ''}</td>
           <td>${esc(r.party || '—')}${r.total ? `<div class="small muted">${money(r.total)} грн${r.fop ? ` · ${esc(r.fop)}` : ''}</div>` : ''}</td>
-          <td><div class="hs-acts">${r.acts.map((a) => `<span class="badge ${ACT_CLS[a] || ''}">${esc(ACTS[a] || a)}${a === 'print' && r.prints > 1 ? ` ×${r.prints}` : ''}</span>`).join('')}</div></td>
+          <td class="small">${printCell(r)}</td>
+          <td><div class="hs-acts">${r.acts.filter((a) => a !== 'print').map((a) => `<span class="badge ${ACT_CLS[a] || ''}">${esc(ACTS[a] || a)}</span>`).join('')}</div></td>
           <td>${r.users.length ? esc(r.users.join(', ')) : '<span class="muted">портал (автоматично)</span>'}</td>
           <td><div class="hs-at">${esc(fmtDateTime(r.last_at))}</div><div class="small muted">${esc(r.last_by || 'портал')}: ${esc(r.last_text.length > 90 ? `${r.last_text.slice(0, 90)}…` : r.last_text)}</div></td></tr>`).join('')}
         </tbody></table></div>
@@ -73,7 +90,7 @@ export function createHistoryPages(ctx) {
     };
     let t;
     $('#hQ').oninput = (e) => { clearTimeout(t); const v = e.target.value; t = setTimeout(() => { st.q = v.trim(); st.page = 0; load(); }, 300); };
-    for (const [id, k] of [['hPeriod', 'period'], ['hUser', 'user'], ['hAct', 'act'], ['hFop', 'fop']]) {
+    for (const [id, k] of [['hPeriod', 'period'], ['hUser', 'user'], ['hAct', 'act'], ['hPrint', 'print'], ['hFop', 'fop']]) {
       $(`#${id}`).onchange = (e) => { st[k] = e.target.value; st.page = 0; load(); if (k === 'period') loadUsers(); };
     }
     $$('[data-type]', $('#hTypes')).forEach((b) => (b.onclick = () => {
