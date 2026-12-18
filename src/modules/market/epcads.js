@@ -130,12 +130,12 @@ export function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = (
     const items = JSON.parse(up.items || '[]');
     const camp = JSON.parse(up.campaign || '{}');
     const codes = new Set(items.map((x) => x.code).filter(Boolean));
-    const names = new Set(items.filter((x) => !x.code).map((x) => x.name));
+    const names = new Set(items.filter((x) => !x.code).map((x) => nameKey(x.name)));
     const all = new Map();
     const campOrders = new Set();
     let campSum = 0;
     for (const l of lines) {
-      const k = l.code && codes.has(l.code) ? l.code : names.has(l.name) ? `n:${l.name}` : '';
+      const k = l.code && codes.has(l.code) ? l.code : names.has(nameKey(l.name)) ? `n:${nameKey(l.name)}` : '';
       if (!k) continue;
       const v = all.get(k) || { orders: new Set(), qty: 0, sum: 0 };
       v.orders.add(l.order); v.qty += l.qty; v.sum += l.sum;
@@ -143,7 +143,7 @@ export function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = (
       campOrders.add(l.order); campSum += l.sum;
     }
     const outItems = items.map((x) => {
-      const v = all.get(x.code || `n:${x.name}`);
+      const v = all.get(x.code || `n:${nameKey(x.name)}`);
       const adOrders = x.ad_sum > 0 && x.price > 0 ? Math.max(1, Math.round(x.ad_sum / x.price)) : 0;
       return {
         ...x, ctr: x.views ? r2((x.clicks / x.views) * 100) : null, ad_orders: adOrders, drr: x.ad_sum > 0 ? r2((x.spend / x.ad_sum) * 100) : null,
@@ -224,8 +224,11 @@ export function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = (
     const acc = await accFor(c, b.account, 'market.edit');
     const { campaign, items } = parseEpcAdsCsv(b.text);
     const known = await campOf(acc, campaign.id);
+    // товари файлу — з іншого магазину? (підказка, якщо файл вантажать не туди)
+    const shops = (await epcShops()).filter((s) => shopAllowed(c.get('user'), 'epc', s.id));
+    const guess = shops.length > 1 ? (await shopByGoods(shops, { campaign, items })).acc : null;
     const last = known ? await db.get(`SELECT period_to FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? ORDER BY period_to DESC LIMIT 1`, [acc.id, campaign.id]) : null;
-    return c.json({ campaign, items: items.length, no_code: items.filter((x) => !x.code).length, start: known?.start || '', last_to: last?.period_to || '', today: kyivDay(now()) });
+    return c.json({ campaign, items: items.length, no_code: items.filter((x) => !x.code).length, start: known?.start || '', last_to: last?.period_to || '', today: kyivDay(now()), other_shop: guess && guess.id !== acc.id ? guess.name : '' });
   });
 
   // Збереження файлу: кампанія (дата старту — з пам'яті, або нова start / '' — ще невідома) і завантаження «станом на» to.
@@ -322,34 +325,59 @@ export function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = (
     return c.json({ ok: true });
   });
 
-  // Магазин для файлу: 1) кампанію вже завантажували в одному з магазинів; 2) повні назви товарів файлу є в замовленнях лише
-  // одного магазину (або в одному щонайменше вдвічі більше) — той самий код магазини продають під різними назвами;
-  // 3) так само за кодами. Інакше — null з поясненням.
+  // Магазин для файлу: 1) кампанію вже завантажували в одному з магазинів; 2) повні назви товарів файлу є в списку товарів
+  // (mp_epc_goods) або замовленнях лише одного магазину (чи в одному щонайменше вдвічі більше). За самим кодом не вгадуємо:
+  // той самий код обидва магазини продають під різними назвами. Інакше — error з поясненням.
   async function shopForFile(shops, parsed) {
     const ids = shops.map((s) => s.id);
     const known = await db.all(`SELECT account_id FROM mp_epc_ads_camp WHERE campaign_id = ? AND account_id IN (SELECT value FROM json_each(?))`, [parsed.campaign.id, JSON.stringify(ids)]);
     if (known.length === 1) return { acc: shops.find((s) => s.id === known[0].account_id), how: 'кампанія' };
     if (known.length > 1) return { error: `Кампанія ${parsed.campaign.id} є в кількох магазинах Епіцентру` };
-    const rows = await db.all(
-      `SELECT DISTINCT o.account_id AS acc, json_extract(j.value, '$.name') AS name FROM mp_orders o, json_each(o.items) j
-       WHERE o.mp = 'epc' AND o.account_id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)]);
-    const rank = (want, keyOf) => {
-      const hits = new Map();
-      for (const r of rows) {
-        const k = keyOf(r.name);
-        if (!k || !want.has(k)) continue;
-        if (!hits.has(r.acc)) hits.set(r.acc, new Set());
-        hits.get(r.acc).add(k);
-      }
-      return [...hits.entries()].map(([acc, set]) => [acc, set.size]).sort((x, y) => y[1] - x[1]);
-    };
-    const byName = rank(new Set(parsed.items.map((x) => nameKey(x.name))), nameKey);
-    const byCode = rank(new Set(parsed.items.map((x) => x.code).filter(Boolean)), epcCode);
-    for (const ranked of [byName, byCode]) {
-      if (ranked.length && (ranked.length === 1 || ranked[0][1] >= 2 * ranked[1][1])) return { acc: shops.find((s) => s.id === ranked[0][0]), how: 'товари' };
-    }
-    return { error: byName.length || byCode.length ? 'Товари файлу продаються в кількох магазинах Епіцентру' : 'Товарів файлу ще немає в замовленнях жодного магазину Епіцентру' };
+    return shopByGoods(shops, parsed);
   }
+  async function shopByGoods(shops, parsed) {
+    const ids = JSON.stringify(shops.map((s) => s.id));
+    const [rows, lists] = await Promise.all([
+      db.all(`SELECT DISTINCT o.account_id AS acc, json_extract(j.value, '$.name') AS name FROM mp_orders o, json_each(o.items) j
+        WHERE o.mp = 'epc' AND o.account_id IN (SELECT value FROM json_each(?))`, [ids]),
+      db.all(`SELECT account_id AS acc, names FROM mp_epc_goods WHERE account_id IN (SELECT value FROM json_each(?))`, [ids]),
+    ]);
+    const want = new Set(parsed.items.map((x) => nameKey(x.name)));
+    const hits = new Map();
+    const add = (acc, name) => {
+      const k = nameKey(name);
+      if (!want.has(k)) return;
+      if (!hits.has(acc)) hits.set(acc, new Set());
+      hits.get(acc).add(k);
+    };
+    for (const r of rows) add(r.acc, r.name);
+    for (const l of lists) for (const name of JSON.parse(l.names || '[]')) add(l.acc, name);
+    const ranked = [...hits.entries()].map(([acc, set]) => [acc, set.size]).sort((x, y) => y[1] - x[1]);
+    if (ranked.length && (ranked.length === 1 || ranked[0][1] >= 2 * ranked[1][1])) return { acc: shops.find((s) => s.id === ranked[0][0]), how: 'товари' };
+    return { error: ranked.length ? 'Товари файлу є в кількох магазинах Епіцентру' : 'Товарів файлу немає ні в списках товарів, ні в замовленнях магазинів Епіцентру' };
+  }
+
+  // Список товарів магазину: { account, names } — повні назви з файлу .xlsx кабінету (розбирає сторінка). Новий файл замінює попередній.
+  app.get('/api/mp/epc-ads/goods', async (c) => {
+    const acc = await accFor(c, c.req.query('account'));
+    const g = await db.get(`SELECT n, at, by FROM mp_epc_goods WHERE account_id = ?`, [acc.id]);
+    return c.json({ n: g?.n || 0, at: g?.at || '', by: g?.by || '' });
+  });
+  app.post('/api/mp/epc-ads/goods', async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accFor(c, b.account, 'market.edit');
+    const names = [...new Set((Array.isArray(b.names) ? b.names : []).map((x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 400)).filter(Boolean))];
+    if (!names.length) throw fail(400, 'У файлі немає назв товарів. Потрібен список товарів магазину з кабінету Епіцентру (.xlsx) з колонкою «Назва товару [ua]».');
+    const json = JSON.stringify(names);
+    if (names.length > 10000 || new TextEncoder().encode(json).length > 1_800_000) throw fail(400, 'Список завеликий (понад 10 000 товарів або 1,8 МБ назв).');
+    const user = c.get('user');
+    const by = user?.name || user?.login || '';
+    const at = new Date(now()).toISOString();
+    await db.run(`INSERT INTO mp_epc_goods (account_id, names, n, at, by) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(account_id) DO UPDATE SET names = excluded.names, n = excluded.n, at = excluded.at, by = excluded.by`, [acc.id, json, names.length, at, by]);
+    await logAudit(db, { user, kind: 'epc-ads', refId: `${acc.id}:goods`, action: `Реклама Епіцентру: завантажено список товарів магазину «${acc.name}» (${names.length})` }).catch(() => 0);
+    return c.json({ ok: true, n: names.length, at, by });
+  });
 
   // Файл з папки на ПК: Authorization: Bearer epa_…, тіло { text, to }. Вхід на сайт не потрібен (виняток у auth/index.js).
   app.post('/api/epc-ads-drop', async (c) => {
@@ -361,7 +389,7 @@ export function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = (
     const shops = k.account_id ? [await accOf('epc', k.account_id)] : await epcShops();
     const found = k.account_id ? { acc: shops[0] } : await shopForFile(shops, parsed);
     if (!found.acc) {
-      throw fail(400, `${found.error} — не вдалося визначити, з якого магазину файл кампанії «${parsed.campaign.title || parsed.campaign.id}». Завантажте цей файл один раз вручну на порталі (Маркетплейси → Реклама Епіцентру → оберіть магазин → «Завантажити файл статистики»); далі файли цієї кампанії розпізнаватимуться самі.`);
+      throw fail(400, `${found.error} — не вдалося визначити, з якого магазину файл кампанії «${parsed.campaign.title || parsed.campaign.id}». Завантажте цей файл один раз вручну на порталі (Маркетплейси → Реклама Епіцентру → оберіть магазин → «Завантажити файл статистики»); далі файли цієї кампанії розпізнаватимуться самі. Або завантажте там же список товарів магазину — кнопка «Товари магазину».`);
     }
     const acc = found.acc;
     const today = kyivDay(now());

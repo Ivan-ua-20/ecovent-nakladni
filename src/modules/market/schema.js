@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'market',
-  version: 23,
+  version: 24,
   tables: [
   // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
   // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
@@ -239,6 +239,15 @@ export const schema = {
     by TEXT DEFAULT '',
     used_at TEXT DEFAULT '',
     revoked_at TEXT DEFAULT ''
+  )`,
+  // Список товарів магазину Епіцентру (файл .xlsx з кабінету продавця): names — JSON повних назв. Один рядок на магазин.
+  // За ним визначаємо магазин файлу реклами, навіть коли товар ще ніхто не купував.
+  `CREATE TABLE IF NOT EXISTS mp_epc_goods (
+    account_id INTEGER PRIMARY KEY,
+    names TEXT NOT NULL DEFAULT '[]',
+    n INTEGER NOT NULL DEFAULT 0,
+    at TEXT NOT NULL DEFAULT '',
+    by TEXT NOT NULL DEFAULT ''
   )`,
   // Замовлення LP-CRM за останні 60 днів — для «Знайти в LP-CRM» за ТТН і телефоном (crmindex.js)
   `CREATE TABLE IF NOT EXISTS mp_crm_index (
