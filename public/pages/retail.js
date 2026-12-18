@@ -65,7 +65,7 @@ const waitText = (d) => (d ? `${d} дн. не відправлено` : 'сьо�
 const fpN = (n) => `<span class="fp-n${n ? '' : ' z'}">${n || 0}</span>`;
 function ttnAtCell(o) {
   if (!o.ttn) return '<span class="muted">—</span>';
-  const at = o.ttn_at ? `<div class="nowrap">${esc(fmtDateTime(o.ttn_at))}</div>` : '';
+  const at = o.ttn_at ? `<div>створена ${esc(fmtDateTime(o.ttn_at))}</div>` : '';
   if (ttnWait(o)) { const d = daysSince(o.ttn_at); return `${at}<span class="rz-wait${d >= 3 ? ' hot' : ''}">${waitText(d)}</span>`; }
   return `${at}${Number(o.tracking_code) > 2 ? '<span class="badge ok">передано</span>' : ''}`;
 }
@@ -167,21 +167,18 @@ export function createRetailPages(ctx) {
       ${RET_VIEWS.includes(filter.view) ? `<div class="card btn-row" style="flex-wrap:wrap;align-items:center;padding:10px 12px"><b style="margin-right:auto">${esc(VIEWS[filter.view])} · ${rows.length}</b><button class="btn" id="rzRetXls" title="Обидва статуси повернень — окремими аркушами">⬇ ТТН повернень (Excel)</button><button class="btn" id="rzRetCopy">📋 Копіювати ТТН (${rows.length})</button><button class="btn" id="rzRetCheck" title="Статус ЕН повернення в Новій пошті">🔄 Перевірити в НП</button>
         <div class="small muted" style="flex-basis:100%">Повернення — замовлення з ТТН повернення від Розетки, статусом «Відмова від отримання» або відмовою в трекінгу НП (за 120 днів). «Отримано» — за статусом ЕН повернення в Новій пошті (перевірка щогодини) або позначено вручну.</div></div>` : ''}
       <div id="rzBulk" class="btn-row card" hidden style="position:sticky;top:8px;z-index:5;margin-bottom:10px;padding:8px 12px;flex-wrap:wrap;align-items:center"></div>
-      ${rows.length ? `<div class="table-wrap"><table class="list"><thead><tr><th style="width:34px"><input type="checkbox" id="rzAll" aria-label="Обрати всі"></th>
-        <th>№ / дата</th><th>Клієнт</th><th class="hide-m">Товари</th><th class="r">Післяплата</th><th>Статус</th><th>ТТН</th><th>ТТН створена</th><th>Рахунок (Вчасно)</th><th>Документи</th><th class="hide-m">LP-CRM</th></tr></thead><tbody>
+      ${rows.length ? `<div class="table-wrap"><table class="list rz-list"><thead><tr><th style="width:34px"><input type="checkbox" id="rzAll" aria-label="Обрати всі"></th>
+        <th>№ Розетки</th><th>LP-CRM</th><th>Клієнт</th><th>Товари / післяплата</th><th>Статус</th><th>ТТН</th><th>Рахунок / документи</th></tr></thead><tbody>
         ${rows.map((o) => `<tr class="click${ttnWait(o) ? ' rz-late' : ''}" data-o="${esc(o.id)}">
           <td data-nosel><input type="checkbox" data-sel="${esc(o.id)}" aria-label="Обрати"></td>
-          <td><b>${esc(o.order_num || o.id.slice(0, 8))}</b>${cp(o.order_num, '№ замовлення')}${cp(orderText(o), 'усе замовлення', { label: '📋', cls: 'rz-cp-all' })}<div class="small muted">${esc(fmtDateTime(o.created_at.replace(' ', 'T')))}</div>${accounts.length > 1 ? `<div class="small muted">${esc(o.account || '')}</div>` : ''}</td>
+          <td><b class="nowrap">${esc(o.order_num || o.id.slice(0, 8))}</b>${cp(o.order_num, '№ замовлення')}${cp(orderText(o), 'усе замовлення', { label: '📋', cls: 'rz-cp-all' })}<div class="small muted">${esc(fmtDateTime(o.created_at.replace(' ', 'T')))}</div>${accounts.length > 1 ? `<div class="small muted">${esc(o.account || '')}</div>` : ''}</td>
+          <td class="small">${o.crm_id ? `<b class="rz-crm">№ ${esc(o.crm_id)}</b>${cp(o.crm_id, '№ LP-CRM')}` : o.crm_code ? 'передано' : '—'}${o.crm_status ? `<div><span class="badge ${o.crm_new ? 'warn' : 'info'}">${esc(o.crm_status)}</span></div>` : ''}${ctlWhy(o) ? `<div><span class="badge bad">⚠ ${esc(ctlWhy(o))}</span></div>` : ''}</td>
           <td>${esc(o.customer)}${cp(o.customer, 'ПІБ')}<div class="small muted">${esc(o.city || '')}${o.city && o.phone ? ' · ' : ''}${esc(o.phone || '')}${cp(o.phone, 'телефон')}</div></td>
-          <td class="small hide-m">${o.products.map((p) => `${esc(p.name || p.supplierCode)} × ${p.quantity}`).join('<br>')}</td>
-          <td class="r nowrap">${o.cod ? money(o.cod) : '—'}</td>
+          <td class="small">${o.products.map((p) => `${esc(p.name || p.supplierCode)} × ${p.quantity}`).join('<br>')}${o.cod ? `<div class="rz-cod">Післяплата: <b class="nowrap">${money(o.cod)}</b></div>` : '<div class="muted">без післяплати</div>'}</td>
           <td><span class="badge ${ST_CLS[o.status] || ''}">${esc(o.status_name)}</span>${o.uzd_name ? `<div><span class="badge ${UZD_CLS[o.uzd_status] || ''}">${esc(o.uzd_name)}</span></div>` : ''}${autoNote(o)}</td>
-          <td class="small" style="min-width:170px;max-width:250px">${o.ttn ? `<b class="nowrap">${esc(o.ttn)}</b>${cp(o.ttn, 'ТТН')}${o.tracking_status ? `<div class="muted">${esc(o.tracking_status)}</div>` : ''}` : '—'}${retTtn(o) || isRet(o) ? `<div class="badge ${o.ret_got_at ? 'ok' : 'bad'}">${o.ret_got_at ? '✅ повернення отримано' : '↩ повернення'}${retTtn(o) ? ` ${esc(retTtn(o))}` : ''}</div>${cp(retTtn(o), 'ТТН повернення')}${o.ret_status ? `<div class="muted">${esc(o.ret_status)}</div>` : ''}` : ''}</td>
-          <td class="small">${ttnAtCell(o)}</td>
-          <td class="small nowrap">${o.invoice_no ?`<b>${esc(o.invoice_no)}</b>${cp(o.invoice_no, '№ рахунку')}` : '<span class="muted">—</span>'}</td>
-          <td class="small" data-nosel>${o.document_link ? `<a class="badge ok" data-rzdoc="${esc(o.id)}" href="${esc(o.document_link)}" target="_blank" rel="noopener">📄 є</a>` : '<span class="muted">ще немає</span>'}
+          <td class="small rz-ttn">${o.ttn ? `<b class="nowrap">${esc(o.ttn)}</b>${cp(o.ttn, 'ТТН')}${o.tracking_status ? `<div class="muted">${esc(o.tracking_status)}</div>` : ''}` : '—'}${retTtn(o) || isRet(o) ? `<div class="badge ${o.ret_got_at ? 'ok' : 'bad'}">${o.ret_got_at ? '✅ повернення отримано' : '↩ повернення'}${retTtn(o) ? ` ${esc(retTtn(o))}` : ''}</div>${cp(retTtn(o), 'ТТН повернення')}${o.ret_status ? `<div class="muted">${esc(o.ret_status)}</div>` : ''}` : ''}${o.ttn ? `<div class="rz-ttn-at">${ttnAtCell(o)}</div>` : ''}</td>
+          <td class="small" data-nosel>${o.invoice_no ? `<div class="nowrap"><b>${esc(o.invoice_no)}</b>${cp(o.invoice_no, '№ рахунку')}</div>` : '<div class="muted">рахунку ще немає</div>'}${o.document_link ? `<a class="badge ok" data-rzdoc="${esc(o.id)}" href="${esc(o.document_link)}" target="_blank" rel="noopener">📄 документи є</a>` : '<span class="muted">документів ще немає</span>'}
             ${o.docs_at ? `<div class="muted">${esc(fmtDateTime(o.docs_at))}</div>` : ''}</td>
-          <td class="small hide-m">${o.crm_id ? `№ <b>${esc(o.crm_id)}</b>${cp(o.crm_id, '№ LP-CRM')}` : o.crm_code ? 'передано' : '—'}${o.crm_status ? `<div><span class="badge ${o.crm_new ? 'warn' : 'info'}">${esc(o.crm_status)}</span></div>` : ''}${ctlWhy(o) ? `<div><span class="badge bad">⚠ ${esc(ctlWhy(o))}</span></div>` : ''}</td>
         </tr>`).join('')}</tbody></table></div>`
         : `<div class="card empty"><div class="big">Замовлень немає</div>${filter.view || filter.q ? 'Змініть фільтр або пошук.' : 'Нові замовлення Розетки з’являються тут автоматично (вебхук) або кнопкою «Оновити з Розетки».'}</div>`}`, { summary: [VIEWS[filter.view] || statuses[filter.view] || 'Усі', filter.q].filter(Boolean).join(' · ') })}`;
     wireFp();
