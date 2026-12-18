@@ -27157,6 +27157,9 @@ var ACTS = {
   check: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430"
 };
 var TYPES = { fop: "\u041D\u0430\u043A\u043B\u0430\u0434\u043D\u0430 \u0424\u041E\u041F", b2b: "B2B", rzs: "\u0420\u0456\u0442\u0435\u0439\u043B (\u0420\u043E\u0437\u0435\u0442\u043A\u0430)", mp: "\u041C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0438" };
+var PRINTS = ["mark", "inv", "doc"];
+var PRINT_KIND = `CASE WHEN l.act != 'print' THEN '' WHEN l.text LIKE '\u043D\u0430\u0434\u0440\u0443\u043A\u043E\u0432\u0430\u043D\u043E \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F%' THEN 'mark' WHEN l.text LIKE '\u043D\u0430\u0434\u0440\u0443\u043A\u043E\u0432\u0430\u043D\u043E \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0443%' OR l.text LIKE '\u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0430 \u2014%' THEN 'inv' ELSE 'doc' END`;
+var PRINTS_SINCE = "2026-12-18T14:31:00.000Z";
 var AREAS = ["nakl", "np", "rah", "rzs", "b2b", "mp", "chk"];
 var str5 = (v, n) => String(v ?? "").trim().slice(0, n);
 var ago = (d) => new Date(Date.now() - d * 864e5).toISOString();
@@ -27255,6 +27258,11 @@ function mountActivity(app, { db, onCleanup = () => {
       having.push(`SUM(l.fop = ?) > 0`);
       hp.push(f("fop", 120));
     }
+    const pk = f("print");
+    if (PRINTS.includes(pk) || pk === "any") {
+      having.push(`SUM(${pk === "any" ? `l.act = 'print'` : `${PRINT_KIND} = ?`}${f("user") ? " AND l.user_name = ?" : ""}) > 0`);
+      hp.push(...pk === "any" ? [] : [pk], ...f("user") ? [f("user")] : []);
+    } else if (pk === "none") having.push(`l.okey NOT IN (SELECT x.okey FROM order_log x WHERE x.act = 'print')`);
     const TYPE = `CASE WHEN SUM(l.otype = 'b2b') > 0 THEN 'b2b' WHEN SUM(l.otype = 'rzs') > 0 THEN 'rzs' WHEN SUM(l.otype = 'mp') > 0 THEN 'mp' ELSE 'fop' END`;
     if (TYPES[f("type")]) {
       having.push(`${TYPE} = ?`);
@@ -27280,6 +27288,14 @@ function mountActivity(app, { db, onCleanup = () => {
         FROM order_log l WHERE ${base2.join(" AND ")} GROUP BY l.okey ${having.length ? `HAVING ${having.join(" AND ")}` : ""})
       SELECT g.*, (SELECT COUNT(*) FROM g) AS orders, (SELECT l.user_name || '|' || l.auto || '|' || l.text FROM order_log l WHERE l.okey = g.okey AND l.at = g.last_at ${v.w.map((x) => `AND ${x}`).join(" ")} ORDER BY l.id DESC LIMIT 1) AS last
       FROM g ORDER BY last_at DESC LIMIT ${SIZE} OFFSET ?`, [...baseP, ...hp, ...v.p, page * SIZE]);
+    const pr = rows.length ? await db.all(`SELECT l.okey, ${PRINT_KIND} AS kind, l.user_name AS user, COUNT(*) AS n, MAX(l.at) AS at, MIN(l.at) AS first FROM order_log l
+      WHERE l.okey IN (SELECT value FROM json_each(?)) ${v.w.map((x) => `AND ${x}`).join(" ")} GROUP BY l.okey, kind, l.user_name ORDER BY at DESC`, [JSON.stringify(rows.map((r) => r.okey)), ...v.p]) : [];
+    const printed = /* @__PURE__ */ new Map();
+    for (const { okey, first, ...x } of pr) {
+      const o = printed.get(okey) || printed.set(okey, { list: [], first }).get(okey);
+      if (first < o.first) o.first = first;
+      if (x.kind) o.list.push(x);
+    }
     return c.json({
       total: rows[0]?.orders || 0,
       page,
@@ -27288,7 +27304,8 @@ function mountActivity(app, { db, onCleanup = () => {
       types: TYPES,
       rows: rows.map(({ orders, last, users, acts, ...r }) => {
         const [by, auto, ...t] = String(last || "").split("|");
-        return { ...r, users: String(users || "").split(",").filter(Boolean), acts: String(acts || "").split(",").filter(Boolean), last_by: by, last_auto: auto === "1", last_text: t.join("|") };
+        const p = printed.get(r.okey);
+        return { ...r, printed: p?.list || [], prints_known: !!p && p.first >= PRINTS_SINCE, users: String(users || "").split(",").filter(Boolean), acts: String(acts || "").split(",").filter(Boolean), last_by: by, last_auto: auto === "1", last_text: t.join("|") };
       })
     });
   });
@@ -27387,7 +27404,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "dcf24e4b8665" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "663939aab5ae" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
