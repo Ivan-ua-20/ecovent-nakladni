@@ -4,6 +4,7 @@
 // витрати, CPC, CPO, ДРР (витрати ÷ сума замовлень з реклами), «З реклами» і «Усі замовлення» товарів у магазині Епіцентру за період.
 import { esc } from '../invoice.js';
 import { $, $$, main, api, toast, modal, confirmDanger } from '../core/ui.js';
+import { readXlsx } from '../core/xlsx.js';
 
 const nf = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 });
 const n0 = (v) => nf.format(Math.round(Number(v) || 0));
@@ -35,6 +36,7 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
       <div class="btn-row ad-filters">
         <select id="eaAcc" aria-label="Магазин">${list.map((s) => `<option value="${s.id}" ${String(s.id) === String(st.account) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
         ${can('api') ? '<button class="btn" id="eaFolder" title="Програма для ПК: файли з папки самі потрапляють на портал">📁 Папка на ПК</button>' : ''}
+        ${canEdit() ? '<button class="btn" id="eaGoods" title="Список товарів магазину — щоб портал сам знав, чия реклама у файлі">Товари магазину</button>' : ''}
         ${canEdit() ? '<label class="btn primary">Завантажити файл статистики<input type="file" id="eaFile" accept=".csv,text/csv" hidden></label>' : ''}
       </div></div>`;
   const help = `<div class="small muted ad-note">Як отримати файл: Epicentr Ads → «Статистика» кампанії → «Завантажити в Excel» (файл .csv). Цифри у файлі — за весь час кампанії.
@@ -47,18 +49,46 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
     $('#eaAcc').onchange = (e) => { st.account = e.target.value; save(); location.hash = '#/mpepcads'; reload(); };
     const inp = $('#eaFile');
     if (inp) inp.onchange = async () => { const f = inp.files[0]; inp.value = ''; if (f) await upload(f, list); };
+    const gb = $('#eaGoods');
+    if (gb) gb.onclick = () => goodsDialog(list);
     const fb = $('#eaFolder');
     if (fb) fb.onclick = () => folderDialog(list);
   }
 
   // «Папка на ПК»: ключ epa_… для програми-помічника (показується один раз) і команда встановлення.
+  // Список товарів магазину (.xlsx з кабінету Епіцентру): беремо лише повні назви українською.
+  async function goodsDialog(list) {
+    const acc = st.account;
+    const shop = list.find((s) => String(s.id) === String(acc))?.name || '';
+    let g;
+    try { g = await api('GET', `/api/mp/epc-ads/goods?account=${encodeURIComponent(acc)}`); } catch (e) { toast(e.message, true); return; }
+    const m = modal(`Товари магазину «${esc(shop)}»`, `
+      <p style="margin-top:0">За цим списком портал визначає, з якого магазину файл реклами, — навіть якщо товар ще ніхто не купував.</p>
+      <p>${g.n ? `Зараз у списку: <b>${n0(g.n)}</b> · завантажено ${dd(g.at)}${g.by ? `, ${esc(g.by)}` : ''}` : '<b>Список ще не завантажено.</b>'}</p>
+      <p class="small muted">Файл — вивантаження товарів з кабінету продавця Епіцентру (.xlsx, з колонкою «Назва товару [ua]»). Новий файл замінює попередній; оновлюйте, коли додаєте товари.</p>`, {
+      footer: '<button class="btn" data-close>Закрити</button><label class="btn primary">Вибрати файл .xlsx<input type="file" id="eaGoodsF" accept=".xlsx" hidden></label>',
+    });
+    $('#eaGoodsF', m.el).onchange = async (e) => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      try {
+        const rows = await readXlsx(await f.arrayBuffer());
+        const col = (rows[0] || []).findIndex((h) => /назва/i.test(h) && /\[ua\]/i.test(h));
+        if (col < 0) throw new Error('У файлі немає колонки «Назва товару [ua]». Потрібне вивантаження товарів з кабінету Епіцентру.');
+        const r = await api('POST', '/api/mp/epc-ads/goods', { account: acc, names: rows.slice(1).map((x) => x[col]).filter(Boolean) });
+        m.close();
+        toast(`Список товарів «${shop}» збережено: ${r.n}.`);
+      } catch (err) { toast(err.message, true); }
+    };
+  }
   async function folderDialog(list) {
     const tmp = '$env:TEMP\\epc-install.ps1';
     const cmd = `powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr ${location.origin}/tools/epc-folder/install.ps1 -OutFile ${tmp} -UseBasicParsing; & ${tmp}"`;
     const m = modal('Папка на ПК — реклама Епіцентру', `
       <p style="margin-top:0">Програма на ПК стежить за однією папкою — <b>C:\\Ековент\\Реклама Епіцентру</b>. Покладіть туди файл статистики Epicentr Ads (.csv) — за ~20 секунд він з'явиться тут,
         а файл переїде в підпапку «Завантажено» (не прийнятий — у «Помилки»). «Станом на» — дата файлу. Для нової кампанії дату старту реклами вкажете тут один раз.</p>
-      <p class="small">Одна папка — для всіх магазинів Епіцентру (${list.map((s) => `«${esc(s.name)}»`).join(', ')}): магазин визначається сам — за кампанією (якщо її вже завантажували) або за товарами в замовленнях магазину.
+      <p class="small">Одна папка — для всіх магазинів Епіцентру (${list.map((s) => `«${esc(s.name)}»`).join(', ')}): магазин визначається сам — за кампанією (якщо її вже завантажували) або за назвами товарів (список «Товари магазину» і замовлення).
         Якщо визначити не вдасться, файл піде в «Помилки» — тоді завантажте його один раз вручну, обравши магазин; далі файли цієї кампанії розпізнаватимуться самі.</p>
       <ol class="small" style="padding-left:18px">
         <li>Створіть ключ (нижче) — він показується <b>один раз</b> і вміє лише надсилати файли статистики реклами Епіцентру.</li>
@@ -119,6 +149,7 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
     const known = Boolean(chk.start);
     const m = modal(`Статистика кампанії «${esc(chk.campaign.title || chk.campaign.id)}»`, `
       <p class="small muted" style="margin-top:0">Магазин: <b>${esc(shop)}</b> · кампанія ${esc(chk.campaign.id)} · товарів у файлі: ${chk.items}${chk.no_code ? ` (без коду в назві: ${chk.no_code} — шукатимемо за повною назвою)` : ''}</p>
+      ${chk.other_shop ? `<div class="alert warn">Схоже, ці товари — з магазину <b>«${esc(chk.other_shop)}»</b>, а вибрано «${esc(shop)}». Перевірте магазин перед збереженням.</div>` : ''}
       <p class="small">У файлі: ${n0(chk.campaign.views)} показів · ${n0(chk.campaign.clicks)} кліків · ${n0(chk.campaign.orders)} замовл. на ${uah(chk.campaign.ad_sum)}</p>
       <div class="f"><span>Дата старту реклами</span>
         <input type="date" id="eaStart" value="${esc(chk.start)}" max="${esc(chk.today)}" ${known ? 'disabled' : ''}>

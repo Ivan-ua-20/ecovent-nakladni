@@ -173,11 +173,22 @@ assert.equal(r.j.keys[0].prefix, KEY.slice(0, 10));
 // перегляд не створює ключі
 r = await call('POST', '/api/mp/epc-ads/keys', {}, HV);
 assert.equal(r.status, 403);
+// за самим кодом магазин не вгадуємо; список товарів магазину (.xlsx з кабінету) — вирішує
+r = await drop(KEY, { text: CSV, to: '2026-12-10' });
+assert.equal(r.status, 400);
+assert.match(r.j.error, /Товари магазину/);
+assert.equal((await call('POST', '/api/mp/epc-ads/goods', { account: 1, names: ['Х'] }, HV)).status, 403);
+assert.equal((await call('POST', '/api/mp/epc-ads/goods', { account: 1, names: [] })).status, 400);
+r = await call('POST', '/api/mp/epc-ads/goods', { account: 1, names: [...p.items.map((x) => `${x.name} `), p.items[0].name] });
+assert.equal(r.j.n, 6, 'без повторів');
+assert.equal((await call('GET', '/api/mp/epc-ads/goods?account=1')).j.n, 6);
+assert.equal((await call('POST', '/api/mp/epc-ads/check', { account: 2, text: CSV })).j.other_shop, 'Ековент', 'підказка: файл вантажать не в той магазин');
+assert.equal((await call('POST', '/api/mp/epc-ads/check', { account: 1, text: CSV })).j.other_shop, '');
 // нова кампанія з папки — без дати старту: зберігаємо, «Усі замовлення» не рахуємо
 r = await drop(KEY, { text: CSV, to: '2026-12-10' });
 assert.equal(r.status, 200, JSON.stringify(r.j));
 assert.equal(r.j.need_start, true);
-assert.equal(r.j.shop, 'Ековент', 'магазин — за товарами: 2 коди в «Ековент», 1 — в «Амстердам»');
+assert.equal(r.j.shop, 'Ековент', 'магазин — за списком товарів');
 r = await call('GET', '/api/mp/epc-ads?account=1');
 assert.equal(r.j.campaigns[0].need_start, true);
 assert.deepEqual(r.j.campaigns[0].stat.all, { orders: 0, sum: 0 });
@@ -227,7 +238,9 @@ assert.equal(r.status, 200, JSON.stringify(r.j));
 assert.equal(r.j.shop, 'Ековент', 'за повною назвою');
 r = await drop(KEY, { text: decora('70005', 'Вентилятор зі старою назвою (decoraS125glbl)') });
 assert.equal(r.status, 400, 'код є в обох магазинах, а назва — в жодному');
-assert.match(r.j.error, /кількох магазинах/);
+// читання .xlsx у браузері: те, що пишемо самі (без стиснення)
+const { readXlsx, xlsxBytes } = await import('../public/core/xlsx.js');
+assert.deepEqual((await readXlsx(xlsxBytes([{ name: 'Т', cols: [{ title: 'Назва товару*\n[ua]' }, { title: 'Б' }], rows: [['А & "Б" <1>', 'x']] }]))).map((x) => x[0]), ['Назва товару*\n[ua]', 'А & "Б" <1>']);
 // відкликаний ключ більше не працює
 r = await call('DELETE', `/api/mp/epc-ads/keys/${KEY.slice(0, 10)}`);
 assert.equal(r.status, 200);

@@ -106,6 +106,44 @@ ${names.map((n, i) => `<sheet name="${xml(n)}" sheetId="${i + 1}" r:id="rId${i +
   return zip(files);
 }
 
+// Читання першого аркуша .xlsx → рядки тексту [[...]]. Розпаковує браузер (DecompressionStream).
+export async function readXlsx(buf) {
+  const u8 = new Uint8Array(buf);
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let e = u8.length - 22;
+  while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('Це не файл Excel (.xlsx).');
+  const files = new Map();
+  for (let i = 0, p = dv.getUint32(e + 16, true); i < dv.getUint16(e + 10, true); i++) {
+    const nameLen = dv.getUint16(p + 28, true);
+    files.set(new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nameLen)), { method: dv.getUint16(p + 10, true), size: dv.getUint32(p + 20, true), at: dv.getUint32(p + 42, true) });
+    p += 46 + nameLen + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+  }
+  const text = async (name) => {
+    const f = files.get(name);
+    if (!f) return '';
+    const from = f.at + 30 + dv.getUint16(f.at + 26, true) + dv.getUint16(f.at + 28, true);
+    const data = u8.subarray(from, from + f.size);
+    return f.method === 0 ? new TextDecoder().decode(data) : new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  };
+  const un = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|quot|apos|amp));/gi, (_, h, d, n) => (n ? { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[n.toLowerCase()] : String.fromCodePoint(h ? parseInt(h, 16) : Number(d))));
+  const texts = (x) => [...x.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((m) => un(m[1])).join('');
+  const shared = [...(await text('xl/sharedStrings.xml')).matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map((m) => texts(m[1]));
+  const sheet = [...files.keys()].filter((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
+  if (!sheet) throw new Error('У файлі Excel немає аркушів.');
+  return [...(await text(sheet)).matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)].map((r) => {
+    const out = [];
+    for (const c of (r[1] || '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const ref = (c[1].match(/\br="([A-Z]+)/) || [])[1];
+      const at = ref ? [...ref].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0) - 1 : out.length;
+      const type = (c[1].match(/\bt="(\w+)"/) || [])[1];
+      const v = (String(c[2] || '').match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/) || [])[1] ?? '';
+      out[at] = type === 's' ? shared[Number(v)] ?? '' : type === 'inlineStr' ? texts(c[2] || '') : un(v);
+    }
+    return Array.from(out, (x) => x ?? '');
+  });
+}
+
 export function downloadXlsx(filename, sheets) {
   const blob = new Blob([xlsxBytes(sheets)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const a = document.createElement('a');
