@@ -22640,7 +22640,12 @@ var numOf2 = (v) => {
   const n = Number(s3);
   return Number.isFinite(n) ? n : 0;
 };
-var epcCode = (name) => (String(name || "").match(/\((\d{5,})\)\s*$/) || [])[1] || "";
+var epcCode = (name) => {
+  const s3 = (String(name || "").match(/\(([0-9A-Za-z._-]+)\)\s*$/) || [])[1] || "";
+  if (/^\d{5,}$/.test(s3)) return s3;
+  return s3.length >= 6 && /\d/.test(s3) && /[A-Za-z]/.test(s3) ? s3.toUpperCase() : "";
+};
+var nameKey3 = (v) => String(v || "").replace(/\s+/g, " ").trim().toLowerCase();
 function csvRows2(text) {
   const s3 = String(text || "").replace(/^\uFEFF/, "");
   const headLine = s3.split(/\r?\n/).find((l) => /показів/i.test(l)) || "";
@@ -22958,24 +22963,27 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     const known = await db.all(`SELECT account_id FROM mp_epc_ads_camp WHERE campaign_id = ? AND account_id IN (SELECT value FROM json_each(?))`, [parsed.campaign.id, JSON.stringify(ids)]);
     if (known.length === 1) return { acc: shops.find((s3) => s3.id === known[0].account_id), how: "\u043A\u0430\u043C\u043F\u0430\u043D\u0456\u044F" };
     if (known.length > 1) return { error: `\u041A\u0430\u043C\u043F\u0430\u043D\u0456\u044F ${parsed.campaign.id} \u0454 \u0432 \u043A\u0456\u043B\u044C\u043A\u043E\u0445 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430\u0445 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443` };
-    const codes = [...new Set(parsed.items.map((x) => x.code).filter(Boolean))];
-    if (!codes.length) return { error: "\u0423 \u043D\u0430\u0437\u0432\u0430\u0445 \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u0444\u0430\u0439\u043B\u0443 \u043D\u0435\u043C\u0430\u0454 \u043A\u043E\u0434\u0456\u0432 \u0443 \u0434\u0443\u0436\u043A\u0430\u0445" };
     const rows = await db.all(
       `SELECT DISTINCT o.account_id AS acc, json_extract(j.value, '$.name') AS name FROM mp_orders o, json_each(o.items) j
        WHERE o.mp = 'epc' AND o.account_id IN (SELECT value FROM json_each(?))`,
       [JSON.stringify(ids)]
     );
-    const want = new Set(codes);
-    const hits = /* @__PURE__ */ new Map();
-    for (const r of rows) {
-      const code = epcCode(r.name);
-      if (!want.has(code)) continue;
-      if (!hits.has(r.acc)) hits.set(r.acc, /* @__PURE__ */ new Set());
-      hits.get(r.acc).add(code);
+    const rank = (want, keyOf) => {
+      const hits = /* @__PURE__ */ new Map();
+      for (const r of rows) {
+        const k = keyOf(r.name);
+        if (!k || !want.has(k)) continue;
+        if (!hits.has(r.acc)) hits.set(r.acc, /* @__PURE__ */ new Set());
+        hits.get(r.acc).add(k);
+      }
+      return [...hits.entries()].map(([acc, set]) => [acc, set.size]).sort((x, y) => y[1] - x[1]);
+    };
+    const byName = rank(new Set(parsed.items.map((x) => nameKey3(x.name))), nameKey3);
+    const byCode = rank(new Set(parsed.items.map((x) => x.code).filter(Boolean)), epcCode);
+    for (const ranked of [byName, byCode]) {
+      if (ranked.length && (ranked.length === 1 || ranked[0][1] >= 2 * ranked[1][1])) return { acc: shops.find((s3) => s3.id === ranked[0][0]), how: "\u0442\u043E\u0432\u0430\u0440\u0438" };
     }
-    const ranked = [...hits.entries()].map(([acc, set]) => [acc, set.size]).sort((x, y) => y[1] - x[1]);
-    if (ranked.length && (ranked.length === 1 || ranked[0][1] >= 2 * ranked[1][1])) return { acc: shops.find((s3) => s3.id === ranked[0][0]), how: "\u0442\u043E\u0432\u0430\u0440\u0438" };
-    return { error: ranked.length ? "\u0422\u043E\u0432\u0430\u0440\u0438 \u0444\u0430\u0439\u043B\u0443 \u043F\u0440\u043E\u0434\u0430\u044E\u0442\u044C\u0441\u044F \u0432 \u043A\u0456\u043B\u044C\u043A\u043E\u0445 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430\u0445 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443" : "\u0422\u043E\u0432\u0430\u0440\u0456\u0432 \u0444\u0430\u0439\u043B\u0443 \u0449\u0435 \u043D\u0435\u043C\u0430\u0454 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F\u0445 \u0436\u043E\u0434\u043D\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443" };
+    return { error: byName.length || byCode.length ? "\u0422\u043E\u0432\u0430\u0440\u0438 \u0444\u0430\u0439\u043B\u0443 \u043F\u0440\u043E\u0434\u0430\u044E\u0442\u044C\u0441\u044F \u0432 \u043A\u0456\u043B\u044C\u043A\u043E\u0445 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430\u0445 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443" : "\u0422\u043E\u0432\u0430\u0440\u0456\u0432 \u0444\u0430\u0439\u043B\u0443 \u0449\u0435 \u043D\u0435\u043C\u0430\u0454 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F\u0445 \u0436\u043E\u0434\u043D\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443" };
   }
   app.post("/api/epc-ads-drop", async (c) => {
     const key2 = String(c.req.header("authorization") || "").replace(/^Bearer\s+/i, "").trim();
@@ -27404,7 +27412,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "9f92118830dc" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "ff7c096636dc" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
