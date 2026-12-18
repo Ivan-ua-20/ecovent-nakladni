@@ -65,6 +65,10 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     if (!a) throw fail(404, 'Кабінет Розетки не знайдено.');
     return a;
   };
+  // «Історія»: дія із замовленням (by — контекст запиту або null, якщо зробив сам портал).
+  const ev = (r, act, text, more = {}) => ({ area: 'rzs', otype: 'rzs', act, text, crm: r.crm_id, ref: r.order_num || r.id, refId: r.id, party: r.customer, ttn: r.ttn, ...more });
+  const done = (by, r, act, text, more) => services.activity?.log(by, ev(r, act, text, more));
+
   app.get('/api/rzs/accounts', async (c) => {
     need(c, 'api');
     const origin = new URL(c.req.url).origin;
@@ -441,11 +445,12 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
   app.post('/api/rzs/orders/:id/return-got', async (c) => {
     need(c, 'retail.edit');
     const b = await c.req.json().catch(() => ({}));
-    const r = await db.get(`SELECT id, order_num FROM rzs_orders o WHERE id = ? AND ${RET_SQL('o')}`, [c.req.param('id')]);
+    const r = await db.get(`SELECT id, order_num, crm_id, customer, ttn FROM rzs_orders o WHERE id = ? AND ${RET_SQL('o')}`, [c.req.param('id')]);
     if (!r) throw fail(404, 'Це замовлення не позначене як повернення.');
     const got = b.got !== false;
     await db.run(`UPDATE rzs_orders SET ret_got_at = ?, ret_manual = ? WHERE id = ?`, [got ? nowIso() : '', got ? 1 : 0, r.id]);
     await logAudit(db, { user: c.get('user'), kind: 'rzs', refId: r.id, action: got ? 'повернення позначено отриманим' : 'знято позначку «повернення отримано»', changes: [] }).catch(() => 0);
+    await done(c, r, 'return', got ? 'повернення позначено отриманим' : 'знято позначку «повернення отримано»');
     return c.json({ ok: true });
   });
 
@@ -541,10 +546,10 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     need(c, 'retail.edit');
     const r = await orderRow(c.req.param('id'));
     const b = await c.req.json().catch(() => ({}));
-    const res = await confirmOrder(r, await accOf(r.account_id), { serials: b.serials || {}, note: `підтвердив(ла) ${userName(c.get('user'))}` });
+    const res = await confirmOrder(r, await accOf(r.account_id), { serials: b.serials || {}, note: `підтвердив(ла) ${userName(c.get('user'))}`, by: c });
     return c.json({ ok: true, status: res.status, warnings: res.warnings.map((w) => w.message || String(w)) });
   });
-  async function confirmOrder(r, a, { serials = {}, note, auto = false }) {
+  async function confirmOrder(r, a, { serials = {}, note, auto = false, by = null }) {
     if (!['new', 'updated', 'confirmed'].includes(r.status)) throw fail(400, `Замовлення «${RZS_STATUS[r.status] || r.status}» — підтвердити не можна.`);
     const o = publicOrder(r);
     const products = o.products.map((p) => {
@@ -558,6 +563,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     const confirmed = JSON.parse(r.products || '[]').map((x) => ({ ...x, ...sent.get(String(x.supplierCode)) }));
     await db.run(`UPDATE rzs_orders SET status = ?, products = ?, confirmed_at = COALESCE(NULLIF(confirmed_at, ''), ?), note = ?, auto_at = ?, auto_error = '' WHERE id = ?`,
       [res.status || 'confirmed', JSON.stringify(confirmed), nowIso(), note, auto ? nowIso() : r.auto_at || '', r.id]);
+    await done(by, r, 'confirm', auto ? 'підтверджено автоматично' : 'підтверджено замовлення');
     return res;
   }
 
@@ -648,6 +654,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     if (!seats.length || seats.length > 50) throw fail(400, 'Немає місць для ТТН.');
     const res = await rzsCreateTtn(fetchFn, a.token, r.id, seats, { replaceExisting: replace });
     await db.run(`UPDATE rzs_orders SET ttn = ?, status = ?, ttn_at = ?, note = ? WHERE id = ?`, [res.ttn || r.ttn, res.status || 'shipping', nowIso(), `ТТН створив(ла) ${userName(c.get('user'))}${res.point ? ` · ${res.point}` : ''}`, r.id]);
+    await done(c, r, 'ttn', `${replace && r.ttn ? `ТТН замінено: ${r.ttn} → ` : 'створено ТТН '}${res.ttn || ''} · місць: ${seats.length}`, { ttn: res.ttn || r.ttn });
     return c.json({ ok: true, ttn: res.ttn, point: res.point, seats: seats.length });
   });
 
@@ -656,14 +663,23 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     need(c, 'retail.view');
     const b = await c.req.json().catch(() => ({}));
     const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String))].slice(0, 100);
-    const rows = await db.all(`SELECT id, account_id, ttn FROM rzs_orders WHERE id IN (SELECT value FROM json_each(?)) AND ttn != ''`, [JSON.stringify(ids)]);
+    const rows = await db.all(`SELECT id, account_id, ttn, order_num, crm_id, customer FROM rzs_orders WHERE id IN (SELECT value FROM json_each(?)) AND ttn != ''`, [JSON.stringify(ids)]);
     if (!rows.length) throw fail(400, 'У вибраних замовленнях ще немає ТТН.');
     const acc = rows[0].account_id;
     if (rows.some((r) => r.account_id !== acc)) throw fail(400, 'Оберіть замовлення одного кабінету Розетки.');
     const a = await accOf(acc);
     const m = await rzsMarkings(fetchFn, a.token, rows.map((r) => r.id), b.size === '85x85' ? '85x85' : '100x100');
+    // друк бачать і ті, хто не має розділу «Рітейл», — як накладну
+    await services.activity?.logMany(c, rows.map((r) => ev(r, 'print', `надруковано маркування Розетки: ТТН ${r.ttn}`, { area: 'nakl' })));
     return new Response(m.bytes, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="markings.pdf"',
       'X-Markings-Printed': String(m.printed), 'X-Markings-Skipped': String(m.skipped + (ids.length - rows.length)), 'Cache-Control': 'private, no-store' } });
+  });
+
+  // Документи відкриваються прямо з Розетки — браузер повідомляє, хто їх відкрив (для «Історії»).
+  app.post('/api/rzs/orders/:id/doc-opened', async (c) => {
+    need(c, 'docs.view');
+    await done(c, await orderRow(c.req.param('id')), 'print', 'відкрито документи Розетки для друку', { area: 'nakl' });
+    return c.json({ ok: true });
   });
 
   // В LP-CRM у «Нові»: ціна — ціна закупівлі для Розетки (з «Товари»), не роздрібна.
@@ -714,6 +730,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
       crmId = String(found.find((x) => String(x.order_id) === code)?.id || '');
     }
     await db.run(`UPDATE rzs_orders SET crm_id = ?, crm_at = ?, note = ? WHERE id = ?`, [crmId, nowIso(), `у LP-CRM передав(ла) ${userName(c.get('user'))}`, r.id]);
+    await done(c, r, 'crm', `передано в LP-CRM${crmId ? `: № ${crmId}` : ''}`, { crm: crmId });
     return c.json({ ok: true, crm_id: crmId, code });
   });
 
@@ -723,7 +740,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
   // збіг лише телефону — пропонуємо (прив'язує людина).
   const normTtn = (v) => String(v ?? '').replace(/\s/g, '').toUpperCase();
   const phone9 = (v) => String(v ?? '').replace(/\D/g, '').slice(-9);
-  async function findCrm(rows, { suggest = true } = {}) {
+  async function findCrm(rows, { suggest = true, by = null } = {}) {
     rows = rows.filter((r) => !r.crm_id && !r.crm_code && r.status !== 'deleted');
     const out = { checked: rows.length, linked: [], suggest: [], notFound: 0 };
     if (!rows.length) return out;
@@ -744,6 +761,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     const crm = codes.length ? await getOrdersBatch(fetchFn, { subdomain: s.lpcrm_subdomain, key: s.lpcrm_key }, codes).catch((e) => { throw fail(502, `LP-CRM: ${e.message}`); }) : [];
     const list = crm.map((o) => ({ id: String(o.id ?? ''), code: String(o.order_id ?? ''), ttn: ttnOf(o), phone: phone9(o.phone), name: String(o.bayer_name ?? ''), status: String(o.status ?? '') }))
       .filter((o) => /^\d+$/.test(o.id) && o.code);
+    const linkedEv = [];
     const taken = new Set();
     const now = nowIso();
     const st = [];
@@ -753,6 +771,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
       if (hit.length === 1) {
         taken.add(hit[0].code);
         st.push([`UPDATE rzs_orders SET crm_id = ?, crm_code = ?, crm_at = ?, crm_ttn = ?, crm_checked_at = '', note = ? WHERE id = ? AND crm_id = '' AND crm_code = ''`, [hit[0].id, hit[0].code, now, t, `знайдено в LP-CRM за ТТН ${t}`, r.id]]);
+        linkedEv.push(ev(r, 'crm', `знайдено в LP-CRM за ТТН: № ${hit[0].id}`, { crm: hit[0].id }));
         out.linked.push({ id: r.id, order_num: r.order_num, crm_id: hit[0].id });
         continue;
       }
@@ -762,6 +781,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
       else out.notFound++;
     }
     if (st.length) await db.batch(st);
+    if (linkedEv.length) await services.activity?.logMany(by, linkedEv);
     return out;
   }
   // Статуси замовлень у LP-CRM для прив'язаних замовлень Розетки (один запит на 100; назви статусів — кеш на добу).
@@ -829,7 +849,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     const since = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10);
     const rows = ids ? await db.all(`SELECT * FROM rzs_orders WHERE id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)])
       : await db.all(`SELECT * FROM rzs_orders WHERE created_at >= ? AND crm_id = '' AND crm_code = '' AND status != 'deleted' ORDER BY created_at DESC LIMIT 300`, [since]);
-    return c.json(await findCrm(rows));
+    return c.json(await findCrm(rows, { by: c }));
   });
   // Ручна прив'язка: № замовлення LP-CRM (як у картці) або його код; порожньо — відв'язати.
   app.put('/api/rzs/orders/:id/crm-link', async (c) => {
@@ -838,6 +858,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     const val = String((await c.req.json().catch(() => ({}))).crm ?? '').replace(/\s/g, '');
     if (!val) {
       await db.run(`UPDATE rzs_orders SET crm_id = '', crm_code = '', crm_at = '', note = ? WHERE id = ?`, [`відв'язав(ла) від LP-CRM ${userName(c.get('user'))}`, r.id]);
+      await done(c, r, 'crm', `відв'язано від LP-CRM${r.crm_id ? ` (було № ${r.crm_id})` : ''}`);
       return c.json({ ok: true, crm_id: '' });
     }
     if (!/^\d{1,20}$/.test(val)) throw fail(400, 'Номер замовлення LP-CRM — лише цифри.');
@@ -854,6 +875,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     const other = await db.get(`SELECT order_num FROM rzs_orders WHERE id != ? AND ((crm_id != '' AND crm_id = ?) OR (crm_code != '' AND crm_code = ?)) LIMIT 1`, [r.id, id, code]);
     if (other) throw fail(400, `Це замовлення LP-CRM уже прив'язане до ${other.order_num}.`);
     await db.run(`UPDATE rzs_orders SET crm_id = ?, crm_code = ?, crm_at = ?, crm_ttn = '', crm_checked_at = '', note = ? WHERE id = ?`, [id, code, nowIso(), `прив'язав(ла) до LP-CRM ${userName(c.get('user'))}`, r.id]);
+    await done(c, r, 'crm', `прив'язано до LP-CRM: № ${id || code}`, { crm: id });
     return c.json({ ok: true, crm_id: id, code });
   });
 

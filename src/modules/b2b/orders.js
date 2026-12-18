@@ -1463,10 +1463,16 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     return c.json({ ok: true, ttn: info.ttn, warnings });
   });
 
+  // Друк і відкриття документів — у загальну «Історію» (зміни замовлень вона бере з b2b_order_log).
+  async function printed(c, orderId, text, more = {}) {
+    const o = await db.get(`SELECT o.id, o.crm_id, o.ttn, o.client_name, o.total, p.name AS partner FROM b2b_orders o LEFT JOIN b2b_partners p ON p.id = o.partner_id WHERE o.id = ?`, [orderId]).catch(() => null);
+    if (o) await services.activity?.log(c, { area: 'nakl', act: 'print', text, otype: 'b2b', crm: o.crm_id, ref: `B2B-${o.id}`, refId: o.id, party: [o.partner, o.client_name].filter(Boolean).join(' · '), ttn: o.ttn, ...more });
+  }
   app.get('/api/b2b/files/:id', async (c) => {
     need(c, 'b2b.admin');
     const f = await db.get(`SELECT * FROM b2b_files WHERE id = ?`, [c.req.param('id')]);
     if (!f) throw fail(404, 'Файл не знайдено (маркування й інші файли зберігаються 30 днів).');
+    await printed(c, f.order_id, `відкрито файл «${f.name}»`, { area: 'b2b', act: 'file', once: `file${f.id}` });
     return sendFile(f);
   });
 
@@ -1484,6 +1490,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     need(c, 'docs.view');
     const f = await db.get(`SELECT f.* FROM b2b_files f JOIN b2b_orders o ON o.id = f.order_id WHERE f.order_id = ? AND f.kind = 'label' AND o.kind = 'client' ORDER BY f.id DESC LIMIT 1`, [c.req.param('id')]);
     if (!f) throw fail(404, 'Партнер ще не додав маркування (або файл старший за 30 днів).');
+    await printed(c, f.order_id, `надруковано маркування партнера`);
     return sendFile(f);
   });
   // Документи партнера до замовлення клієнта для сторінки накладної (менеджери, що друкують).
@@ -1491,6 +1498,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     need(c, 'docs.view');
     const f = await db.get(`SELECT f.* FROM b2b_files f JOIN b2b_orders o ON o.id = f.order_id WHERE f.id = ? AND o.kind = 'client'`, [c.req.param('id')]);
     if (!f) throw fail(404, 'Файл не знайдено (маркування й інші файли зберігаються 30 днів).');
+    await printed(c, f.order_id, `відкрито документ партнера «${f.name}»`);
     return sendFile(f);
   });
   // Рахунок / накладна закупівлі B2B для сторінки накладної (склад видає їх кур'єру партнера при самовивозі).
@@ -1499,6 +1507,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     const f = await db.get(`SELECT f.* FROM b2b_files f JOIN b2b_orders o ON o.id = f.order_id
       WHERE f.id = ? AND f.kind IN ('invoice', 'waybill') AND o.kind = 'supply' AND (o.crm_id != '' OR COALESCE(o.crm_ext, '') != '')`, [c.req.param('id')]);
     if (!f) throw fail(404, 'Файл не знайдено (маркування й інші файли зберігаються 30 днів).');
+    await printed(c, f.order_id, `відкрито документ закупівлі «${f.name}»`);
     return sendFile(f);
   });
   // Закупівля B2B, передана в LP-CRM (самовивіз або на склад партнера): за «B2B-… · САМОВИВІЗ / закупівля B2B» у коментарі або за № / кодом.

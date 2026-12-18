@@ -6,6 +6,7 @@ import { createPayUI } from './pay.js';
 import { createPayStatsUI } from './anpay.js';
 import { $, $$, main, api, setPending, setUnauthorized, toast, modal, fmtDateTime, confirmDanger, tabBadges, setTabBadge } from './core/ui.js';
 import { createNakladnaPages } from './pages/nakladna.js';
+import { createHistoryPages } from './pages/history.js';
 import { createRefsPages } from './pages/refs.js';
 import { createSettingsPages } from './pages/settings.js';
 import { createNpPages } from './pages/np.js';
@@ -323,7 +324,9 @@ function changeOwnPassword() {
 // ---------- роутер ----------
 // Сторінки отримують спільний стан через ctx (boot оновлюється після кожного loadBoot()).
 const ctx = { get boot() { return boot; }, get PAY() { return PAY; }, can, loadBoot, activeFops, fopById, tplById };
-const { viewInvoice, viewHistory } = createNakladnaPages(ctx);
+const { viewInvoice, openVersion } = createNakladnaPages(ctx);
+ctx.openVersion = openVersion; // збережена накладна — з «Історії»
+const { viewHistory } = createHistoryPages(ctx);
 const { viewFops, viewOffices, viewTemplates, viewInvFops } = createRefsPages(ctx);
 const { viewSettings, viewNakladniSettings, viewRahunkySettings } = createSettingsPages(ctx);
 const { viewNp } = createNpPages();

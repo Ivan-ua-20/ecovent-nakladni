@@ -1581,3 +1581,30 @@ tr:hover .rz-cp, .modal .rz-cp, .rz-cp:focus-visible { opacity: 1; }
   .ib-kpi { grid-template-columns: repeat(2, 1fr); }
   .ib-set { grid-template-columns: 1fr; }
 }
+
+/* Історія обробки замовлень */
+.hs-note { margin: -6px 0 12px; max-width: 900px; }
+.hs-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.hs-filters > * { flex: 0 1 180px; min-width: 0; }
+.hs-filters > #hQ { flex: 1 1 240px; max-width: 360px; }
+.hs-types { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.hs-acts { display: flex; flex-wrap: wrap; gap: 4px; }
+.hs-at { white-space: nowrap; }
+.hs-list td { vertical-align: top; }
+.hs-pages { justify-content: center; align-items: center; margin-top: 12px; }
+.hs-head { margin-bottom: 12px; }
+.hs-line { list-style: none; margin: 0; padding: 0; }
+.hs-day { font-weight: 600; padding: 12px 0 4px; border-bottom: 1px solid var(--line); }
+.hs-ev { display: grid; grid-template-columns: 48px 120px minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.hs-ev > .badge { justify-self: start; }
+.hs-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .hs-filters > *, .hs-filters > #hQ { flex: 1 1 140px; max-width: none; }
+  .hs-filters > #hQ { flex-basis: 100%; }
+  .hs-list thead { display: none; }
+  .hs-list, .hs-list tbody, .hs-list tr, .hs-list td { display: block; }
+  .hs-list tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+  .hs-list td { border-bottom: 0 !important; padding: 3px 12px; }
+  .hs-ev { grid-template-columns: 44px minmax(0, 1fr); }
+  .hs-ev > div { grid-column: 1 / -1; }
+}

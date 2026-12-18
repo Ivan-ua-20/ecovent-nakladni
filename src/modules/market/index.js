@@ -918,8 +918,11 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
   const items = mountMarketItems({ db, services, onCron });
   // оплата замовлення з Розетки (спосіб, статус, коли оплачено) — для виду оплати й коментаря в LP-CRM
   const payInfo = async (o) => payInfoOf(await rzCall(await accOf('rozetka', o.account_id), (t) => rzGetOrder(fetchFn, t, o.id, 'payment')));
-  mountMarketCrm(app, { db, fetchFn, services, onCron, onCleanup, rzOrderOf, items, shopsOf, payInfo });
-  mountMarketRemind(app, { db, services, onCron, shopsOf, kyivDT, failed: RZ_FAILED, rzOrderOf, shared, clock: shared.clock });
+  // «Історія»: дія із замовленням Розетки (by — контекст запиту або null, якщо зробив сам портал).
+  const ev = (o, act, text, more = {}) => ({ area: 'mp', otype: 'mp', act, text, crm: o.crm_id, ref: o.number || o.id, refId: o.id, party: o.customer || o.recipient, total: o.total, ttn: o.ttn, shop: `rozetka:${o.account_id}`, ...more });
+  const done = (by, o, act, text, more) => services.activity?.log(by, ev(o, act, text, more));
+  mountMarketCrm(app, { ev, db, fetchFn, services, onCron, onCleanup, rzOrderOf, items, shopsOf, payInfo });
+  mountMarketRemind(app, { done, db, services, onCron, shopsOf, kyivDT, failed: RZ_FAILED, rzOrderOf, shared, clock: shared.clock });
   const markAsked = async (o, user, via) => {
     const at = nowIso();
     const by = String(user?.name || user?.login || '').slice(0, 80);
@@ -933,9 +936,11 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     const o = await rzOrderOf(b, c);
     if (b.undo) {
       await db.run(`UPDATE mp_orders SET asked_at = '', asked_by = '', asked_via = '' WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [o.account_id, o.id]);
+      await done(c, o, 'review', 'знято позначку «нагадано про відгук»');
       return c.json({ asked_at: '', asked_by: '', asked_via: '' });
     }
     if (!RV_VIA[b.via] || b.via === 'chat') throw fail(400, 'Невідомий спосіб.');
+    await done(c, o, 'review', `нагадано про відгук: ${RV_VIA[b.via]}`);
     return c.json(await markAsked(o, c.get('user'), b.via));
   });
   // Повідомлення покупцю в чат замовлення на Розетці (без посилань і контактів — інакше модерація заблокує).
@@ -951,6 +956,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     if (!chat?.id || !chat.userId) throw fail(400, 'Розетка не дала чат цього замовлення — напишіть покупцю у Viber або Telegram.');
     await rzAct(c, acc, (t) => rzSendMessage(fetchFn, t, { chatId: chat.id, receiverId: chat.userId, body: text }));
     await db.run(`UPDATE mp_orders SET chat_at = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [kyivDTms(Date.now()), o.account_id, o.id]);
+    await done(c, o, 'msg', `повідомлення покупцю в чат Розетки: ${text.slice(0, 200)}`);
     return c.json(await markAsked(o, c.get('user'), 'chat'));
   });
 
@@ -978,6 +984,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     await rzAct(c, acc, (t) => rzSetOrderStatus(fetchFn, t, o.id, b.status));
     await db.run(`UPDATE mp_orders SET status = ?, status_name = ?, status_group = 3, changed_at = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`,
       [String(Number(b.status)), reason, kyivDT(new Date()), o.account_id, o.id]);
+    await done(c, o, 'cancel', `скасовано в Розетці: ${reason}`);
     return c.json({ ok: true, status: String(Number(b.status)), status_name: reason });
   });
 
@@ -1016,7 +1023,8 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     if (!to) throw fail(400, 'Цей статус не можна ставити групою.');
     const list = Array.isArray(b.orders) ? b.orders.slice(0, 10) : [];
     if (!list.length) throw fail(400, 'Оберіть замовлення.');
-    const done = [];
+    const ok = [];
+    const events = [];
     const failed = [];
     for (const x of list) {
       const key = `${Number(x.account) || 0}:${String(x.id || '')}`;
@@ -1027,13 +1035,15 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
         await rzAct(c, acc, (t) => rzSetOrderStatus(fetchFn, t, o.id, b.status));
         await db.run(`UPDATE mp_orders SET status = ?, status_name = ?, status_group = 1, changed_at = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`,
           [String(b.status), to.name, kyivDT(new Date()), o.account_id, o.id]);
-        done.push(key);
+        ok.push(key);
+        events.push(ev(o, 'status', `статус у Розетці: ${o.status_name || o.status} → ${to.name}`));
       } catch (e) {
         if (e.pending) { failed.push({ key, error: 'не встигли — спробуйте ще раз', retry: true }); break; }
         failed.push({ key, error: String(e.message || e).slice(0, 200) });
       }
     }
-    return c.json({ done, failed });
+    if (events.length) await services.activity?.logMany(c, events);
+    return c.json({ done: ok, failed });
   });
 
   // Оновити магазин зараз (кнопка на сторінці).
@@ -1071,9 +1081,9 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
   });
   // після зміни доставки в Розетці — оновити замовлення в базі (служба, адреса)
   const saveRzRaw = async (accId, raw) => saveRows('rozetka', accId, [{ ...ROW.rozetka(raw), pay_known: 1 }]);
-  mountMarketTtn(app, { db, fetchFn, rzCall, rzAct, accOf, rzOrderOf, saveRzRaw });
+  mountMarketTtn(app, { done, db, fetchFn, rzCall, rzAct, accOf, rzOrderOf, saveRzRaw });
   // «Покупці»: переписка й відгуки Розетки з порадами ШІ — inbox.js
-  const inbox = mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup, shopsOf, accOf, rzCall, rzAct, kyivDT, shared });
+  const inbox = mountMarketInbox(app, { done, db, fetchFn, services, onCron, onCleanup, shopsOf, accOf, rzCall, rzAct, kyivDT, shared });
   app.post('/api/mp/history/start', async (c) => {
     need(c, 'api');
     const b = await c.req.json().catch(() => ({}));

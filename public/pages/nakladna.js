@@ -187,8 +187,9 @@ function renderRzsView() {
       ${can('docs.view') ? `<div><a class="btn sm" href="#/rzorders">Відкрити «Рітейл → Розетка»</a></div>` : ''}
     </div>`;
   $('#invActions').innerHTML = `<button class="btn primary" id="actNp" ${r.ttn ? '' : 'disabled'}>Маркування</button>
-    ${r.document_link ? `<a class="btn" href="${esc(r.document_link)}" target="_blank" rel="noopener">📄 Документи</a>` : '<button class="btn" disabled>📄 Документи</button>'}
+    ${r.document_link ? `<a class="btn" id="actRzDoc" href="${esc(r.document_link)}" target="_blank" rel="noopener">📄 Документи</a>` : '<button class="btn" disabled>📄 Документи</button>'}
     <button class="btn" id="actRefresh">Оновити з CRM</button>`;
+  if ($('#actRzDoc')) $('#actRzDoc').addEventListener('click', () => api('POST', `/api/rzs/orders/${encodeURIComponent(r.id)}/doc-opened`).catch(() => {}));
   $('#actNp').onclick = () => npMarking($('#actNp'));
   $('#actRefresh').onclick = () => loadInvoice(current.requestedId, true);
 }
@@ -361,6 +362,7 @@ async function snapshot(reason) {
 // попередження менеджеру, щоб передав складу.
 async function npMarking(btn) {
   const o = current.order;
+  const orderQ = encodeURIComponent(o.orderId || current.requestedId || ''); // № замовлення — щоб друк потрапив у його історію
   // Вкладку відкриваємо одразу (у відповідь на натискання), інакше браузер заблокує її як спливаюче вікно.
   const win = window.open('', '_blank');
   if (win) win.document.write('<p style="font:16px sans-serif;padding:24px">Шукаю маркування…</p>');
@@ -385,7 +387,7 @@ async function npMarking(btn) {
     }
     const rzTtn = String(o.delivery?.ttn || '').toUpperCase().replace(/\s/g, '');
     if (/^(RMP|PRM)/.test(rzTtn)) { // RMP — Розетка; PRM — ЕН доставки Rozetka з кабінету Prom (теж пробуємо через Розетку)
-      const res = await fetch(`/api/rz/marking/${encodeURIComponent(rzTtn)}`);
+      const res = await fetch(`/api/rz/marking/${encodeURIComponent(rzTtn)}?order=${orderQ}`);
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Маркування Розетки не отримано.');
       const url = URL.createObjectURL(await res.blob());
       if (win) win.location.href = url; else window.open(url, '_blank');
@@ -395,7 +397,7 @@ async function npMarking(btn) {
     // Замовлення Епіцентру (поле 1 «Epicentr(…)») з ТТН не Нової пошти (НП — 14 цифр, 20…/59…): накладна з API Епіцентру.
     const ttn = String(o.delivery?.ttn || '').replace(/\s/g, '');
     if (/epicentr/i.test(current.order?.channel || current.crmOrder?.channel || '') && ttn && !/^(20|59)\d{12}$/.test(ttn)) {
-      const res = await fetch(`/api/epc/marking/${encodeURIComponent(ttn)}`);
+      const res = await fetch(`/api/epc/marking/${encodeURIComponent(ttn)}?order=${orderQ}`);
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Накладну Епіцентру не отримано.');
       const url = URL.createObjectURL(await res.blob());
       if (win) win.location.href = url; else window.open(url, '_blank');
@@ -417,7 +419,7 @@ async function npMarking(btn) {
       if (!(await pickupDialog(pre))) { win?.close(); return; }
     }
     const accQ = pre.accountId || f.accountId;
-    const res = await fetch(`/api/np/marking/${encodeURIComponent(f.ttn)}${accQ ? `?account=${accQ}` : ''}`);
+    const res = await fetch(`/api/np/marking/${encodeURIComponent(f.ttn)}?order=${orderQ}${accQ ? `&account=${accQ}` : ''}`);
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Маркування не отримано.');
     const url = URL.createObjectURL(await res.blob());
     if (win) win.location.href = url; else window.open(url, '_blank');
@@ -516,7 +518,7 @@ async function loadVersions(id) {
   $$('[data-ver]', box).forEach((b) => (b.onclick = () => openVersion(b.dataset.ver)));
 }
 
-// Збережена накладна з історії (остання версія) — без пошуку серед «Прийнято»: статус у LP-CRM міг уже змінитися.
+// Остання збережена версія накладної — без пошуку серед «Прийнято»: статус у LP-CRM міг уже змінитися.
 async function openSaved(orderId) {
   const rows = await api('GET', `/api/invoice/${encodeURIComponent(orderId)}/versions`).catch(() => []);
   if (!rows.length) { toast('Збережених версій цієї накладної немає.', true); return; }
@@ -532,8 +534,9 @@ async function openVersion(vid, { orderId = '', all = null } = {}) {
     { wide: true, footer: `${orderId ? '<button class="btn" id="vFresh" style="margin-right:auto">Сформувати заново з LP-CRM</button>' : ''}<button class="btn" data-close>Закрити</button><button class="btn" id="vWord">Word</button><button class="btn primary" id="vPrint">Друкувати цю версію</button>` });
   if ($('#vPick', m.el)) $('#vPick', m.el).onchange = (e) => { m.close(); openVersion(e.target.value, { orderId, all }); };
   if ($('#vFresh', m.el)) $('#vFresh', m.el).onclick = () => { m.close(); location.hash = `#/invoice/${encodeURIComponent(orderId)}`; };
-  $('#vPrint', m.el).onclick = () => printHtml(renderInvoice(v.data));
-  $('#vWord', m.el).onclick = () => exportDocx(v.data).catch((e) => toast(e.message, true));
+  $('#vPrint', m.el).onclick = () => { printHtml(renderInvoice(v.data)); reprinted('print'); };
+  $('#vWord', m.el).onclick = () => { exportDocx(v.data).then(() => reprinted('word')).catch((e) => toast(e.message, true)); };
+  const reprinted = (how) => api('POST', `/api/versions/${vid}/printed`, { how }).catch(() => {}); // у «Історію»
 }
 
 function openEditor() {
@@ -597,46 +600,5 @@ function openEditor() {
   };
 }
 
-// =====================================================================
-// ІСТОРІЯ
-// =====================================================================
-async function viewHistory() {
-  main.innerHTML = `
-    <div class="head-row"><h2>Історія накладних</h2>
-      <div class="btn-row">
-        <input id="hQ" placeholder="Номер замовлення" style="width:200px">
-        <select id="hFop" style="width:220px"><option value="">Усі ФОПи</option>${ctx.boot.fops.map((f) => `<option value="${f.id}">${esc(f.short_name)}</option>`).join('')}</select>
-        <select id="hUser" style="width:200px"><option value="">Усі менеджери</option></select>
-      </div>
-    </div>
-    <div id="hList"></div>`;
-  const load = async () => {
-    const qs = new URLSearchParams({ q: $('#hQ').value, fop: $('#hFop').value, user: $('#hUser').value });
-    const rows = await api('GET', `/api/history?${qs}`);
-    $('#hList').innerHTML = rows.length
-      ? `<div class="small muted" style="margin-bottom:8px">Усі накладні, сформовані за останні 30 днів (${rows.length}) — з будь-яким статусом замовлення в LP-CRM. Відкривається збережена накладна; щоб сформувати з актуальних даних LP-CRM — «Сформувати заново» у вікні.</div>
-        <table class="list"><thead><tr><th>Замовлення</th><th>ФОП (остання версія)</th><th>Сума</th><th>Сформував(ла)</th><th>Версій</th><th>Остання зміна</th></tr></thead><tbody>
-        ${rows.map((r) => {
-          const others = String(r.users || '').split(',').filter((x) => x && x !== r.first_user);
-          return `<tr class="click" data-o="${esc(r.order_id)}"><td><b>№${esc(r.order_id)}</b></td><td>${esc(r.fop_name || '—')}</td><td>${money(r.total)} грн</td>
-            <td>${r.first_user ? `<b>${esc(r.first_user)}</b>` : '<span class="muted">—</span>'}${others.length ? `<div class="small muted">також: ${esc(others.join(', '))}</div>` : ''}</td>
-            <td>${r.versions}</td><td>${esc(fmtDateTime(r.last_at))}</td></tr>`;
-        }).join('')}
-        </tbody></table>`
-      : ($('#hQ').value || $('#hFop').value
-        ? '<div class="card empty"><div class="big">Нічого не знайдено</div>Спробуйте інший номер або інший ФОП.<div class="btn-row" style="justify-content:center;margin-top:12px"><button class="btn" id="hClear">Скинути фільтри</button></div></div>'
-        : '<div class="card empty"><div class="big">Ще немає сформованих накладних</div>Тут з’являться накладні, які ви відкриєте за номером замовлення.<div class="btn-row" style="justify-content:center;margin-top:12px"><a class="btn primary" href="#/invoice">Сформувати накладну</a></div></div>');
-    $('#hClear') && ($('#hClear').onclick = () => { $('#hQ').value = ''; $('#hFop').value = ''; $('#hQ').dispatchEvent(new Event('input', { bubbles: true })); $('#hFop').dispatchEvent(new Event('change', { bubbles: true })); });
-    $$('[data-o]').forEach((tr) => (tr.onclick = () => openSaved(tr.dataset.o)));
-  };
-  let t;
-  $('#hQ').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
-  $('#hFop').onchange = load;
-  $('#hUser').onchange = load;
-  api('GET', '/api/history/users').then((us) => { $('#hUser').insertAdjacentHTML('beforeend', us.map((u) => `<option>${esc(u)}</option>`).join('')); }).catch(() => {});
-  await load();
-}
-
-
-  return { viewInvoice, viewHistory };
+  return { viewInvoice, openVersion };
 }

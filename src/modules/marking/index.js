@@ -29,7 +29,7 @@ const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864000
 const keyHint = (k) => (k ? `${MASK}${String(k).slice(-4)}` : '');
 const pending = () => Object.assign(new Error('Шукаю ТТН у кабінетах Нової пошти…'), { pending: true });
 
-export function mountMarking(app, { db, fetchFn, onCleanup }) {
+export function mountMarking(app, { db, fetchFn, onCleanup, services = {} }) {
   onCleanup(async () => {
     const border = addDays(kyivDay(), -KEEP_DAYS);
     await db.batch([
@@ -45,6 +45,8 @@ export function mountMarking(app, { db, fetchFn, onCleanup }) {
   const activeAccounts = () => db.all(`SELECT * FROM np_accounts WHERE active = 1 ORDER BY hits DESC, id`);
 
   // ---------------------------------------------------------------- кабінети (власник і адміни)
+  // Друк маркування — в «Історію»; order — № LP-CRM, якщо друкують зі сторінки накладної.
+  const printed = (c, ttn, where) => services.activity?.log(c, { area: 'np', act: 'print', ttn, crm: c.req.query('order') || '', text: `надруковано маркування: ТТН ${ttn} (${where})` });
   app.get('/api/np/accounts', async (c) => {
     need(c, 'api');
     return c.json((await db.all(`SELECT * FROM np_accounts ORDER BY active DESC, name`)).map(publicAccount));
@@ -204,6 +206,7 @@ export function mountMarking(app, { db, fetchFn, onCleanup }) {
           service = CASE WHEN excluded.service != '' THEN excluded.service ELSE np_docs.service END`, [ttn, a.id, kyivDay(), service]],
         [`UPDATE np_accounts SET hits = hits + 1 WHERE id = ?`, [a.id]],
       ]);
+      await printed(c, ttn, a.name);
       return new Response(pdf, {
         headers: {
           'Content-Type': 'application/pdf',
@@ -432,12 +435,13 @@ export function mountMarking(app, { db, fetchFn, onCleanup }) {
         [`INSERT INTO rz_docs (ttn, account_id, day) VALUES (?, ?, ?) ON CONFLICT(ttn) DO UPDATE SET account_id = excluded.account_id`, [ttn, a.id, kyivDay()]],
         [`UPDATE rz_accounts SET hits = hits + 1 WHERE id = ?`, [a.id]],
       ]);
+      await printed(c, ttn, a.name);
       return new Response(pdf, {
         headers: {
           'Content-Type': 'application/pdf',
           'Content-Disposition': `inline; filename="marking-${ttn}.pdf"`,
           'X-NP-Account': encodeURIComponent(a.name),
-          'Cache-Control': 'private, max-age=600',
+          'Cache-Control': 'private, no-store',
         },
       });
     }
@@ -655,12 +659,13 @@ export function mountMarking(app, { db, fetchFn, onCleanup }) {
         const pdf = await epcLabelPdf(fetchFn, a.token, prov, ttn, (w) => reasons.add(w));
         if (!pdf) continue;
         await db.run(`UPDATE epc_accounts SET hits = hits + 1 WHERE id = ?`, [a.id]);
+        await printed(c, ttn, a.name);
         return new Response(pdf, {
           headers: {
             'Content-Type': 'application/pdf',
             'Content-Disposition': `inline; filename="marking-${ttn}.pdf"`,
             'X-NP-Account': encodeURIComponent(a.name),
-            'Cache-Control': 'private, max-age=600',
+            'Cache-Control': 'private, no-store',
           },
         });
       }

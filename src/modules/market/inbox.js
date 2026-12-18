@@ -52,7 +52,7 @@ const maxAt = (list) => list.reduce((a, x) => (x > a ? x : a), '');
 const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
 const parse = (v, d) => { try { return JSON.parse(v); } catch { return d; } };
 
-export function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup, shopsOf, accOf, rzCall, rzAct, kyivDT, shared }) {
+export function mountMarketInbox(app, { done = () => {}, db, fetchFn, services, onCron, onCleanup, shopsOf, accOf, rzCall, rzAct, kyivDT, shared }) {
   const now = () => (shared.clock ? shared.clock() : Date.now());
   const kyivNow = (ms = now()) => kyivDT(new Date(ms));
   const getSetting = async (key, def) => parse((await db.get(`SELECT value FROM settings WHERE key = ?`, [key]))?.value || 'null', null) ?? def;
@@ -313,6 +313,12 @@ export function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup
     return c.json({ ...pub(r), msgs: parse(r.msgs, []), shop: shop?.name || '', ...(await contextOf(r)) });
   });
 
+  // Відповідь по замовленню — у загальну «Історію» (питання про товар без замовлення туди не пишемо).
+  async function orderDone(c, r, text) {
+    if (!r.order_id) return;
+    const o = await db.get(`SELECT * FROM mp_orders WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [r.account_id, r.order_id]).catch(() => null);
+    if (o) await done(c, o, 'msg', text);
+  }
   // Надіслати відповідь у Розетку (лише людина на порталі: для конектора цей маршрут заблоковано).
   app.post('/api/mp/inbox/send', async (c) => {
     need(c, 'market.edit');
@@ -334,6 +340,7 @@ export function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup
     } else {
       await rzAct(c, acc, (t) => rzTicketReply(fetchFn, t, r.id, text));
     }
+    await orderDone(c, r, `відповідь покупцю: ${text.slice(0, 200)}`);
     const u = c.get('user');
     const by = str(u?.name || u?.login, 80);
     const at = kyivNow();
@@ -353,6 +360,7 @@ export function mountMarketInbox(app, { db, fetchFn, services, onCron, onCleanup
     const u = c.get('user');
     if (b.undo) await db.run(`UPDATE mp_inbox SET state = 'wait', skip_by = '', skip_at = '' WHERE account_id = ? AND kind = ? AND id = ? AND state = 'skip'`, [r.account_id, r.kind, r.id]);
     else await db.run(`UPDATE mp_inbox SET state = 'skip', skip_by = ?, skip_at = ? WHERE account_id = ? AND kind = ? AND id = ? AND state = 'wait'`, [str(u?.name || u?.login, 80), kyivNow(), r.account_id, r.kind, r.id]);
+    await orderDone(c, r, b.undo ? 'звернення покупця повернуто в «Без відповіді»' : 'звернення покупця: відповідь не потрібна');
     return c.json({ ok: true });
   });
 

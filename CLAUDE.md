@@ -14,6 +14,7 @@
 |---|---|---|---|
 | Головна / Потребує дій | Черга справ з усіх розділів | `home` | `pages/home.js` |
 | Накладні ФОП | Накладна за ID замовлення LP-CRM, версії, історія | `nakladni`, `refs` | `pages/nakladna.js`, `pages/refs.js` |
+| Історія обробки | Хто, коли й що зробив із кожним замовленням (усі розділи) | `activity` | `pages/history.js` |
 | Рахунки Word | Рахунки на оплату (.docx), QR-посилання, платежі | `rahunky`, `payments` | `pages/rahunky.js`, `pay.js` |
 | Аналітика | Дашборд продажів з LP-CRM, таргети, «Питання до ШІ», оплати | `analytics` | `an.js`, `anpay.js`, `pages/anai.js` |
 | B2B партнери | Партнери, бренди й маржа, каталог, закупівлі, рахунки, обміни, кабінет партнера | `b2b` | `pages/b2b*.js`, `pages/partner.js` |
@@ -170,6 +171,7 @@ for t in tests/*.test.mjs; do node --no-warnings "$t" || break; done   # усі 
 | Маркетплейси ↔ LP-CRM | `src/modules/market/crm.js` |
 | «Передзвонити», «Подзвонив», ранкове нагадування в Telegram | `src/modules/market/remind.js` |
 | Товари маркетплейсів ↔ товари LP-CRM (довідник, правила прив'язки) | `src/modules/market/items.js`, словник LP-CRM — `src/modules/catalog/index.js` |
+| «Історія»: журнал дій із замовленнями. Нова дія із замовленням у будь-якому модулі — обов'язково `services.activity.log(c, {...})` | `src/modules/activity/index.js`, перенесення з інших журналів — `sync.js` |
 | Вікна «Підтвердіть товари» / «Перевірте, що піде в LP-CRM», «Маркетплейси → Налаштування» | `public/pages/mpcrm.js`, сервер — `src/modules/market/crm.js` |
 | «Покупці»: переписка й відгуки Розетки, поради ШІ (черга й чернетки через конектор) | `src/modules/market/inbox.js`, сторінка — `public/pages/mpinbox.js` |
 | B2B: закупівлі, рахунки, Telegram | `src/modules/b2b/orders.js`, `edits.js`, `tgdocs.js` |

@@ -31,7 +31,7 @@ const uah = (n) => `${Math.round(Number(n) || 0).toLocaleString('uk-UA').replace
 const phoneFmt = (p) => { const d = String(p || '').replace(/\D/g, ''); return d.length === 12 ? `+${d.slice(0, 3)} ${d.slice(3, 5)} ${d.slice(5, 8)} ${d.slice(8, 10)} ${d.slice(10)}` : d ? `+${d}` : ''; };
 const dm = (s) => { const v = String(s || ''); return `${v.slice(8, 10)}.${v.slice(5, 7)} ${v.slice(11, 16)}`; };
 
-export function mountMarketRemind(app, { db, services = {}, onCron = () => {}, shopsOf, kyivDT, failed, rzOrderOf, shared = {}, clock }) {
+export function mountMarketRemind(app, { done = () => {}, db, services = {}, onCron = () => {}, shopsOf, kyivDT, failed, rzOrderOf, shared = {}, clock }) {
   const now = () => (clock ? clock() : Date.now());
   const getJson = async (key, def) => { try { return JSON.parse((await db.get(`SELECT value FROM settings WHERE key = ?`, [key]))?.value || 'null') ?? def; } catch { return def; } };
   const putJson = (key, v) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, JSON.stringify(v)]);
@@ -183,6 +183,7 @@ export function mountMarketRemind(app, { db, services = {}, onCron = () => {}, s
     const at = b.undo ? '' : nowIso();
     const by = b.undo ? '' : userName(c.get('user'));
     await db.run(`UPDATE mp_orders SET called_at = ?, called_by = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [at, by, o.account_id, o.id]);
+    await done(c, o, 'call', b.undo ? 'знято позначку «Подзвонив»' : 'позначено «Подзвонив»');
     return c.json({ called_at: at, called_by: by });
   });
 

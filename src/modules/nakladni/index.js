@@ -423,8 +423,9 @@ export function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {}, 
   async function trackChanges(orderId, inv, who = '') {
     const last = await db.get(`SELECT data_hash FROM versions WHERE order_id = ? ORDER BY id DESC LIMIT 1`, [orderId]);
     const dataHash = hash(JSON.stringify([inv.order, inv.fop?.id, inv.template?.id, inv.template?.options]));
-    if (!last) await addVersion(orderId, inv, 'Перше відкриття', who);
-    else if (last.data_hash !== dataHash) await addVersion(orderId, inv, 'Змінилися дані (CRM, ФОП або шаблон)', who);
+    if (last?.data_hash === dataHash) return false;
+    await addVersion(orderId, inv, last ? 'Змінилися дані (CRM, ФОП або шаблон)' : 'Перше відкриття', who);
+    return true; // записано версію — вона ж і подія в «Історії»
   }
 
   app.get('/api/invoice/:orderId', async (c) => {
@@ -434,12 +435,15 @@ export function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {}, 
     // Замовлення від B2B-партнера: накладна не формується (версії не зберігаємо) — лише маркування, яке додав партнер.
     const b2b = await services.b2b?.crmOrderInfo?.({ ids: [orderId, inv.crmOrder?.orderId, inv.crmOrder?.shortId, inv.crmCode], comment: inv.crmOrder?.comment }).catch(() => null);
     tm.mark('b2b');
+    const opened = (e) => services.activity?.log(c, { area: 'nakl', act: 'open', crm: inv.crmOrder?.shortId || (orderId.length <= 10 ? orderId : ''), party: inv.order?.buyer?.name, total: inv.order?.total, ttn: inv.order?.delivery?.ttn, once: 'open', ...e });
+    if (b2b) await opened({ otype: 'b2b', text: `відкрито замовлення B2B (${b2b.number || `B2B-${b2b.id}`})`, ref: `B2B-${b2b.id}`, refId: b2b.id, party: [b2b.partner, inv.order?.buyer?.name].filter(Boolean).join(' · ') });
     if (b2b) return c.json({ ...inv, b2b, versionsCount: 0 }, 200, tm.headers());
     // Замовлення Розетки (дропшипінг): накладну ФОП не формуємо — маркування й супровідні документи з Розетки.
     const rzs = await services.retail?.orderInfo?.({ ids: [orderId, inv.crmOrder?.orderId, inv.crmOrder?.shortId, inv.crmCode], comment: inv.crmOrder?.comment, ttn: inv.order?.delivery?.ttn || inv.crmOrder?.delivery?.ttn }).catch(() => null);
     tm.mark('rozetka');
+    if (rzs) await opened({ otype: 'rzs', text: 'відкрито замовлення Розетки', ref: rzs.order_num, refId: rzs.id });
     if (rzs) return c.json({ ...inv, rzs, versionsCount: 0 }, 200, tm.headers());
-    await trackChanges(orderId, inv, userName(c));
+    if (!(await trackChanges(orderId, inv, userName(c))) && orderId !== 'demo') await opened({ text: 'відкрито накладну', crm: inv.order?.orderId || orderId, fop: inv.fop?.short_name });
     const n = await db.get(`SELECT COUNT(*) AS n FROM versions WHERE order_id = ?`, [orderId]);
     tm.mark('versions');
     return c.json({ ...inv, versionsCount: n?.n || 0 }, 200, tm.headers());
@@ -488,6 +492,16 @@ export function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {}, 
     const row = await db.get(`SELECT * FROM versions WHERE id = ?`, [c.req.param('id')]);
     if (!row) return c.json({ error: 'Версію не знайдено' }, 404);
     return c.json({ ...row, data: JSON.parse(row.data) });
+  });
+
+  // Повторний друк збереженої накладної (друкує браузер) — у «Історію».
+  app.post('/api/versions/:id/printed', async (c) => {
+    need(c, 'docs.view');
+    const b = await c.req.json().catch(() => ({}));
+    const v = await db.get(`SELECT order_id, fop_name, total, data FROM versions WHERE id = ?`, [c.req.param('id')]);
+    if (!v) throw fail(404, 'Версію не знайдено.');
+    await services.activity?.log(c, { area: 'nakl', act: 'print', crm: JSON.parse(v.data || '{}').order?.orderId || v.order_id, total: v.total, fop: v.fop_name, text: `${b.how === 'word' ? 'накладна — Word' : 'надруковано накладну'} (збережена версія)` });
+    return c.json({ ok: true });
   });
 
   app.get('/api/history', async (c) => {
