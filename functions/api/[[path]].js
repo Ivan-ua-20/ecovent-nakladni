@@ -22754,12 +22754,12 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     const items = JSON.parse(up.items || "[]");
     const camp = JSON.parse(up.campaign || "{}");
     const codes = new Set(items.map((x) => x.code).filter(Boolean));
-    const names = new Set(items.filter((x) => !x.code).map((x) => x.name));
+    const names = new Set(items.filter((x) => !x.code).map((x) => nameKey3(x.name)));
     const all = /* @__PURE__ */ new Map();
     const campOrders = /* @__PURE__ */ new Set();
     let campSum = 0;
     for (const l of lines) {
-      const k = l.code && codes.has(l.code) ? l.code : names.has(l.name) ? `n:${l.name}` : "";
+      const k = l.code && codes.has(l.code) ? l.code : names.has(nameKey3(l.name)) ? `n:${nameKey3(l.name)}` : "";
       if (!k) continue;
       const v = all.get(k) || { orders: /* @__PURE__ */ new Set(), qty: 0, sum: 0 };
       v.orders.add(l.order);
@@ -22770,7 +22770,7 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
       campSum += l.sum;
     }
     const outItems = items.map((x) => {
-      const v = all.get(x.code || `n:${x.name}`);
+      const v = all.get(x.code || `n:${nameKey3(x.name)}`);
       const adOrders = x.ad_sum > 0 && x.price > 0 ? Math.max(1, Math.round(x.ad_sum / x.price)) : 0;
       return {
         ...x,
@@ -22863,8 +22863,10 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     const acc = await accFor(c, b.account, "market.edit");
     const { campaign, items } = parseEpcAdsCsv(b.text);
     const known = await campOf(acc, campaign.id);
+    const shops = (await epcShops()).filter((s3) => shopAllowed(c.get("user"), "epc", s3.id));
+    const guess = shops.length > 1 ? (await shopByGoods(shops, { campaign, items })).acc : null;
     const last = known ? await db.get(`SELECT period_to FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? ORDER BY period_to DESC LIMIT 1`, [acc.id, campaign.id]) : null;
-    return c.json({ campaign, items: items.length, no_code: items.filter((x) => !x.code).length, start: known?.start || "", last_to: last?.period_to || "", today: kyivDay3(now()) });
+    return c.json({ campaign, items: items.length, no_code: items.filter((x) => !x.code).length, start: known?.start || "", last_to: last?.period_to || "", today: kyivDay3(now()), other_shop: guess && guess.id !== acc.id ? guess.name : "" });
   });
   async function saveUpload(acc, { campaign, items }, { start, to, by, user, how }) {
     const known = await campOf(acc, campaign.id);
@@ -22963,28 +22965,49 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     const known = await db.all(`SELECT account_id FROM mp_epc_ads_camp WHERE campaign_id = ? AND account_id IN (SELECT value FROM json_each(?))`, [parsed.campaign.id, JSON.stringify(ids)]);
     if (known.length === 1) return { acc: shops.find((s3) => s3.id === known[0].account_id), how: "\u043A\u0430\u043C\u043F\u0430\u043D\u0456\u044F" };
     if (known.length > 1) return { error: `\u041A\u0430\u043C\u043F\u0430\u043D\u0456\u044F ${parsed.campaign.id} \u0454 \u0432 \u043A\u0456\u043B\u044C\u043A\u043E\u0445 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430\u0445 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443` };
-    const rows = await db.all(
-      `SELECT DISTINCT o.account_id AS acc, json_extract(j.value, '$.name') AS name FROM mp_orders o, json_each(o.items) j
-       WHERE o.mp = 'epc' AND o.account_id IN (SELECT value FROM json_each(?))`,
-      [JSON.stringify(ids)]
-    );
-    const rank = (want, keyOf) => {
-      const hits = /* @__PURE__ */ new Map();
-      for (const r of rows) {
-        const k = keyOf(r.name);
-        if (!k || !want.has(k)) continue;
-        if (!hits.has(r.acc)) hits.set(r.acc, /* @__PURE__ */ new Set());
-        hits.get(r.acc).add(k);
-      }
-      return [...hits.entries()].map(([acc, set]) => [acc, set.size]).sort((x, y) => y[1] - x[1]);
-    };
-    const byName = rank(new Set(parsed.items.map((x) => nameKey3(x.name))), nameKey3);
-    const byCode = rank(new Set(parsed.items.map((x) => x.code).filter(Boolean)), epcCode);
-    for (const ranked of [byName, byCode]) {
-      if (ranked.length && (ranked.length === 1 || ranked[0][1] >= 2 * ranked[1][1])) return { acc: shops.find((s3) => s3.id === ranked[0][0]), how: "\u0442\u043E\u0432\u0430\u0440\u0438" };
-    }
-    return { error: byName.length || byCode.length ? "\u0422\u043E\u0432\u0430\u0440\u0438 \u0444\u0430\u0439\u043B\u0443 \u043F\u0440\u043E\u0434\u0430\u044E\u0442\u044C\u0441\u044F \u0432 \u043A\u0456\u043B\u044C\u043A\u043E\u0445 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430\u0445 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443" : "\u0422\u043E\u0432\u0430\u0440\u0456\u0432 \u0444\u0430\u0439\u043B\u0443 \u0449\u0435 \u043D\u0435\u043C\u0430\u0454 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F\u0445 \u0436\u043E\u0434\u043D\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443" };
+    return shopByGoods(shops, parsed);
   }
+  async function shopByGoods(shops, parsed) {
+    const ids = JSON.stringify(shops.map((s3) => s3.id));
+    const [rows, lists] = await Promise.all([
+      db.all(`SELECT DISTINCT o.account_id AS acc, json_extract(j.value, '$.name') AS name FROM mp_orders o, json_each(o.items) j
+        WHERE o.mp = 'epc' AND o.account_id IN (SELECT value FROM json_each(?))`, [ids]),
+      db.all(`SELECT account_id AS acc, names FROM mp_epc_goods WHERE account_id IN (SELECT value FROM json_each(?))`, [ids])
+    ]);
+    const want = new Set(parsed.items.map((x) => nameKey3(x.name)));
+    const hits = /* @__PURE__ */ new Map();
+    const add = (acc, name) => {
+      const k = nameKey3(name);
+      if (!want.has(k)) return;
+      if (!hits.has(acc)) hits.set(acc, /* @__PURE__ */ new Set());
+      hits.get(acc).add(k);
+    };
+    for (const r of rows) add(r.acc, r.name);
+    for (const l of lists) for (const name of JSON.parse(l.names || "[]")) add(l.acc, name);
+    const ranked = [...hits.entries()].map(([acc, set]) => [acc, set.size]).sort((x, y) => y[1] - x[1]);
+    if (ranked.length && (ranked.length === 1 || ranked[0][1] >= 2 * ranked[1][1])) return { acc: shops.find((s3) => s3.id === ranked[0][0]), how: "\u0442\u043E\u0432\u0430\u0440\u0438" };
+    return { error: ranked.length ? "\u0422\u043E\u0432\u0430\u0440\u0438 \u0444\u0430\u0439\u043B\u0443 \u0454 \u0432 \u043A\u0456\u043B\u044C\u043A\u043E\u0445 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430\u0445 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443" : "\u0422\u043E\u0432\u0430\u0440\u0456\u0432 \u0444\u0430\u0439\u043B\u0443 \u043D\u0435\u043C\u0430\u0454 \u043D\u0456 \u0432 \u0441\u043F\u0438\u0441\u043A\u0430\u0445 \u0442\u043E\u0432\u0430\u0440\u0456\u0432, \u043D\u0456 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F\u0445 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0456\u0432 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443" };
+  }
+  app.get("/api/mp/epc-ads/goods", async (c) => {
+    const acc = await accFor(c, c.req.query("account"));
+    const g = await db.get(`SELECT n, at, by FROM mp_epc_goods WHERE account_id = ?`, [acc.id]);
+    return c.json({ n: g?.n || 0, at: g?.at || "", by: g?.by || "" });
+  });
+  app.post("/api/mp/epc-ads/goods", async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accFor(c, b.account, "market.edit");
+    const names = [...new Set((Array.isArray(b.names) ? b.names : []).map((x) => String(x || "").replace(/\s+/g, " ").trim().slice(0, 400)).filter(Boolean))];
+    if (!names.length) throw fail(400, "\u0423 \u0444\u0430\u0439\u043B\u0456 \u043D\u0435\u043C\u0430\u0454 \u043D\u0430\u0437\u0432 \u0442\u043E\u0432\u0430\u0440\u0456\u0432. \u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u0441\u043F\u0438\u0441\u043E\u043A \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \u0437 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0443 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 (.xlsx) \u0437 \u043A\u043E\u043B\u043E\u043D\u043A\u043E\u044E \xAB\u041D\u0430\u0437\u0432\u0430 \u0442\u043E\u0432\u0430\u0440\u0443 [ua]\xBB.");
+    const json = JSON.stringify(names);
+    if (names.length > 1e4 || new TextEncoder().encode(json).length > 18e5) throw fail(400, "\u0421\u043F\u0438\u0441\u043E\u043A \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 (\u043F\u043E\u043D\u0430\u0434 10 000 \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u0430\u0431\u043E 1,8 \u041C\u0411 \u043D\u0430\u0437\u0432).");
+    const user = c.get("user");
+    const by = user?.name || user?.login || "";
+    const at = new Date(now()).toISOString();
+    await db.run(`INSERT INTO mp_epc_goods (account_id, names, n, at, by) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(account_id) DO UPDATE SET names = excluded.names, n = excluded.n, at = excluded.at, by = excluded.by`, [acc.id, json, names.length, at, by]);
+    await logAudit(db, { user, kind: "epc-ads", refId: `${acc.id}:goods`, action: `\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443: \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E \u0441\u043F\u0438\u0441\u043E\u043A \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \xAB${acc.name}\xBB (${names.length})` }).catch(() => 0);
+    return c.json({ ok: true, n: names.length, at, by });
+  });
   app.post("/api/epc-ads-drop", async (c) => {
     const key2 = String(c.req.header("authorization") || "").replace(/^Bearer\s+/i, "").trim();
     const k = /^epa_[0-9a-f]{48}$/.test(key2) ? await db.get(`SELECT * FROM mp_epc_ads_keys WHERE hash = ? AND revoked_at = ''`, [await sha2564(key2)]) : null;
@@ -22994,7 +23017,7 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     const shops = k.account_id ? [await accOf("epc", k.account_id)] : await epcShops();
     const found = k.account_id ? { acc: shops[0] } : await shopForFile(shops, parsed);
     if (!found.acc) {
-      throw fail(400, `${found.error} \u2014 \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0438\u0437\u043D\u0430\u0447\u0438\u0442\u0438, \u0437 \u044F\u043A\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \u0444\u0430\u0439\u043B \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \xAB${parsed.campaign.title || parsed.campaign.id}\xBB. \u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0446\u0435\u0439 \u0444\u0430\u0439\u043B \u043E\u0434\u0438\u043D \u0440\u0430\u0437 \u0432\u0440\u0443\u0447\u043D\u0443 \u043D\u0430 \u043F\u043E\u0440\u0442\u0430\u043B\u0456 (\u041C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0438 \u2192 \u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u2192 \u043E\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u0430\u0433\u0430\u0437\u0438\u043D \u2192 \xAB\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0444\u0430\u0439\u043B \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0438\xBB); \u0434\u0430\u043B\u0456 \u0444\u0430\u0439\u043B\u0438 \u0446\u0456\u0454\u0457 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \u0440\u043E\u0437\u043F\u0456\u0437\u043D\u0430\u0432\u0430\u0442\u0438\u043C\u0443\u0442\u044C\u0441\u044F \u0441\u0430\u043C\u0456.`);
+      throw fail(400, `${found.error} \u2014 \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0438\u0437\u043D\u0430\u0447\u0438\u0442\u0438, \u0437 \u044F\u043A\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \u0444\u0430\u0439\u043B \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \xAB${parsed.campaign.title || parsed.campaign.id}\xBB. \u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0446\u0435\u0439 \u0444\u0430\u0439\u043B \u043E\u0434\u0438\u043D \u0440\u0430\u0437 \u0432\u0440\u0443\u0447\u043D\u0443 \u043D\u0430 \u043F\u043E\u0440\u0442\u0430\u043B\u0456 (\u041C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0438 \u2192 \u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u2192 \u043E\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u0430\u0433\u0430\u0437\u0438\u043D \u2192 \xAB\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0444\u0430\u0439\u043B \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0438\xBB); \u0434\u0430\u043B\u0456 \u0444\u0430\u0439\u043B\u0438 \u0446\u0456\u0454\u0457 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \u0440\u043E\u0437\u043F\u0456\u0437\u043D\u0430\u0432\u0430\u0442\u0438\u043C\u0443\u0442\u044C\u0441\u044F \u0441\u0430\u043C\u0456. \u0410\u0431\u043E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0442\u0430\u043C \u0436\u0435 \u0441\u043F\u0438\u0441\u043E\u043A \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \u2014 \u043A\u043D\u043E\u043F\u043A\u0430 \xAB\u0422\u043E\u0432\u0430\u0440\u0438 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443\xBB.`);
     }
     const acc = found.acc;
     const today3 = kyivDay3(now());
@@ -27412,7 +27435,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "ff7c096636dc" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "0f20069bb662" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
@@ -29042,7 +29065,7 @@ var schema13 = {
 // src/modules/market/schema.js
 var schema14 = {
   name: "market",
-  version: 23,
+  version: 24,
   tables: [
     // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
     // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
@@ -29277,6 +29300,15 @@ var schema14 = {
     by TEXT DEFAULT '',
     used_at TEXT DEFAULT '',
     revoked_at TEXT DEFAULT ''
+  )`,
+    // Список товарів магазину Епіцентру (файл .xlsx з кабінету продавця): names — JSON повних назв. Один рядок на магазин.
+    // За ним визначаємо магазин файлу реклами, навіть коли товар ще ніхто не купував.
+    `CREATE TABLE IF NOT EXISTS mp_epc_goods (
+    account_id INTEGER PRIMARY KEY,
+    names TEXT NOT NULL DEFAULT '[]',
+    n INTEGER NOT NULL DEFAULT 0,
+    at TEXT NOT NULL DEFAULT '',
+    by TEXT NOT NULL DEFAULT ''
   )`,
     // Замовлення LP-CRM за останні 60 днів — для «Знайти в LP-CRM» за ТТН і телефоном (crmindex.js)
     `CREATE TABLE IF NOT EXISTS mp_crm_index (
