@@ -21796,7 +21796,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     if (per.to < kyivDay2(now())) return r23(past2.money);
     return todaySpend == null ? null : r23(past2.money + todaySpend);
   }
-  const campaignItems = (c, acc, id, status) => cached(`ci|${acc.id}|${id}|${status}`, async () => {
+  const campaignItems = (c, acc, id, status, ttl = TTL2) => cached(`ci|${acc.id}|${id}|${status}`, async () => {
     const out = [];
     for (let page = 1; page <= 5; page++) {
       const r = await get(c, acc, `raising-campaign-items/search?expand=item,rate,advertising_state&page=${page}&pageSize=100&sort=-id&campaign_id=${id}${status ? `&campaign_status=${status}` : ""}`);
@@ -21804,7 +21804,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       if (page >= (r?._meta?.pageCount || 1)) break;
     }
     return out;
-  });
+  }, ttl);
   async function accEdit(c, b) {
     need(c, "market.edit");
     const acc = await accOf("rozetka", b.account);
@@ -22171,7 +22171,7 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const st = STATUS[c.req.query("status")] ?? "";
     const [camp, items] = await Promise.all([
       get(c, acc, `raising-campaigns/${id}?expand=statistics`),
-      campaignItems(c, acc, id, st)
+      campaignItems(c, acc, id, st, 0)
     ]);
     const perO = clampFrom(per, [camp.start_date, ...items.map((x) => x.start_date)]);
     const { ok: ao, badList: adBadList } = await saleOnly(acc, await adOrders(c, acc, perO).catch((e) => ({ error: e.message })));
@@ -27404,7 +27404,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "663939aab5ae" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "9f92118830dc" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);

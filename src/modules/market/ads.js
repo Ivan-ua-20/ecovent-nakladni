@@ -396,7 +396,8 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
   }
 
   // Товари кампанії (усі сторінки) — кеш 5 хв.
-  const campaignItems = (c, acc, id, status) => cached(`ci|${acc.id}|${id}|${status}`, async () => {
+  // ttl = 0 — перечитати з Розетки й оновити кеш: Розетка додає товари в кампанію із затримкою, і кеш лишився б без них.
+  const campaignItems = (c, acc, id, status, ttl = TTL) => cached(`ci|${acc.id}|${id}|${status}`, async () => {
     const out = [];
     for (let page = 1; page <= 5; page++) {
       const r = await get(c, acc, `raising-campaign-items/search?expand=item,rate,advertising_state&page=${page}&pageSize=100&sort=-id&campaign_id=${id}${status ? `&campaign_status=${status}` : ''}`);
@@ -404,7 +405,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
       if (page >= (r?._meta?.pageCount || 1)) break;
     }
     return out;
-  });
+  }, ttl);
 
   // ---------------------------------------------------------------- керування (етап 2)
   // Зміни йдуть від імені того, хто натиснув (особистий вхід у Розетку, якщо підключено); кожна — в журнал змін.
@@ -756,7 +757,7 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
     const st = STATUS[c.req.query('status')] ?? '';
     const [camp, items] = await Promise.all([
       get(c, acc, `raising-campaigns/${id}?expand=statistics`),
-      campaignItems(c, acc, id, st),
+      campaignItems(c, acc, id, st, 0),
     ]);
     const perO = clampFrom(per, [camp.start_date, ...items.map((x) => x.start_date)]);
     const { ok: ao, badList: adBadList } = await saleOnly(acc, await adOrders(c, acc, perO).catch((e) => ({ error: e.message })));
