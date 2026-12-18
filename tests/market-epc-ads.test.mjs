@@ -215,6 +215,19 @@ assert.match(r.j.error, /кількох магазинах/);
 // а відома кампанія — за пам'яттю, навіть коли товари є в обох
 r = await drop(KEY, { text: CSV_AMS });
 assert.equal(r.j.shop, 'Амстердам');
+// артикул латиницею «(DecoraS125GLWH)» — теж код; обидва магазини продають той самий артикул під різними назвами — вирішує повна назва
+assert.equal(epcCode('Вентилятор (DecoraS125GLWH) '), 'DECORAS125GLWH');
+assert.equal(epcCode('Вентилятор (2662799598)'), '2662799598');
+for (const x of ['Фільтр (білий)', 'Фільтр (Black)', 'Фільтр (220V)', 'Фільтр (2 шт)', 'Фільтр']) assert.equal(epcCode(x), '', x);
+await ord('d1', '2026-12-05', [{ name: 'Вентилятор DECORA Ø 125 мм (DecoraS125GLBL)', qty: 1, price: 3249 }], 'completed', 1);
+await ord('d2', '2026-12-05', [{ name: 'Витяжний вентилятор DECORA Ø125 (DECORAS125GLBL)', qty: 1, price: 3249 }], 'completed', 2);
+const decora = (id, name) => CSV_AMS.replace('70001', id).replaceAll(N_AMS, name);
+r = await drop(KEY, { text: decora('70004', 'Вентилятор DECORA Ø 125 мм (DecoraS125GLBL)') });
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.equal(r.j.shop, 'Ековент', 'за повною назвою');
+r = await drop(KEY, { text: decora('70005', 'Вентилятор зі старою назвою (decoraS125glbl)') });
+assert.equal(r.status, 400, 'код є в обох магазинах, а назва — в жодному');
+assert.match(r.j.error, /кількох магазинах/);
 // відкликаний ключ більше не працює
 r = await call('DELETE', `/api/mp/epc-ads/keys/${KEY.slice(0, 10)}`);
 assert.equal(r.status, 200);

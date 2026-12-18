@@ -1,6 +1,6 @@
 ﻿# Ековент: встановлення «папки на ПК» для статистики реклами Епіцентру.
 # Створює папку, зберігає ключ epa_… (зашифровано Windows, лише для цього користувача) і ставить завдання, що запускає
-# watch.ps1 у фоні при кожному вході в Windows. Запуск ще раз — оновлює програму й ключ.
+# watch.ps1 у фоні (без вікна) при кожному вході в Windows і кожні 5 хв, якщо вона зупинилася. Запуск ще раз — оновлює програму й ключ.
 param(
   [string]$Folder = 'C:\Ековент\Реклама Епіцентру',
   [string]$Site = 'https://ecovent-nakladni.pages.dev'
@@ -35,16 +35,29 @@ if ($ask) {
 
 # завдання: запуск у фоні при вході в Windows (і зараз)
 $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$action = New-ScheduledTaskAction -Execute $ps -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -Folder "{1}" -Site "{2}"' -f $watch, $Folder, $Site)
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 5)
+# conhost --headless — зовсім без вікна: у Windows 11 «-WindowStyle Hidden» лишає вікно термінала, і, закривши його, програму зупиняли
+$con = Join-Path $env:SystemRoot 'System32\conhost.exe'
+# команда — закодована (EncodedCommand): conhost прибирає лапки, і шлях з пробілом розпався б
+$q = { param($v) "'" + $v.Replace("'", "''") + "'" }
+$enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(('& {0} -Folder {1} -Site {2}' -f (& $q $watch), (& $q $Folder), (& $q $Site))))
+$action = New-ScheduledTaskAction -Execute $con -Argument ('--headless {0} -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand {1}' -f $ps, $enc)
+$trigger = @(
+  (New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"),
+  # раз на 5 хв: працює — нічого не відбувається (IgnoreNew), зупинилася — запуститься знову
+  (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5))
+)
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 5)
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -Description 'Надсилає файли статистики Epicentr Ads з папки на портал Ековент' -Force | Out-Null
 Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+# стара версія могла лишитися працювати (зупинка завдання саму програму не закриває) — закриваємо лише її, за командою запуску
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and ($_.CommandLine.Contains($enc) -or $_.CommandLine.Contains(('-File "{0}"' -f $watch))) } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Seconds 2
 Start-ScheduledTask -TaskName $task
 
 Write-Host ''
 Write-Host "Готово. Кладіть файли статистики Epicentr Ads (.csv) у папку:" -ForegroundColor Green
 Write-Host "  $Folder"
 Write-Host 'Вони з''являться на порталі за ~20 секунд (Маркетплейси → Реклама Епіцентру), а файл переїде в «Завантажено».'
-Write-Host "Журнал роботи — $(Join-Path $Folder 'журнал.txt'). Вимкнути: Unregister-ScheduledTask -TaskName '$task'"
+Write-Host "Журнал роботи — $(Join-Path $Folder 'журнал.txt'). Вимкнути: Unregister-ScheduledTask -TaskName '$task' і перезавантажити ПК"
 Start-Process explorer.exe $Folder

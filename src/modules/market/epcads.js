@@ -27,8 +27,14 @@ const numOf = (v) => {
   const n = Number(s);
   return Number.isFinite(n) ? n : 0;
 };
-// Код товару Епіцентру з назви: останнє «(цифри)».
-export const epcCode = (name) => (String(name || '').match(/\((\d{5,})\)\s*$/) || [])[1] || '';
+// Код товару Епіцентру з назви: останнє «(…)» — цифри «(2662799598)» або артикул латиницею з цифрами «(DecoraS125GLWH)»
+// (великі й малі літери в артикулі однаково — порівнюємо великими).
+export const epcCode = (name) => {
+  const s = (String(name || '').match(/\(([0-9A-Za-z._-]+)\)\s*$/) || [])[1] || '';
+  if (/^\d{5,}$/.test(s)) return s;
+  return s.length >= 6 && /\d/.test(s) && /[A-Za-z]/.test(s) ? s.toUpperCase() : '';
+};
+const nameKey = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 // Рядки CSV (лапки, роздільник усередині лапок, переноси). Роздільник — кома або крапка з комою (Excel з українською
 // локаллю): той, якого більше в рядку заголовків.
@@ -316,29 +322,33 @@ export function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = (
     return c.json({ ok: true });
   });
 
-  // Магазин для файлу: 1) кампанію вже завантажували в одному з магазинів; 2) коди товарів файлу є в замовленнях лише одного
-  // магазину (або в одному щонайменше вдвічі більше). Інакше — null з поясненням.
+  // Магазин для файлу: 1) кампанію вже завантажували в одному з магазинів; 2) повні назви товарів файлу є в замовленнях лише
+  // одного магазину (або в одному щонайменше вдвічі більше) — той самий код магазини продають під різними назвами;
+  // 3) так само за кодами. Інакше — null з поясненням.
   async function shopForFile(shops, parsed) {
     const ids = shops.map((s) => s.id);
     const known = await db.all(`SELECT account_id FROM mp_epc_ads_camp WHERE campaign_id = ? AND account_id IN (SELECT value FROM json_each(?))`, [parsed.campaign.id, JSON.stringify(ids)]);
     if (known.length === 1) return { acc: shops.find((s) => s.id === known[0].account_id), how: 'кампанія' };
     if (known.length > 1) return { error: `Кампанія ${parsed.campaign.id} є в кількох магазинах Епіцентру` };
-    const codes = [...new Set(parsed.items.map((x) => x.code).filter(Boolean))];
-    if (!codes.length) return { error: 'У назвах товарів файлу немає кодів у дужках' };
     const rows = await db.all(
       `SELECT DISTINCT o.account_id AS acc, json_extract(j.value, '$.name') AS name FROM mp_orders o, json_each(o.items) j
        WHERE o.mp = 'epc' AND o.account_id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)]);
-    const want = new Set(codes);
-    const hits = new Map();
-    for (const r of rows) {
-      const code = epcCode(r.name);
-      if (!want.has(code)) continue;
-      if (!hits.has(r.acc)) hits.set(r.acc, new Set());
-      hits.get(r.acc).add(code);
+    const rank = (want, keyOf) => {
+      const hits = new Map();
+      for (const r of rows) {
+        const k = keyOf(r.name);
+        if (!k || !want.has(k)) continue;
+        if (!hits.has(r.acc)) hits.set(r.acc, new Set());
+        hits.get(r.acc).add(k);
+      }
+      return [...hits.entries()].map(([acc, set]) => [acc, set.size]).sort((x, y) => y[1] - x[1]);
+    };
+    const byName = rank(new Set(parsed.items.map((x) => nameKey(x.name))), nameKey);
+    const byCode = rank(new Set(parsed.items.map((x) => x.code).filter(Boolean)), epcCode);
+    for (const ranked of [byName, byCode]) {
+      if (ranked.length && (ranked.length === 1 || ranked[0][1] >= 2 * ranked[1][1])) return { acc: shops.find((s) => s.id === ranked[0][0]), how: 'товари' };
     }
-    const ranked = [...hits.entries()].map(([acc, set]) => [acc, set.size]).sort((x, y) => y[1] - x[1]);
-    if (ranked.length && (ranked.length === 1 || ranked[0][1] >= 2 * ranked[1][1])) return { acc: shops.find((s) => s.id === ranked[0][0]), how: 'товари' };
-    return { error: ranked.length ? 'Товари файлу продаються в кількох магазинах Епіцентру' : 'Товарів файлу ще немає в замовленнях жодного магазину Епіцентру' };
+    return { error: byName.length || byCode.length ? 'Товари файлу продаються в кількох магазинах Епіцентру' : 'Товарів файлу ще немає в замовленнях жодного магазину Епіцентру' };
   }
 
   // Файл з папки на ПК: Authorization: Bearer epa_…, тіло { text, to }. Вхід на сайт не потрібен (виняток у auth/index.js).

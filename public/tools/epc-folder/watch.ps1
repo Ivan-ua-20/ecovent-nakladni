@@ -1,7 +1,7 @@
 ﻿# Ековент: папка «Реклама Епіцентру» → портал. Стежить лише за однією папкою (без підпапок): кожен новий файл .csv
 # зі статистикою Epicentr Ads надсилає на портал (ecovent-nakladni.pages.dev) ключем epa_… і переносить у «Завантажено»
 # (або в «Помилки», якщо портал файл не прийняв). «Станом на» — дата файлу. Журнал — журнал.txt у папці.
-# Запускається у фоні при вході в Windows (завдання «Ековент — реклама Епіцентру», ставить install.ps1).
+# Запускається у фоні без вікна при вході в Windows; якщо зупинилася — завдання запускає її знову за 5 хвилин (завдання «Ековент — реклама Епіцентру», ставить install.ps1).
 param(
   [string]$Folder = 'C:\Ековент\Реклама Епіцентру',
   [string]$Site = 'https://ecovent-nakladni.pages.dev',
@@ -65,8 +65,10 @@ while ($true) {
         try { $s = [IO.File]::Open($f.FullName, 'Open', 'Read', 'None'); $s.Close() } catch { continue } # файл ще копіюється
         $body = @{ text = (Read-Text $f.FullName); to = $f.LastWriteTime.ToString('yyyy-MM-dd') } | ConvertTo-Json -Compress
         try {
-          $r = Invoke-RestMethod -Uri "$Site/api/epc-ads-drop" -Method Post -Headers @{ Authorization = "Bearer $key" } `
+          # відповідь читаємо як UTF-8 самі: PowerShell 5 інакше псує українські літери (назву магазину)
+          $w = Invoke-WebRequest -UseBasicParsing -Uri "$Site/api/epc-ads-drop" -Method Post -Headers @{ Authorization = "Bearer $key" } `
             -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 60
+          $r = [Text.Encoding]::UTF8.GetString($w.RawContentStream.ToArray()) | ConvertFrom-Json
           if ($r.pending) { continue } # портал просить повторити — наступного разу
           Move-To $f $done
           $msg = "Завантажено: $($f.Name) → $(if ($r.shop) { "магазин «$($r.shop)», " })кампанія $($r.campaign), станом на $($r.to)"
