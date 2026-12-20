@@ -379,15 +379,36 @@ export function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = (
     return c.json({ ok: true, n: names.length, at, by });
   });
 
-  // Файл з папки на ПК: Authorization: Bearer epa_…, тіло { text, to }. Вхід на сайт не потрібен (виняток у auth/index.js).
-  app.post('/api/epc-ads-drop', async (c) => {
+  // Ключ папки з заголовка Authorization: Bearer epa_… (вхід на сайт не потрібен — виняток у auth/index.js).
+  async function dropKey(c) {
     const key = String(c.req.header('authorization') || '').replace(/^Bearer\s+/i, '').trim();
     const k = /^epa_[0-9a-f]{48}$/.test(key) ? await db.get(`SELECT * FROM mp_epc_ads_keys WHERE hash = ? AND revoked_at = ''`, [await sha256(key)]) : null;
     if (!k) throw fail(401, 'Ключ папки недійсний або відкликаний — створіть новий на сторінці «Реклама Епіцентру».');
+    return k;
+  }
+  const dropShops = async (k) => (k.account_id ? [await accOf('epc', k.account_id)] : await epcShops()).filter(Boolean);
+  // Назва підпапки магазину на ПК: назва магазину без символів, заборонених у Windows.
+  const folderOf = (name) => String(name || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/[. ]+$/, '').trim().slice(0, 60) || 'Магазин';
+
+  // Магазини для програми на ПК: для кожного — своя підпапка; файл з неї йде саме в цей магазин, без угадування.
+  app.get('/api/epc-ads-drop', async (c) => {
+    const k = await dropKey(c);
+    return c.json({ shops: (await dropShops(k)).map((s) => ({ id: s.id, name: s.name, folder: folderOf(s.name) })) });
+  });
+
+  // Файл з папки на ПК: тіло { text, to, account? }. account — магазин підпапки, у яку поклали файл (нова програма);
+  // без нього (стара програма, файл у самій папці) магазин визначаємо самі — за кампанією або назвами товарів.
+  app.post('/api/epc-ads-drop', async (c) => {
+    const k = await dropKey(c);
     const b = await c.req.json().catch(() => ({}));
     const parsed = parseEpcAdsCsv(b.text);
-    const shops = k.account_id ? [await accOf('epc', k.account_id)] : await epcShops();
-    const found = k.account_id ? { acc: shops[0] } : await shopForFile(shops, parsed);
+    const shops = await dropShops(k);
+    let found;
+    if (b.account != null && b.account !== '') {
+      const acc = shops.find((s) => String(s.id) === String(b.account));
+      if (!acc) throw fail(400, 'Магазину цієї папки немає серед магазинів Епіцентру ключа — запустіть програму ще раз (вона оновить папки магазинів).');
+      found = { acc };
+    } else found = k.account_id ? { acc: shops[0] } : await shopForFile(shops, parsed);
     if (!found.acc) {
       throw fail(400, `${found.error} — не вдалося визначити, з якого магазину файл кампанії «${parsed.campaign.title || parsed.campaign.id}». Завантажте цей файл один раз вручну на порталі (Маркетплейси → Реклама Епіцентру → оберіть магазин → «Завантажити файл статистики»); далі файли цієї кампанії розпізнаватимуться самі. Або завантажте там же список товарів магазину — кнопка «Товари магазину».`);
     }
@@ -395,7 +416,10 @@ export function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = (
     const today = kyivDay(now());
     const to = DAY_RE.test(String(b.to || '')) && String(b.to) <= today ? String(b.to) : today;
     const known = await campOf(acc, parsed.campaign.id);
-    const start = known?.start && known.start <= to ? known.start : '';
+    // кампанія нова для цього магазину, але вже є в іншому (напр., раніше потрапила не туди) — дата старту звідти
+    const other = known ? null : await db.get(`SELECT start_date AS start FROM mp_epc_ads_camp WHERE campaign_id = ? AND account_id != ? AND start_date != '' ORDER BY updated_at DESC LIMIT 1`, [parsed.campaign.id, acc.id]);
+    const was = known?.start || other?.start || '';
+    const start = was && was <= to ? was : '';
     await db.run(`UPDATE mp_epc_ads_keys SET used_at = ? WHERE hash = ?`, [new Date(now()).toISOString(), k.hash]);
     const who = { name: `Папка на ПК (${k.by || 'ключ'})` };
     return c.json({ ...(await saveUpload(acc, parsed, { start, to, by: who.name, user: who, how: ' (папка на ПК)' })), shop: acc.name });

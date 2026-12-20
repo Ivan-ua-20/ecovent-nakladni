@@ -1,6 +1,8 @@
-﻿# Ековент: папка «Реклама Епіцентру» → портал. Стежить лише за однією папкою (без підпапок): кожен новий файл .csv
-# зі статистикою Epicentr Ads надсилає на портал (ecovent-nakladni.pages.dev) ключем epa_… і переносить у «Завантажено»
-# (або в «Помилки», якщо портал файл не прийняв). «Станом на» — дата файлу. Журнал — журнал.txt у папці.
+﻿# Ековент: папка «Реклама Епіцентру» → портал. У папці — підпапка для кожного магазину Епіцентру (програма створює їх сама
+# за списком магазинів з порталу). Кожен новий файл .csv зі статистикою Epicentr Ads з підпапки магазину надсилає на портал
+# (ecovent-nakladni.pages.dev) ключем epa_… саме в цей магазин і переносить у «Завантажено» (або в «Помилки», якщо портал
+# файл не прийняв). Файл, покладений у саму папку, не надсилається — переїжджає в «Помилки» з підказкою (магазин не вгадуємо).
+# «Станом на» — дата файлу. Журнал — журнал.txt у папці.
 # Запускається у фоні без вікна при вході в Windows; якщо зупинилася — завдання запускає її знову за 5 хвилин (завдання «Ековент — реклама Епіцентру», ставить install.ps1).
 param(
   [string]$Folder = 'C:\Ековент\Реклама Епіцентру',
@@ -47,30 +49,59 @@ function Read-Text([string]$path) {
   try { return (New-Object Text.UTF8Encoding($false, $true)).GetString($bytes).TrimStart([char]0xFEFF) }
   catch { return [Text.Encoding]::GetEncoding(1251).GetString($bytes) }
 }
-function Move-To([IO.FileInfo]$f, [string]$dir) {
-  $name = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH-mm-ss'), $f.Name
+# Відповідь порталу — як UTF-8 (PowerShell 5 інакше псує українські літери).
+function Read-Json($w) { return [Text.Encoding]::UTF8.GetString($w.RawContentStream.ToArray()) | ConvertFrom-Json }
+# Магазини Епіцентру з порталу; для кожного — підпапка (створюється, якщо її ще немає).
+function Get-Shops([string]$key) {
+  $w = Invoke-WebRequest -UseBasicParsing -Uri "$Site/api/epc-ads-drop" -Headers @{ Authorization = "Bearer $key" } -TimeoutSec 60
+  $list = @((Read-Json $w).shops)
+  foreach ($s in $list) {
+    $d = Join-Path $Folder $s.folder
+    if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d | Out-Null; Write-Log "Створено папку магазину «$($s.name)»: $d" }
+  }
+  return $list
+}
+function Move-To([IO.FileInfo]$f, [string]$dir, [string]$shop = '') {
+  $name = '{0} {1}{2}' -f (Get-Date -Format 'yyyy-MM-dd HH-mm-ss'), $(if ($shop) { "$shop " } else { '' }), $f.Name
   Move-Item -LiteralPath $f.FullName -Destination (Join-Path $dir $name) -Force
 }
 
-Write-Log "Запущено: стежу за папкою $Folder"
+Write-Log "Запущено: стежу за папкою $Folder (підпапка — для кожного магазину)"
 $keyWarned = $false
+$shops = $null
+$shopsAt = [datetime]::MinValue
+$ready = { param($dir) Get-ChildItem -LiteralPath $dir -File -Filter '*.csv' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddSeconds(-5) } }
 while ($true) {
   try {
     $key = Get-Key
     if (-not $key) {
       if (-not $keyWarned) { Write-Log 'Немає ключа — запустіть install.ps1 ще раз і вставте ключ з порталу.'; $keyWarned = $true }
     } else {
-      $files = Get-ChildItem -LiteralPath $Folder -File -Filter '*.csv' | Where-Object { $_.LastWriteTime -lt (Get-Date).AddSeconds(-5) }
-      foreach ($f in $files) {
+      # список магазинів — при запуску і раз на 10 хв (новий магазин — нова підпапка)
+      if (-not $shops -or ((Get-Date) - $shopsAt).TotalMinutes -ge 10) {
+        try { $shops = Get-Shops $key; $shopsAt = Get-Date }
+        catch { if (-not $shops) { Write-Log "Немає зв'язку з порталом (список магазинів): $($_.Exception.Message) — спробую ще раз" } }
+      }
+      if (-not $shops) { Start-Sleep -Seconds $EverySec; continue }
+      # файл у самій папці — магазин невідомий: не надсилаємо
+      foreach ($f in (& $ready $Folder)) {
+        $names = ($shops | ForEach-Object { "«$($_.folder)»" }) -join ', '
+        try { Move-To $f $bad } catch { continue }
+        $text = "Файл не надіслано: покладіть його в папку свого магазину — $names."
+        Write-Log "Не прийнято: $($f.Name) — $text (файл перенесено в «Помилки»)"
+        Show-Note 'Реклама Епіцентру: оберіть магазин' "$($f.Name): $text" $true
+      }
+      $files = foreach ($s in $shops) { foreach ($f in (& $ready (Join-Path $Folder $s.folder))) { [pscustomobject]@{ File = $f; Shop = $s } } }
+      foreach ($x in $files) {
+        $f = $x.File
         try { $s = [IO.File]::Open($f.FullName, 'Open', 'Read', 'None'); $s.Close() } catch { continue } # файл ще копіюється
-        $body = @{ text = (Read-Text $f.FullName); to = $f.LastWriteTime.ToString('yyyy-MM-dd') } | ConvertTo-Json -Compress
+        $body = @{ text = (Read-Text $f.FullName); to = $f.LastWriteTime.ToString('yyyy-MM-dd'); account = $x.Shop.id } | ConvertTo-Json -Compress
         try {
-          # відповідь читаємо як UTF-8 самі: PowerShell 5 інакше псує українські літери (назву магазину)
           $w = Invoke-WebRequest -UseBasicParsing -Uri "$Site/api/epc-ads-drop" -Method Post -Headers @{ Authorization = "Bearer $key" } `
             -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 60
-          $r = [Text.Encoding]::UTF8.GetString($w.RawContentStream.ToArray()) | ConvertFrom-Json
+          $r = Read-Json $w
           if ($r.pending) { continue } # портал просить повторити — наступного разу
-          Move-To $f $done
+          Move-To $f $done $x.Shop.folder
           $msg = "Завантажено: $($f.Name) → $(if ($r.shop) { "магазин «$($r.shop)», " })кампанія $($r.campaign), станом на $($r.to)"
           if ($r.need_start) { $msg += '. Нова кампанія — вкажіть дату старту реклами на порталі (Маркетплейси → Реклама Епіцентру).' }
           Write-Log $msg
@@ -82,7 +113,8 @@ while ($true) {
           try { $text = ($text | ConvertFrom-Json).error } catch { }
           if (-not $text) { $text = $_.Exception.Message }
           if ($code -eq 400) {
-            Move-To $f $bad
+            Move-To $f $bad $x.Shop.folder
+            $shopsAt = [datetime]::MinValue # можливо, змінився список магазинів
             Write-Log "Не прийнято: $($f.Name) — $text (файл перенесено в «Помилки»)"
             Show-Note 'Реклама Епіцентру: файл не прийнято' "$($f.Name): $text" $true
           } elseif ($code -eq 401 -or $code -eq 403 -or $code -eq 404) {

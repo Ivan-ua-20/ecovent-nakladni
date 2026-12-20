@@ -56,8 +56,9 @@ Start-Sleep -Seconds 2
 Start-ScheduledTask -TaskName $task
 
 Write-Host ''
-Write-Host "Готово. Кладіть файли статистики Epicentr Ads (.csv) у папку:" -ForegroundColor Green
+Write-Host "Готово. Кладіть файли статистики Epicentr Ads (.csv) у папку свого магазину всередині:" -ForegroundColor Green
 Write-Host "  $Folder"
-Write-Host 'Вони з''являться на порталі за ~20 секунд (Маркетплейси → Реклама Епіцентру), а файл переїде в «Завантажено».'
+Write-Host 'Підпапки магазинів (напр. «Ековент», «Амстердам») програма створить сама за кілька секунд.'
+Write-Host 'Файл з''явиться на порталі в магазині цієї підпапки за ~20 секунд (Маркетплейси → Реклама Епіцентру), а сам переїде в «Завантажено».'
 Write-Host "Журнал роботи — $(Join-Path $Folder 'журнал.txt'). Вимкнути: Unregister-ScheduledTask -TaskName '$task' і перезавантажити ПК"
 Start-Process explorer.exe $Folder
