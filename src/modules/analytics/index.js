@@ -29,6 +29,11 @@ export function addMonths(day, n) {
 const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 
 const low = (v) => String(v ?? '').trim().toLowerCase();
+// Замовлення з телефону чи чату: менеджер дописує до джерела в «Поле 1» позначку — «iHunt(phone)», «ecovent-expert(phone)».
+// Джерело (сайт) від цього не змінюється: це лише додатковий розріз. Враховано описки, що трапляються в LP-CRM
+// (phome, pohne), і позначку чату, якщо менеджери почнуть писати її окремо. Значення «ch» збережене малими літерами.
+export const PHONE_MARKS = ['phone', 'phome', 'pohne', 'телефон', 'chat', 'чат'];
+const phoneExpr = `(CASE WHEN ${PHONE_MARKS.map((m) => `o.ch LIKE '%${m}%'`).join(' OR ')} THEN 1 ELSE 0 END)`;
 // Дозаповнення служби доставки для старих замовлень: не більше за добу і за одне оновлення (ліміт записів D1).
 const DELIV_PER_DAY = 15000;
 const DELIV_PER_RUN = 3000;
@@ -1201,8 +1206,9 @@ export function mountAnalytics(app, { db, fetchFn, services = {}, shared = {}, o
     // kpi: 3 — додано розбивку за службами доставки.
     // kpi: 4 — «Відправлено» (усі статуси, крім «Прийнято») і оборот без відмов у розбивках для порівняння.
     // kpi: 5 — усі продані товари (не лише 20), фільтр за товарами, к-сть у періоді порівняння.
+    // kpi: 6 — продажі з телефону й чатів (ph*).
     // own — у ключі: інакше власник з таким самим фільтром менеджера отримав би кеш менеджера (без рядка «Менеджер»).
-    const cacheKey = await hashKey(JSON.stringify({ ver, from, to, cmp, f, today, kpi: 5, own: own ? 1 : 0 }));
+    const cacheKey = await hashKey(JSON.stringify({ ver, from, to, cmp, f, today, kpi: 6, own: own ? 1 : 0 }));
     const hit = await db.get(`SELECT value FROM an_cache WHERE key = ?`, [cacheKey]);
     if (hit) return c.body(hit.value, 200, { 'content-type': 'application/json; charset=UTF-8' });
 
@@ -1223,8 +1229,15 @@ export function mountAnalytics(app, { db, fetchFn, services = {}, shared = {}, o
     }
     const orderMeasures = (items) => (items
       ? `SUM(i.amount) AS rev, SUM(CASE WHEN ${rfExpr} = 0 THEN i.amount ELSE 0 END) AS net, COUNT(DISTINCT o.id) AS cnt,
-         COUNT(DISTINCT CASE WHEN ${rfExpr} = 1 THEN o.id END) AS rcnt`
-      : `SUM(o.total) AS rev, SUM(CASE WHEN ${rfExpr} = 0 THEN o.total ELSE 0 END) AS net, COUNT(*) AS cnt, SUM(${rfExpr}) AS rcnt`);
+         COUNT(DISTINCT CASE WHEN ${rfExpr} = 1 THEN o.id END) AS rcnt,
+         SUM(${phoneExpr} * i.amount) AS phRev, SUM(${phoneExpr} * (1 - ${rfExpr}) * i.amount) AS phNet,
+         COUNT(DISTINCT CASE WHEN ${phoneExpr} = 1 THEN o.id END) AS phCnt`
+      : `SUM(o.total) AS rev, SUM(CASE WHEN ${rfExpr} = 0 THEN o.total ELSE 0 END) AS net, COUNT(*) AS cnt, SUM(${rfExpr}) AS rcnt,
+         SUM(${phoneExpr} * o.total) AS phRev, SUM(${phoneExpr} * (1 - ${rfExpr}) * o.total) AS phNet, SUM(${phoneExpr}) AS phCnt`);
+    // Міри рядка замовлень: сума, без відмов, кількість, відмови; ph* — те саме лише для телефону й чатів.
+    const MEASURES = ['rev', 'net', 'cnt', 'rcnt', 'phRev', 'phNet', 'phCnt'];
+    const zero = () => Object.fromEntries(MEASURES.map((k) => [k, 0]));
+    const addTo = (a, r) => { for (const k of MEASURES) a[k] += r[k] || 0; return a; };
 
     async function period(p, full) {
       const r = await idRange(db, p.from, p.to);
@@ -1251,9 +1264,9 @@ export function mountAnalytics(app, { db, fetchFn, services = {}, shared = {}, o
         const dm = new Map();
         const gm = new Map();
         for (const r of rows) {
-          const d = add(dm, r.day, () => ({ day: r.day, rev: 0, net: 0, cnt: 0, rcnt: 0 }));
-          const g = add(gm, `${r.dept}|${r.src}|${r.user}|${r.status}|${r.deliv}`, () => ({ dept: r.dept, src: r.src, user: r.user, status: r.status, deliv: r.deliv, rev: 0, net: 0, cnt: 0, rcnt: 0 }));
-          for (const x of [d, g]) { x.rev += r.rev || 0; x.net += r.net || 0; x.cnt += r.cnt || 0; x.rcnt += r.rcnt || 0; }
+          const d = add(dm, r.day, () => ({ day: r.day, ...zero() }));
+          const g = add(gm, `${r.dept}|${r.src}|${r.user}|${r.status}|${r.deliv}`, () => ({ dept: r.dept, src: r.src, user: r.user, status: r.status, deliv: r.deliv, ...zero() }));
+          addTo(d, r); addTo(g, r);
         }
         const bm = new Map();
         const cm = new Map();
@@ -1297,7 +1310,7 @@ export function mountAnalytics(app, { db, fetchFn, services = {}, shared = {}, o
     ]);
 
     // ---- підсумки
-    const sumRows = (rows) => rows.reduce((a, r) => ({ rev: a.rev + (r.rev || 0), net: a.net + (r.net || 0), cnt: a.cnt + (r.cnt || 0), rcnt: a.rcnt + (r.rcnt || 0) }), { rev: 0, net: 0, cnt: 0, rcnt: 0 });
+    const sumRows = (rows) => rows.reduce(addTo, zero());
     // Завершені: статус «Завершено» (за назвою статусу LP-CRM) або st.doneStatuses з налаштувань.
     const statusNames0 = (await getJson('an_status_names')) || {};
     const done = (Array.isArray(st.doneStatuses) && st.doneStatuses.length ? st.doneStatuses.map(Number)
@@ -1316,7 +1329,9 @@ export function mountAnalytics(app, { db, fetchFn, services = {}, shared = {}, o
       const d = sumRows(p.groups.filter((r) => doneIds.includes(Number(r.status))));
       const sh = sumRows(p.groups.filter((r) => !acceptedOnly.includes(Number(r.status))));
       return {
-        ...t, rev: round2(t.rev), net: round2(t.net), avg: t.cnt ? round2(t.rev / t.cnt) : 0, rpct: t.cnt ? round2((t.rcnt / t.cnt) * 100) : 0,
+        ...t, rev: round2(t.rev), net: round2(t.net), phRev: round2(t.phRev), phNet: round2(t.phNet),
+        phPct: t.cnt ? round2((t.phCnt / t.cnt) * 100) : 0, // частка замовлень з телефону й чатів
+        avg: t.cnt ? round2(t.rev / t.cnt) : 0, rpct: t.cnt ? round2((t.rcnt / t.cnt) * 100) : 0,
         ncnt: t.cnt - t.rcnt, // замовлень без відмов
         rrev: round2(t.rev - t.net), // сума відмов і повернень
         drev: round2(d.rev), dcnt: d.cnt, dpct: t.cnt ? round2((d.cnt / t.cnt) * 100) : 0, // завершені
@@ -1337,9 +1352,7 @@ export function mountAnalytics(app, { db, fetchFn, services = {}, shared = {}, o
       const m = new Map();
       for (const r of p?.groups || []) {
         const k = r[key];
-        const cur = m.get(k) || { rev: 0, net: 0, cnt: 0, rcnt: 0 };
-        cur.rev += r.rev || 0; cur.net += r.net || 0; cur.cnt += r.cnt || 0; cur.rcnt += r.rcnt || 0;
-        m.set(k, cur);
+        m.set(k, addTo(m.get(k) || zero(), r));
       }
       return m;
     };
@@ -1397,11 +1410,11 @@ export function mountAnalytics(app, { db, fetchFn, services = {}, shared = {}, o
     const sCur = group(cur, 'src'); const sPrev = group(prev, 'src');
     const mCur = group(cur, 'user'); const mPrev = group(prev, 'user');
     const stCur = group(cur, 'status');
-    const pick = (m, k) => m.get(k) || { rev: 0, net: 0, cnt: 0, rcnt: 0 };
+    const pick = (m, k) => m.get(k) || zero();
     const row = (m, pm, k) => {
       const a = pick(m, k);
       const p = pm ? pick(pm, k) : null;
-      return { rev: round2(a.rev), net: round2(a.net), cnt: a.cnt, rcnt: a.rcnt, prevRev: p ? round2(p.rev) : null, prevNet: p ? round2(p.net) : null, prevCnt: p ? p.cnt : null };
+      return { rev: round2(a.rev), net: round2(a.net), cnt: a.cnt, rcnt: a.rcnt, phRev: round2(a.phRev), phNet: round2(a.phNet), phCnt: a.phCnt, prevRev: p ? round2(p.rev) : null, prevNet: p ? round2(p.net) : null, prevCnt: p ? p.cnt : null };
     };
     const planPeriod = (fn) => (f.managers.length || itemLevel ? 0 : planFor(fn, from, to));
     const byDept = [...depts.map((d) => ({ id: d.id, name: d.name })), { id: 0, name: 'Без відділу' }]

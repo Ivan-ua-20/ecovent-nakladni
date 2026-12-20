@@ -1618,3 +1618,22 @@ tr:hover .rz-cp, .modal .rz-cp, .rz-cp:focus-visible { opacity: 1; }
   .hs-ev { grid-template-columns: 44px minmax(0, 1fr); }
   .hs-ev > div { grid-column: 1 / -1; }
 }
+
+/* Аналітика: стовпець «Тел. / чат» у розбивках (відділи, джерела, менеджери). Вузька картка — без смужки. */
+.bk-phone { container-type: inline-size; }
+.bk-phone .bk-row { grid-template-columns: minmax(0, 1.2fr) minmax(40px, 1fr) minmax(80px, auto) 84px 72px; }
+.bk-phone .bk-hv { max-width: 130px; }
+.bk-ph { text-align: right; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; }
+.bk-ph small { color: var(--muted); font-size: 12px; }
+.bk-ph i { display: none; }
+.bk-hp { text-align: right; }
+@container (max-width: 520px) {
+  .bk-phone .bk-row { grid-template-columns: minmax(0, 1fr) minmax(80px, auto) 76px 72px; gap: 7px; }
+  .bk-phone .bk-bar, .bk-phone .bk-head > span:nth-child(2) { display: none; }
+}
+@media (max-width: 700px) {
+  .bk-phone .bk-row, .bk-phone .bk-row.bk-head { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name val" "ph d"; }
+  .bk-phone .bk-ph, .bk-phone .bk-hp { grid-area: ph; text-align: left; display: block; font-size: 12.5px; }
+  .bk-phone .bk-ph i { display: inline; font-style: normal; color: var(--muted); }
+  .bk-phone .bk-ph small::before { content: ' · '; }
+}
