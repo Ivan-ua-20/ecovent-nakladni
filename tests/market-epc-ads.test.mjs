@@ -241,6 +241,26 @@ assert.equal(r.status, 400, 'код є в обох магазинах, а наз
 // читання .xlsx у браузері: те, що пишемо самі (без стиснення)
 const { readXlsx, xlsxBytes } = await import('../public/core/xlsx.js');
 assert.deepEqual((await readXlsx(xlsxBytes([{ name: 'Т', cols: [{ title: 'Назва товару*\n[ua]' }, { title: 'Б' }], rows: [['А & "Б" <1>', 'x']] }]))).map((x) => x[0]), ['Назва товару*\n[ua]', 'А & "Б" <1>']);
+// окремі папки магазинів: програма бере список магазинів, файл з підпапки йде саме в її магазин (без угадування)
+const shopsOf = async (key) => { const r0 = await mk().request('/api/epc-ads-drop', { headers: { Authorization: `Bearer ${key}` } }); return { status: r0.status, j: await r0.json() }; };
+assert.equal((await shopsOf('epa_bad')).status, 401);
+r = await shopsOf(KEY);
+assert.deepEqual([...r.j.shops].sort((a, b) => a.id - b.id), [{ id: 1, name: 'Ековент', folder: 'Ековент' }, { id: 2, name: 'Амстердам', folder: 'Амстердам' }]);
+// кампанія 60044 відома в «Ековент», але файл поклали в папку «Амстердам» — іде туди, дата старту — з «Ековент»
+r = await drop(KEY, { text: CSV2, account: 2 });
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.equal(r.j.shop, 'Амстердам');
+assert.equal(r.j.start, '2026-11-25');
+assert.ok((await call('GET', '/api/mp/epc-ads?account=2')).j.campaigns.some((x) => x.id === '60044'));
+// товари, яких немає ніде (автоматично не вгадали б) — з папки магазину приймаємо
+r = await drop(KEY, { text: CSV_AMS.replace('70001', '70006').replaceAll('5550001', '9990009'), account: 1 });
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.equal(r.j.shop, 'Ековент');
+assert.equal(r.j.need_start, true);
+r = await drop(KEY, { text: CSV2, account: 99 });
+assert.equal(r.status, 400);
+assert.match(r.j.error, /Магазину цієї папки немає/);
+
 // відкликаний ключ більше не працює
 r = await call('DELETE', `/api/mp/epc-ads/keys/${KEY.slice(0, 10)}`);
 assert.equal(r.status, 200);

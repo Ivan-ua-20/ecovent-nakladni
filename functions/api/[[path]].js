@@ -23015,14 +23015,29 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     await logAudit(db, { user, kind: "epc-ads", refId: `${acc.id}:goods`, action: `\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443: \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E \u0441\u043F\u0438\u0441\u043E\u043A \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \xAB${acc.name}\xBB (${names.length})` }).catch(() => 0);
     return c.json({ ok: true, n: names.length, at, by });
   });
-  app.post("/api/epc-ads-drop", async (c) => {
+  async function dropKey(c) {
     const key2 = String(c.req.header("authorization") || "").replace(/^Bearer\s+/i, "").trim();
     const k = /^epa_[0-9a-f]{48}$/.test(key2) ? await db.get(`SELECT * FROM mp_epc_ads_keys WHERE hash = ? AND revoked_at = ''`, [await sha2564(key2)]) : null;
     if (!k) throw fail(401, "\u041A\u043B\u044E\u0447 \u043F\u0430\u043F\u043A\u0438 \u043D\u0435\u0434\u0456\u0439\u0441\u043D\u0438\u0439 \u0430\u0431\u043E \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u0438\u0439 \u2014 \u0441\u0442\u0432\u043E\u0440\u0456\u0442\u044C \u043D\u043E\u0432\u0438\u0439 \u043D\u0430 \u0441\u0442\u043E\u0440\u0456\u043D\u0446\u0456 \xAB\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443\xBB.");
+    return k;
+  }
+  const dropShops = async (k) => (k.account_id ? [await accOf("epc", k.account_id)] : await epcShops()).filter(Boolean);
+  const folderOf = (name) => String(name || "").replace(/[\\/:*?"<>|\x00-\x1f]/g, "-").replace(/[. ]+$/, "").trim().slice(0, 60) || "\u041C\u0430\u0433\u0430\u0437\u0438\u043D";
+  app.get("/api/epc-ads-drop", async (c) => {
+    const k = await dropKey(c);
+    return c.json({ shops: (await dropShops(k)).map((s3) => ({ id: s3.id, name: s3.name, folder: folderOf(s3.name) })) });
+  });
+  app.post("/api/epc-ads-drop", async (c) => {
+    const k = await dropKey(c);
     const b = await c.req.json().catch(() => ({}));
     const parsed = parseEpcAdsCsv(b.text);
-    const shops = k.account_id ? [await accOf("epc", k.account_id)] : await epcShops();
-    const found = k.account_id ? { acc: shops[0] } : await shopForFile(shops, parsed);
+    const shops = await dropShops(k);
+    let found;
+    if (b.account != null && b.account !== "") {
+      const acc2 = shops.find((s3) => String(s3.id) === String(b.account));
+      if (!acc2) throw fail(400, "\u041C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \u0446\u0456\u0454\u0457 \u043F\u0430\u043F\u043A\u0438 \u043D\u0435\u043C\u0430\u0454 \u0441\u0435\u0440\u0435\u0434 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0456\u0432 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u043A\u043B\u044E\u0447\u0430 \u2014 \u0437\u0430\u043F\u0443\u0441\u0442\u0456\u0442\u044C \u043F\u0440\u043E\u0433\u0440\u0430\u043C\u0443 \u0449\u0435 \u0440\u0430\u0437 (\u0432\u043E\u043D\u0430 \u043E\u043D\u043E\u0432\u0438\u0442\u044C \u043F\u0430\u043F\u043A\u0438 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0456\u0432).");
+      found = { acc: acc2 };
+    } else found = k.account_id ? { acc: shops[0] } : await shopForFile(shops, parsed);
     if (!found.acc) {
       throw fail(400, `${found.error} \u2014 \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0438\u0437\u043D\u0430\u0447\u0438\u0442\u0438, \u0437 \u044F\u043A\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \u0444\u0430\u0439\u043B \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \xAB${parsed.campaign.title || parsed.campaign.id}\xBB. \u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0446\u0435\u0439 \u0444\u0430\u0439\u043B \u043E\u0434\u0438\u043D \u0440\u0430\u0437 \u0432\u0440\u0443\u0447\u043D\u0443 \u043D\u0430 \u043F\u043E\u0440\u0442\u0430\u043B\u0456 (\u041C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0438 \u2192 \u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u2192 \u043E\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u0430\u0433\u0430\u0437\u0438\u043D \u2192 \xAB\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0444\u0430\u0439\u043B \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0438\xBB); \u0434\u0430\u043B\u0456 \u0444\u0430\u0439\u043B\u0438 \u0446\u0456\u0454\u0457 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \u0440\u043E\u0437\u043F\u0456\u0437\u043D\u0430\u0432\u0430\u0442\u0438\u043C\u0443\u0442\u044C\u0441\u044F \u0441\u0430\u043C\u0456. \u0410\u0431\u043E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0442\u0430\u043C \u0436\u0435 \u0441\u043F\u0438\u0441\u043E\u043A \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \u2014 \u043A\u043D\u043E\u043F\u043A\u0430 \xAB\u0422\u043E\u0432\u0430\u0440\u0438 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443\xBB.`);
     }
@@ -23030,7 +23045,9 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     const today3 = kyivDay3(now());
     const to = DAY_RE2.test(String(b.to || "")) && String(b.to) <= today3 ? String(b.to) : today3;
     const known = await campOf(acc, parsed.campaign.id);
-    const start = known?.start && known.start <= to ? known.start : "";
+    const other = known ? null : await db.get(`SELECT start_date AS start FROM mp_epc_ads_camp WHERE campaign_id = ? AND account_id != ? AND start_date != '' ORDER BY updated_at DESC LIMIT 1`, [parsed.campaign.id, acc.id]);
+    const was = known?.start || other?.start || "";
+    const start = was && was <= to ? was : "";
     await db.run(`UPDATE mp_epc_ads_keys SET used_at = ? WHERE hash = ?`, [new Date(now()).toISOString(), k.hash]);
     const who = { name: `\u041F\u0430\u043F\u043A\u0430 \u043D\u0430 \u041F\u041A (${k.by || "\u043A\u043B\u044E\u0447"})` };
     return c.json({ ...await saveUpload(acc, parsed, { start, to, by: who.name, user: who, how: " (\u043F\u0430\u043F\u043A\u0430 \u043D\u0430 \u041F\u041A)" }), shop: acc.name });
@@ -27442,7 +27459,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "9198d070bfef" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "3a074e32caa5" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
