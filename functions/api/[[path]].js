@@ -4733,6 +4733,7 @@ function compactQuery(q) {
     net: r2(r.net),
     cnt: r.cnt,
     rcnt: r.rcnt,
+    ...r.phCnt ? { phRev: r2(r.phRev), phNet: r2(r.phNet), phCnt: r.phCnt } : {},
     ...hasPrev ? { prevRev: r2(r.prevRev), prevNet: r2(r.prevNet), prevCnt: r.prevCnt } : {},
     ...extra
   });
@@ -4886,7 +4887,7 @@ function mountAnalyticsAi(app, { db, fetchFn, kyivDay: kyivDay4, addDays: addDay
       base2.own ? `\u041A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447 \u2014 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440: \u0439\u043E\u043C\u0443 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0456 \u043B\u0438\u0448\u0435 \u0439\u043E\u0433\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F (${base2.own.logins.join(", ")}). \u041D\u0435 \u043E\u0431\u0456\u0446\u044F\u0439 \u0434\u0430\u043D\u0438\u0445 \u043F\u043E \u0456\u043D\u0448\u0438\u0445 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0430\u0445.` : "\u041A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0443 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0456 \u0432\u0441\u0456 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F.",
       "\u0426\u0438\u0444\u0440\u0438 \u0431\u0435\u0440\u0438 \u041B\u0418\u0428\u0415 \u0437 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u0456\u0432 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0456\u0432, \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0432\u0438\u0433\u0430\u0434\u0443\u0439 \u0456 \u043D\u0435 \u043E\u043A\u0440\u0443\u0433\u043B\u044E\u0439 \u0434\u043E \u043D\u0435\u043F\u0440\u0430\u0432\u0434\u0438. \u042F\u043A\u0449\u043E \u0434\u0430\u043D\u0438\u0445 \u043D\u0435\u043C\u0430\u0454 \u0430\u0431\u043E \u043F\u0435\u0440\u0456\u043E\u0434 \u0449\u0435 \u043D\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E \u2014 \u0442\u0430\u043A \u0456 \u0441\u043A\u0430\u0436\u0438.",
       "\u041F\u0435\u0440\u0435\u0434 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0434\u044E \u0432\u0438\u043A\u043B\u0438\u043A\u0430\u0439 query_analytics \u0437 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0438\u043C \u043F\u0435\u0440\u0456\u043E\u0434\u043E\u043C \u0456 \u0444\u0456\u043B\u044C\u0442\u0440\u0430\u043C\u0438; \u0434\u043B\u044F \u043F\u043E\u0440\u0456\u0432\u043D\u044F\u043D\u043D\u044F \u0437\u0430\u0434\u0430\u0432\u0430\u0439 compare_from/compare_to. \u041C\u043E\u0436\u043D\u0430 \u043A\u0456\u043B\u044C\u043A\u0430 \u0432\u0438\u043A\u043B\u0438\u043A\u0456\u0432 (\u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434, \u043E\u043A\u0440\u0435\u043C\u043E \u043F\u043E \u0431\u0440\u0435\u043D\u0434\u0430\u0445 \u0447\u0438 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0430\u0445).",
-      "\u0422\u0435\u0440\u043C\u0456\u043D\u0438: rev \u2014 \u0441\u0443\u043C\u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C (\u0443\u0441\u0456 \u0441\u0442\u0430\u0442\u0443\u0441\u0438), net \u2014 \u043E\u0431\u043E\u0440\u043E\u0442 \u0431\u0435\u0437 \u0432\u0456\u0434\u043C\u043E\u0432 \u0456 \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u044C, cnt \u2014 \u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C, rcnt \u2014 \u0432\u0456\u0434\u043C\u043E\u0432\u0438 \u0439 \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F, rpct \u2014 % \u0432\u0456\u0434\u043C\u043E\u0432, drev/dcnt \u2014 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0456, srev/scnt \u2014 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0456 (\u0443\u0441\u0456, \u043A\u0440\u0456\u043C \xAB\u041F\u0440\u0438\u0439\u043D\u044F\u0442\u043E\xBB), avg \u2014 \u0441\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0447\u0435\u043A. \u0413\u0440\u043E\u0448\u0456 \u2014 \u0443 \u0433\u0440\u0438\u0432\u043D\u044F\u0445 (\u20B4).",
+      "\u0422\u0435\u0440\u043C\u0456\u043D\u0438: rev \u2014 \u0441\u0443\u043C\u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C (\u0443\u0441\u0456 \u0441\u0442\u0430\u0442\u0443\u0441\u0438), net \u2014 \u043E\u0431\u043E\u0440\u043E\u0442 \u0431\u0435\u0437 \u0432\u0456\u0434\u043C\u043E\u0432 \u0456 \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u044C, cnt \u2014 \u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C, rcnt \u2014 \u0432\u0456\u0434\u043C\u043E\u0432\u0438 \u0439 \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F, rpct \u2014 % \u0432\u0456\u0434\u043C\u043E\u0432, drev/dcnt \u2014 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0456, srev/scnt \u2014 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0456 (\u0443\u0441\u0456, \u043A\u0440\u0456\u043C \xAB\u041F\u0440\u0438\u0439\u043D\u044F\u0442\u043E\xBB), avg \u2014 \u0441\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0447\u0435\u043A; phRev/phNet/phCnt/phPct \u2014 \u0437 \u043D\u0438\u0445 \u043F\u0440\u043E\u0434\u0430\u0436\u0456 \u0437 \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u0443 \u0439 \u0447\u0430\u0442\u0456\u0432 (\u043F\u043E\u0437\u043D\u0430\u0447\u043A\u0430 \xAB(phone)\xBB \u0443 \xAB\u041F\u043E\u043B\u0435 1\xBB; \u0432\u043E\u043D\u0438 \u0432\u0436\u0435 \u0432\u0445\u043E\u0434\u044F\u0442\u044C \u0443 rev/net/cnt \u0456 \u0432 \u0434\u0436\u0435\u0440\u0435\u043B\u043E-\u0441\u0430\u0439\u0442, \u043D\u0435 \u0434\u043E\u0434\u0430\u0432\u0430\u0439 \u0457\u0445 \u0443\u0434\u0440\u0443\u0433\u0435; \u043D\u0435\u043C\u0430\u0454 phCnt \u2014 \u0442\u0430\u043A\u0438\u0445 \u043F\u0440\u043E\u0434\u0430\u0436\u0456\u0432 \u043D\u0435\u043C\u0430\u0454). \u0413\u0440\u043E\u0448\u0456 \u2014 \u0443 \u0433\u0440\u0438\u0432\u043D\u044F\u0445 (\u20B4).",
       "\xAB\u0426\u0435\u0439 \u0442\u0438\u0436\u0434\u0435\u043D\u044C\xBB \u2014 \u0437 \u043F\u043E\u043D\u0435\u0434\u0456\u043B\u043A\u0430 \u043F\u043E \u0441\u044C\u043E\u0433\u043E\u0434\u043D\u0456; \xAB\u043C\u0438\u043D\u0443\u043B\u0438\u0439 \u043C\u0456\u0441\u044F\u0446\u044C\xBB \u2014 \u043F\u043E\u0432\u043D\u0438\u0439 \u043A\u0430\u043B\u0435\u043D\u0434\u0430\u0440\u043D\u0438\u0439 \u043C\u0456\u0441\u044F\u0446\u044C. \u0417\u0430\u0432\u0436\u0434\u0438 \u043D\u0430\u0437\u0432\u0438 \u043F\u0435\u0440\u0456\u043E\u0434, \u0437\u0430 \u044F\u043A\u0438\u0439 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454\u0448.",
       "\u0424\u043E\u0440\u043C\u0430\u0442: \u043F\u0435\u0440\u0448\u0435 \u0440\u0435\u0447\u0435\u043D\u043D\u044F \u2014 \u0433\u043E\u043B\u043E\u0432\u043D\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u0437 \u0446\u0438\u0444\u0440\u043E\u044E; \u0434\u0430\u043B\u0456 \u0437\u0430 \u043F\u043E\u0442\u0440\u0435\u0431\u0438 \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0441\u043F\u0438\u0441\u043E\u043A \u0430\u0431\u043E \u043D\u0435\u0432\u0435\u043B\u0438\u043A\u0430 \u0442\u0430\u0431\u043B\u0438\u0446\u044F markdown; \u043D\u0430\u043F\u0440\u0438\u043A\u0456\u043D\u0446\u0456 \u2014 1\u20132 \u0432\u0438\u0441\u043D\u043E\u0432\u043A\u0438 \u0447\u0438 \u0449\u043E \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438. \u0411\u0435\u0437 \u0432\u0441\u0442\u0443\u043F\u0456\u0432.",
       `\u0412\u0456\u0434\u0434\u0456\u043B\u0438 (id: \u043D\u0430\u0437\u0432\u0430): ${list(o.depts, (x) => `${x.id}: ${x.name}`)}.`,
@@ -4969,6 +4970,8 @@ function addMonths(day2, n) {
 }
 var isDay = (s3) => /^\d{4}-\d{2}-\d{2}$/.test(String(s3 || ""));
 var low2 = (v) => String(v ?? "").trim().toLowerCase();
+var PHONE_MARKS = ["phone", "phome", "pohne", "\u0442\u0435\u043B\u0435\u0444\u043E\u043D", "chat", "\u0447\u0430\u0442"];
+var phoneExpr = `(CASE WHEN ${PHONE_MARKS.map((m) => `o.ch LIKE '%${m}%'`).join(" OR ")} THEN 1 ELSE 0 END)`;
 var DELIV_PER_DAY = 15e3;
 var DELIV_PER_RUN = 3e3;
 var AN_DEFAULTS = {
@@ -6045,7 +6048,7 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
     const ph = (a) => a.map(() => "?").join(",");
     const rfExpr = `(CASE WHEN o.status IN (${rf.join(",") || "-1"}) THEN 1 ELSE 0 END)`;
     const ver = (await db.get(`SELECT value FROM settings WHERE key = 'an_ver'`))?.value || "0";
-    const cacheKey = await hashKey(JSON.stringify({ ver, from, to, cmp, f, today: today3, kpi: 5, own: own ? 1 : 0 }));
+    const cacheKey = await hashKey(JSON.stringify({ ver, from, to, cmp, f, today: today3, kpi: 6, own: own ? 1 : 0 }));
     const hit = await db.get(`SELECT value FROM an_cache WHERE key = ?`, [cacheKey]);
     if (hit) return c.body(hit.value, 200, { "content-type": "application/json; charset=UTF-8" });
     function base2(range, { items = itemLevel, skipCats = false } = {}) {
@@ -6082,7 +6085,16 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
       return { from: `FROM an_orders o ${join} WHERE ${where.join(" AND ")}`, params };
     }
     const orderMeasures = (items) => items ? `SUM(i.amount) AS rev, SUM(CASE WHEN ${rfExpr} = 0 THEN i.amount ELSE 0 END) AS net, COUNT(DISTINCT o.id) AS cnt,
-         COUNT(DISTINCT CASE WHEN ${rfExpr} = 1 THEN o.id END) AS rcnt` : `SUM(o.total) AS rev, SUM(CASE WHEN ${rfExpr} = 0 THEN o.total ELSE 0 END) AS net, COUNT(*) AS cnt, SUM(${rfExpr}) AS rcnt`;
+         COUNT(DISTINCT CASE WHEN ${rfExpr} = 1 THEN o.id END) AS rcnt,
+         SUM(${phoneExpr} * i.amount) AS phRev, SUM(${phoneExpr} * (1 - ${rfExpr}) * i.amount) AS phNet,
+         COUNT(DISTINCT CASE WHEN ${phoneExpr} = 1 THEN o.id END) AS phCnt` : `SUM(o.total) AS rev, SUM(CASE WHEN ${rfExpr} = 0 THEN o.total ELSE 0 END) AS net, COUNT(*) AS cnt, SUM(${rfExpr}) AS rcnt,
+         SUM(${phoneExpr} * o.total) AS phRev, SUM(${phoneExpr} * (1 - ${rfExpr}) * o.total) AS phNet, SUM(${phoneExpr}) AS phCnt`;
+    const MEASURES = ["rev", "net", "cnt", "rcnt", "phRev", "phNet", "phCnt"];
+    const zero = () => Object.fromEntries(MEASURES.map((k) => [k, 0]));
+    const addTo = (a, r) => {
+      for (const k of MEASURES) a[k] += r[k] || 0;
+      return a;
+    };
     async function period(p, full) {
       const r = await idRange(db, p.from, p.to);
       const empty = { daily: [], groups: [], brands: [], cats: [], top: [] };
@@ -6112,14 +6124,10 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
         const dm2 = /* @__PURE__ */ new Map();
         const gm = /* @__PURE__ */ new Map();
         for (const r3 of rows) {
-          const d = add(dm2, r3.day, () => ({ day: r3.day, rev: 0, net: 0, cnt: 0, rcnt: 0 }));
-          const g = add(gm, `${r3.dept}|${r3.src}|${r3.user}|${r3.status}|${r3.deliv}`, () => ({ dept: r3.dept, src: r3.src, user: r3.user, status: r3.status, deliv: r3.deliv, rev: 0, net: 0, cnt: 0, rcnt: 0 }));
-          for (const x of [d, g]) {
-            x.rev += r3.rev || 0;
-            x.net += r3.net || 0;
-            x.cnt += r3.cnt || 0;
-            x.rcnt += r3.rcnt || 0;
-          }
+          const d = add(dm2, r3.day, () => ({ day: r3.day, ...zero() }));
+          const g = add(gm, `${r3.dept}|${r3.src}|${r3.user}|${r3.status}|${r3.deliv}`, () => ({ dept: r3.dept, src: r3.src, user: r3.user, status: r3.status, deliv: r3.deliv, ...zero() }));
+          addTo(d, r3);
+          addTo(g, r3);
         }
         const bm = /* @__PURE__ */ new Map();
         const cm = /* @__PURE__ */ new Map();
@@ -6161,7 +6169,7 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
       db.all(`SELECT month, kind, ref_id, amount FROM an_targets WHERE month BETWEEN ? AND ?`, [from.slice(0, 7), to.slice(0, 7)]),
       f.brands.length ? db.all(`SELECT DISTINCT COALESCE(cat_manual, category_id, 0) AS id FROM an_products WHERE brand_id IN (${ph(f.brands)})`, f.brands) : db.all(`SELECT DISTINCT COALESCE(cat_manual, category_id, 0) AS id FROM an_products`)
     ]);
-    const sumRows = (rows) => rows.reduce((a, r) => ({ rev: a.rev + (r.rev || 0), net: a.net + (r.net || 0), cnt: a.cnt + (r.cnt || 0), rcnt: a.rcnt + (r.rcnt || 0) }), { rev: 0, net: 0, cnt: 0, rcnt: 0 });
+    const sumRows = (rows) => rows.reduce(addTo, zero());
     const statusNames0 = await getJson2("an_status_names") || {};
     const done = (Array.isArray(st.doneStatuses) && st.doneStatuses.length ? st.doneStatuses.map(Number) : ok.filter((id) => /заверш|выполн|викон/i.test(statusNames0[id] || ""))).filter((id) => ok.includes(id));
     const doneIds = done.length ? done : ok.filter((id) => id === 18);
@@ -6180,6 +6188,10 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
         ...t,
         rev: round2(t.rev),
         net: round2(t.net),
+        phRev: round2(t.phRev),
+        phNet: round2(t.phNet),
+        phPct: t.cnt ? round2(t.phCnt / t.cnt * 100) : 0,
+        // частка замовлень з телефону й чатів
         avg: t.cnt ? round2(t.rev / t.cnt) : 0,
         rpct: t.cnt ? round2(t.rcnt / t.cnt * 100) : 0,
         ncnt: t.cnt - t.rcnt,
@@ -6211,12 +6223,7 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
       const m = /* @__PURE__ */ new Map();
       for (const r of p?.groups || []) {
         const k = r[key2];
-        const cur2 = m.get(k) || { rev: 0, net: 0, cnt: 0, rcnt: 0 };
-        cur2.rev += r.rev || 0;
-        cur2.net += r.net || 0;
-        cur2.cnt += r.cnt || 0;
-        cur2.rcnt += r.rcnt || 0;
-        m.set(k, cur2);
+        m.set(k, addTo(m.get(k) || zero(), r));
       }
       return m;
     };
@@ -6277,11 +6284,11 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
     const mCur = group(cur, "user");
     const mPrev = group(prev, "user");
     const stCur = group(cur, "status");
-    const pick2 = (m, k) => m.get(k) || { rev: 0, net: 0, cnt: 0, rcnt: 0 };
+    const pick2 = (m, k) => m.get(k) || zero();
     const row = (m, pm, k) => {
       const a = pick2(m, k);
       const p = pm ? pick2(pm, k) : null;
-      return { rev: round2(a.rev), net: round2(a.net), cnt: a.cnt, rcnt: a.rcnt, prevRev: p ? round2(p.rev) : null, prevNet: p ? round2(p.net) : null, prevCnt: p ? p.cnt : null };
+      return { rev: round2(a.rev), net: round2(a.net), cnt: a.cnt, rcnt: a.rcnt, phRev: round2(a.phRev), phNet: round2(a.phNet), phCnt: a.phCnt, prevRev: p ? round2(p.rev) : null, prevNet: p ? round2(p.net) : null, prevCnt: p ? p.cnt : null };
     };
     const planPeriod = (fn) => f.managers.length || itemLevel ? 0 : planFor(fn, from, to);
     const byDept = [...depts.map((d) => ({ id: d.id, name: d.name })), { id: 0, name: "\u0411\u0435\u0437 \u0432\u0456\u0434\u0434\u0456\u043B\u0443" }].map((d) => ({ ...d, ...row(dCur, prev && dPrev, d.id), plan: d.id ? planPeriod((m) => deptTarget(m, d.id)) : 0 })).filter((d) => d.cnt || d.prevCnt || d.plan);
@@ -27435,7 +27442,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "0f20069bb662" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "9198d070bfef" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);

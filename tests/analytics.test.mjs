@@ -21,6 +21,9 @@ const OFFICES = ['5', '4', '6', '25'];
 const USERS = ['rybchuk', 'ivan', 'denys', 'vlad', 'olena'];
 // 6 джерел проти 5 менеджерів — поле 1 не збігається з менеджером, є замовлення Рітейлу в офісі «Маркетплейси»
 const CH = ['Rozetka(oneday)', 'Prom(Amsterdam)', '', 'iHunt', 'Riteil(Rozetka)', 'Epicentr(Ecovent)'];
+// Позначка телефону / чату дописується до джерела-сайту: з описками й різним регістром, як у живій LP-CRM.
+const PHONE = ['iHunt(phone)', 'iHunt(pohne)', 'IHUNT(Phome)', 'iHunt(чат)'];
+const isPhone = (o) => PHONE.includes(o.additional_1);
 const STATUSES = [11, 14, 53, 18, 54, 58, 13];
 const DELIV = ['Нова Пошта', 'Укрпошта', 'Rozetka Delivery', 'Самовивіз', 'Нова пошта (адресна)', ''];
 const orders = new Map();
@@ -37,7 +40,7 @@ for (let d = addDays(today, -200); d <= today; d = addDays(d, 1)) {
     const code = String(1790000000000000 + id * 37);
     orders.set(code, {
       id: String(id), order_id: code, datetime: `${d} 12:00:00`, status: String(STATUSES[id % STATUSES.length]),
-      office: OFFICES[id % 4], user: USERS[id % 5], additional_1: CH[id % CH.length], site: '', utm_source: '',
+      office: OFFICES[id % 4], user: USERS[id % 5], additional_1: CH[id % CH.length] === 'iHunt' && id % 4 !== 1 ? PHONE[(id >> 2) % PHONE.length] : CH[id % CH.length], site: '', utm_source: '',
       total: (sum - discount).toFixed(2), products: lines, delivery: DELIV[id % DELIV.length], delivery_id: DELIV[id % DELIV.length] ? String(1 + (id % DELIV.length)) : '0',
     });
   }
@@ -138,6 +141,33 @@ assert.ok(Math.abs(q.kpi.cur.drev - expDone.reduce((s, o) => s + Number(o.total)
 assert.ok(Math.abs(q.kpi.cur.rrev - expRef.reduce((s, o) => s + Number(o.total), 0)) < 0.05, 'сума відмов і повернень');
 assert.equal(q.kpi.cur.ncnt, expect.length - expRef.length, 'кількість без відмов');
 assert.deepEqual(q.kpi.doneStatuses, [18]);
+// Телефон / чат — частина загальної суми: окремі міри, а загальні цифри й джерело-сайт не змінюються.
+{
+  const sum = (a) => a.reduce((s, o) => s + Number(o.total), 0);
+  const ok = (a) => a.filter((o) => !['54', '58'].includes(o.status));
+  const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.05, `${msg}: ${a} != ${b}`);
+  const ph = expect.filter(isPhone);
+  assert.ok(ph.length > 0 && ph.length < expect.length);
+  assert.equal(q.kpi.cur.phCnt, ph.length, 'телефон / чат: кількість');
+  near(q.kpi.cur.phRev, sum(ph), 'телефон / чат: сума');
+  near(q.kpi.cur.phNet, sum(ok(ph)), 'телефон / чат: без відмов');
+  assert.ok(q.kpi.prev.phCnt > 0, 'є порівняння');
+  for (const m of q.byManager) {
+    const mineP = ph.filter((o) => o.user === m.login);
+    assert.equal(m.phCnt, mineP.length, `телефон / чат менеджера ${m.login}`);
+    near(m.phRev, sum(mineP), `сума телефон / чат менеджера ${m.login}`);
+  }
+  for (const rows of [q.byManager, q.bySource, q.byDept]) assert.equal(rows.reduce((a, x) => a + x.phCnt, 0), ph.length, 'розбивки покривають усі телефонні');
+  // З фільтром за товаром — рахуються суми рядків товарів, замовлення не подвоюються.
+  const qi = await req('POST', '/api/an/query', { from, to: today, products: [452] });
+  assert.equal(qi.kpi.cur.phCnt, ph.filter((o) => o.products.some((x) => x.product_id === '452')).length, 'фільтр за товаром');
+  // Довгий період рахується іншим запитом — міри ті самі.
+  const lf = addDays(today, -120);
+  const ql = await req('POST', '/api/an/query', { from: lf, to: today });
+  const phL = inWindow.filter((o) => o.datetime.slice(0, 10) >= lf && isPhone(o));
+  assert.equal(ql.kpi.cur.phCnt, phL.length, 'довгий період');
+  near(ql.kpi.cur.phRev, sum(phL), 'довгий період: сума');
+}
 const grp = Object.fromEntries(q.byStatusGroup.map((g) => [g.id, g]));
 const cntOf = (ids) => expect.filter((o) => ids.includes(o.status)).length;
 const revOf = (ids) => expect.filter((o) => ids.includes(o.status)).reduce((s, o) => s + Number(o.total), 0);
@@ -390,6 +420,7 @@ const mine = ownerQ.kpi.cur.cnt;
 assert.ok(mine > 0 && mq.kpi.cur.cnt === mine, 'менеджер бачить лише замовлення своїх логінів');
 assert.equal(mq.target.applicable, false, 'без таргету');
 assert.ok(mq.byManager.every((m) => ['olena', 'ivan'].includes(m.login)));
+assert.ok(mq.kpi.cur.phCnt > 0 && mq.kpi.cur.phCnt === ownerQ.kpi.cur.phCnt, 'менеджер бачить свої продажі з телефону й чатів');
 assert.ok(mq.byDept.every((d) => !d.plan) && mq.bySource.every((x) => !x.plan), 'без планів');
 for (const [m, pth, body] of [['GET', '/api/an/config'], ['GET', '/api/an/targets?month=2026-10'], ['GET', '/api/an/attention'], ['PUT', '/api/an/settings', {}], ['POST', '/api/an/sync/start', { mode: 'full' }], ['GET', '/api/users']]) {
   assert.equal((await mreq(m, pth, body)).status, 403, `менеджеру заборонено ${m} ${pth}`);

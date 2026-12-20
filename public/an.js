@@ -466,6 +466,8 @@ export function createAnalyticsUI(ctx) {
       c.srev != null ? tile('Відправлено', uah(c.srev), `${orders(c.scnt)} · ${pct1(c.spct)} від усіх`, hasCmp ? `було ${uah(p.srev)} · ${int(p.scnt)}` : 'усі, крім «Прийнято»', hasCmp ? delta(c.srev, p.srev) : '') : '',
       tile('Середній чек', uah(c.avg), `${orders(c.cnt)} на ${uah(c.rev)}`, hasCmp ? `було ${uah(p.avg)}` : '', hasCmp ? delta(c.avg, p.avg) : ''),
       tile('Відмови і повернення', `${int(c.rcnt)} <small>· ${pct1(c.rpct)}</small>`, `на суму ${uah(rrev(c))}`, hasCmp ? `було ${int(p.rcnt)} · ${pct1(p.rpct)} на ${uah(rrev(p))}` : 'від усіх замовлень', hasCmp ? delta(c.rpct, p.rpct, { inverse: true, pp: true }) : ''),
+      // Входить у суму замовлень і в джерело-сайт — тут лише показано окремо (позначка «(phone)» у «Поле 1» LP-CRM).
+      c.phCnt != null ? tile('З них телефон / чат', uah(c.phRev), `${orders(c.phCnt)} · ${pct1(c.phPct)} від усіх`, hasCmp ? `було ${uah(p.phRev)} · ${int(p.phCnt)}` : 'вже враховано в сумі замовлень', hasCmp ? delta(c.phRev, p.phRev) : '') : '',
     ].filter(Boolean);
     if (t.applicable) {
       const ahead = t.diff >= 0;
@@ -499,9 +501,9 @@ export function createAnalyticsUI(ctx) {
         <div id="anTable"></div>
       </div>
       <div class="an-grid">
-        ${breakdown('По відділах', d.byDept, 'depts', { plan: true, hasCmp })}
-        ${breakdown('Джерела продажів', d.bySource, 'sources', { plan: true, hasCmp, empty: 'Джерела визначаються за «Поле 1» — налаштуйте їх у «Налаштуваннях аналітики».' })}
-        ${breakdown('Менеджери', d.byManager.map((m) => ({ ...m, id: m.login })), 'managers', { hasCmp, refusals: true })}
+        ${breakdown('По відділах', d.byDept, 'depts', { plan: true, hasCmp, phone: true })}
+        ${breakdown('Джерела продажів', d.bySource, 'sources', { plan: true, hasCmp, phone: true, empty: 'Джерела визначаються за «Поле 1» — налаштуйте їх у «Налаштуваннях аналітики».' })}
+        ${breakdown('Менеджери', d.byManager.map((m) => ({ ...m, id: m.login })), 'managers', { hasCmp, refusals: true, phone: true })}
       </div>
       <div class="an-grid">
         ${brandTable(d.byBrand, hasCmp)}
@@ -585,6 +587,7 @@ export function createAnalyticsUI(ctx) {
     rqty: (r) => r.rqty || 0,
     prevQty: (r) => r.prevQty || 0,
     brand:(r) => String(r.brand || '').toLowerCase(),
+    phone: (r) => r.phRev || 0,
     refuse: (r) => (r.cnt ? (r.rcnt || 0) / r.cnt : 0),
     dyn: (r) => { const v = change(r.rev, r.prevRev); return v == null ? (r.rev ? Infinity : -Infinity) : v; },
     plan: (r) => (r.plan ? (r.net / r.plan) : -1),
@@ -623,17 +626,19 @@ export function createAnalyticsUI(ctx) {
   // Розбивки — сума всіх оброблених замовлень, разом із відмовами й поверненнями (як «Динаміка» за замовчуванням).
   const byMetric = (rows) => rows;
   const sumLabel = () => 'Сума';
-  function breakdown(title, rows, key, { plan = false, hasCmp = false, refusals = false, qty = false, empty = '' } = {}) {
+  function breakdown(title, rows, key, { plan = false, hasCmp = false, refusals = false, qty = false, phone = false, empty = '' } = {}) {
     const list = sortRows(key, byMetric(rows).filter((r) => r.rev || r.cnt || r.plan));
     if (!list.length) return `<div class="card"><h3>${title}</h3><div class="muted small">${empty || 'Немає даних за період.'}</div></div>`;
     const max = Math.max(...list.map((r) => r.rev), 1);
     const active = ui[key] || [];
+    const ph = phone && list.some((r) => r.phCnt); // стовпець «Тел. / чат» — коли в таблиці є такі замовлення
     const head = `<div class="bk-row bk-head">
         <span>${sortBtn(key, 'name', 'Назва')}</span><span></span>
         <span class="bk-hv">${sortBtn(key, 'rev', sumLabel())}${sortBtn(key, qty ? 'qty' : 'cnt', qty ? 'Шт' : 'Зам.')}${refusals ? sortBtn(key, 'refuse', 'Відм.') : ''}</span>
+        ${ph ? `<span class="bk-hp">${sortBtn(key, 'phone', 'Тел. / чат')}</span>` : ''}
         <span class="bk-hd">${hasCmp ? sortBtn(key, 'dyn', 'Динаміка') : ''}${plan ? sortBtn(key, 'plan', 'План') : ''}</span>
       </div>`;
-    return `<div class="card"><h3>${title}</h3><div class="bk">${head}
+    return `<div class="card"><h3>${title}</h3><div class="bk ${ph ? 'bk-phone' : ''}">${head}
       ${list.map((r) => {
         const on = active.includes(key === 'managers' ? r.id : Number(r.id));
         const planPct = plan && r.plan ? (r.net / r.plan) * 100 : null;
@@ -641,9 +646,10 @@ export function createAnalyticsUI(ctx) {
           <span class="bk-name">${esc(r.name)}</span>
           <span class="bk-bar"><span style="width:${((r.rev / max) * 100).toFixed(1)}%"></span></span>
           <span class="bk-val">${uah(r.rev)}<small>${qty ? `${int(r.qty)} шт` : `${int(r.cnt)} зам.`}${refusals && r.cnt ? ` · відм. ${pct1((r.rcnt / r.cnt) * 100)}` : ''}</small></span>
+          ${ph ? `<span class="bk-ph" title="З телефону й чатів — уже входить у суму">${r.phCnt ? `<i>тел. / чат </i>${uah(r.phRev)}<small>${int(r.phCnt)} зам.</small>` : '<span class="muted">—</span>'}</span>` : ''}
           <span class="bk-d">${hasCmp ? delta(r.rev, r.prevRev) : ''}${planPct != null ? `<small class="${planPct >= 100 ? 'good' : ''}">план ${pct1(planPct)}</small>` : ''}</span>
         </div>`;
-      }).join('')}</div></div>`;
+      }).join('')}</div>${ph && key === 'managers' ? '<div class="small muted">«Тел. / чат» — замовлення з позначкою «(phone)» у «Поле 1» LP-CRM. Вони вже входять у суму, окремо їх додавати не треба.</div>' : ''}</div>`;
   }
 
   // Підсумок за групами статусів: сума і кількість, частка від усіх, порівняння з попереднім періодом.
