@@ -13,7 +13,7 @@ export const ACTS = {
   print: 'Друк', open: 'Відкрито', edit: 'Зміни', create: 'Створено', confirm: 'Підтверджено', ttn: 'ТТН', crm: 'LP-CRM', status: 'Статус', cancel: 'Скасовано',
   pay: 'Оплата', file: 'Файли', pickup: 'Адресний забір', invoice: 'Рахунок', return: 'Повернення', call: 'Дзвінок', review: 'Відгук', msg: 'Повідомлення', check: 'Перевірка',
 };
-export const TYPES = { fop: 'Накладна ФОП', b2b: 'B2B', rzs: 'Рітейл (Розетка)', mp: 'Маркетплейси' };
+export const TYPES = { fop: 'Накладна ФОП', b2b: 'B2B', rzs: 'Рітейл (Розетка)', epr: 'Рітейл (Епіцентр)', mp: 'Маркетплейси' };
 // Що саме надруковано (колонка «Склад: друк»): маркування, накладна чи документи до посилки — за текстом дії «Друк».
 const PRINTS = ['mark', 'inv', 'doc'];
 const PRINT_KIND = `CASE WHEN l.act != 'print' THEN '' WHEN l.text LIKE 'надруковано маркування%' THEN 'mark' WHEN l.text LIKE 'надруковано накладну%' OR l.text LIKE 'накладна —%' THEN 'inv' ELSE 'doc' END`;
@@ -117,7 +117,7 @@ export function mountActivity(app, { db, onCleanup = () => {}, onCron = () => {}
       having.push(`SUM(${pk === 'any' ? `l.act = 'print'` : `${PRINT_KIND} = ?`}${f('user') ? ' AND l.user_name = ?' : ''}) > 0`);
       hp.push(...(pk === 'any' ? [] : [pk]), ...(f('user') ? [f('user')] : []));
     } else if (pk === 'none') having.push(`l.okey NOT IN (SELECT x.okey FROM order_log x WHERE x.act = 'print')`);
-    const TYPE = `CASE WHEN SUM(l.otype = 'b2b') > 0 THEN 'b2b' WHEN SUM(l.otype = 'rzs') > 0 THEN 'rzs' WHEN SUM(l.otype = 'mp') > 0 THEN 'mp' ELSE 'fop' END`;
+    const TYPE = `CASE WHEN SUM(l.otype = 'b2b') > 0 THEN 'b2b' WHEN SUM(l.otype = 'rzs') > 0 THEN 'rzs' WHEN SUM(l.otype = 'epr') > 0 THEN 'epr' WHEN SUM(l.otype = 'mp') > 0 THEN 'mp' ELSE 'fop' END`;
     if (TYPES[f('type')]) { having.push(`${TYPE} = ?`); hp.push(f('type')); }
     const q = f('q', 60).replace(/^№\s*/, '');
     if (q) {

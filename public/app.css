@@ -1637,3 +1637,40 @@ tr:hover .rz-cp, .modal .rz-cp, .rz-cp:focus-visible { opacity: 1; }
   .bk-phone .bk-ph i { display: inline; font-style: normal; color: var(--muted); }
   .bk-phone .bk-ph small::before { content: ' · '; }
 }
+
+/* ---------- Нова пошта: форма ТТН (pages/npttn.js) і Рітейл Епіцентр (pages/epr.js) ---------- */
+.tt-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+.tt-side { position: sticky; top: 12px; }
+.tt-side h3, .tt-sec h3 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.tt-sec { margin-bottom: 12px; }
+.tt-sec .f { margin-bottom: 8px; }
+.tt-num { display: inline-flex; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 13px; align-items: center; justify-content: center; flex: none; }
+.tt-num.ok { background: var(--ok); color: #fff; }
+.tt-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 10px; flex-wrap: wrap; }
+.tt-seg button { font: inherit; font-size: 13px; border: 0; border-right: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 7px 12px; cursor: pointer; min-height: 34px; }
+.tt-seg button:last-child { border-right: 0; }
+.tt-seg button.on { background: var(--accent); color: #fff; }
+.tt-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.tt-chip { font: inherit; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.tt-chip.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.tt-limits { margin: -2px 0 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+.tt-limits:empty { display: none; }
+.tt-seats input { width: 100%; }
+.tt-checks { list-style: none; margin: 10px 0; padding: 0; font-size: 13px; }
+.tt-checks li { padding: 3px 0 3px 22px; position: relative; }
+.tt-checks li::before { position: absolute; left: 0; font-weight: 700; }
+.tt-checks li.ok::before { content: '✓'; color: var(--ok); }
+.tt-checks li.bad { color: var(--bad); }
+.tt-checks li.bad::before { content: '!'; color: var(--bad); left: 5px; }
+.tt-checks li.warn { color: var(--warn); }
+.tt-checks li.warn::before { content: '!'; color: var(--warn); left: 5px; }
+.tt-price { border: 1px dashed var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+.tt-big { font-size: 22px; font-weight: 700; }
+.tt-done { text-align: center; padding: 24px; }
+.tt-ttn { font-size: 30px; font-weight: 700; letter-spacing: .04em; margin: 10px 0 4px; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) {
+  .tt-layout { grid-template-columns: 1fr; }
+  .tt-side { position: static; }
+  .tt-chips { grid-template-columns: 1fr; }
+  .tt-seats { display: block; overflow-x: auto; }
+}

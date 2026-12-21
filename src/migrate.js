@@ -23,9 +23,11 @@ import { schema as telephony } from './modules/telephony/schema.js';
 import { schema as catalog } from './modules/catalog/schema.js';
 import { schema as mcp } from './modules/mcp/schema.js';
 import { schema as activity } from './modules/activity/schema.js';
+import { schema as npttn } from './modules/npttn/schema.js';
+import { schema as epr } from './modules/epr/schema.js';
 
 // Порядок важливий: колонки notify додаються в users (auth), payments — в inv_fops (rahunky).
-export const MODULE_SCHEMAS = [core, auth, notify, refs, nakladni, rahunky, payments, analytics, admin, errlog, b2b, marking, retail, market, returns, checks, telephony, catalog, mcp, activity];
+export const MODULE_SCHEMAS = [core, auth, notify, refs, nakladni, rahunky, payments, analytics, admin, errlog, b2b, marking, retail, market, returns, checks, telephony, catalog, mcp, activity, npttn, epr];
 
 const versionKey = (m) => `schema:${m.name}`;
 

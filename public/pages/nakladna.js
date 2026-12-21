@@ -2,6 +2,7 @@
 import { renderInvoice, esc, money, dateUa } from '../invoice.js';
 import { exportDocx } from '../docx-export.js';
 import { $, $$, main, MASK, api, setPending, toast, modal, confirmDanger, fmtDateTime, readImage, printHtml, todayKyiv } from '../core/ui.js';
+import { pickupDialog, printNp } from './np-print.js';
 
 export function createNakladnaPages(ctx) {
   const { can, loadBoot, activeFops, fopById, tplById } = ctx;
@@ -207,6 +208,9 @@ function renderInvoiceView() {
   <div class="inv-layout">
     <div class="preview" id="preview">${renderInvoice(inv)}</div>
     <aside class="panel">
+      ${inv.epr ? `<div class="alert bad" id="eprDoc" style="font-size:15px"><b>Епіцентр: обов’язково роздрукуйте експрес-накладну Нової пошти (A4)</b> і покладіть у посилку разом із маркуванням.
+        ТТН ${esc(inv.epr.ttn)}, замовлення Епіцентру № ${esc(inv.epr.num)}${inv.epr.num_date ? ` від ${esc(dateUa(inv.epr.num_date))}` : ''}.
+        <div class="small" style="margin-top:4px">${inv.epr.doc_printed_at ? `Друкувалась: ${esc(fmtDateTime(inv.epr.doc_printed_at))}` : 'Ще не друкувалась.'}</div></div>` : ''}
       <div class="card">
         <h3>Замовлення №${esc(o.orderId)} ${inv.demo ? '<span class="badge info">демо</span>' : ''}</h3>
         <dl class="kv">
@@ -274,6 +278,7 @@ function renderInvoiceView() {
   </div>`;
 
   $('#invActions').innerHTML = `
+    ${inv.epr ? '<button class="btn primary" id="actEprDoc" title="Експрес-накладна Нової пошти A4 — для Епіцентру обов’язково">🖨 Експрес-накладна НП (A4)</button>' : ''}
     <button class="btn primary" id="actPrint">Друк</button>
     <button class="btn" id="actNp" title="Маркування Нової пошти (100×100) або Розетки (ТТН RMP-…)">Маркування</button>
     <button class="btn" id="actWord">Word</button>
@@ -281,6 +286,13 @@ function renderInvoiceView() {
     <button class="btn" id="actEdit">Редагувати</button>
     <button class="btn" id="actRefresh">Оновити з CRM</button>`;
   const id = inv.requestedId;
+  if ($('#actEprDoc')) $('#actEprDoc').onclick = async () => {
+    if (await printNp(inv.epr.ttn, { kind: 'doc', account: inv.epr.np_account || '', order: o.orderId || id })) {
+      await api('POST', `/api/epr/orders/${inv.epr.id}/printed?kind=doc`).catch(() => {});
+      inv.epr.doc_printed_at = new Date().toISOString();
+      const box = $('#eprDoc .small'); if (box) box.textContent = 'Щойно надруковано.';
+    }
+  };
   if (!can('docs.edit')) {
     $$('#fopSelect, #tplSelect, #receiptRef, #receiptSet, #actEdit').forEach((el) => { el.disabled = true; });
     $$('#fopAuto, #tplAuto, #resetEdits').forEach((el) => el.remove());
@@ -434,65 +446,6 @@ async function npMarking(btn) {
     btn.textContent = 'Маркування';
   }
 }
-// Вікно адресного забору: дата відправки (записується в ТТН) і заявка на виклик кур'єра (типово — найновіша).
-// true — ТТН оновлено й додано до заявки, можна друкувати; false — скасовано.
-const ddmm = (iso) => (/^\d{4}-\d{2}-\d{2}/.test(iso || '') ? iso.slice(0, 10).split('-').reverse().join('.') : iso || '');
-const isoOfNp = (s) => { const m = /^(\d{2})\.(\d{2})\.(\d{4})/.exec(String(s || '')); return m ? `${m[3]}-${m[2]}-${m[1]}` : /^\d{4}-\d{2}-\d{2}/.test(String(s || '')) ? String(s).slice(0, 10) : ''; };
-function pickupDialog(pre0) {
-  return new Promise((resolve) => {
-    let pre = pre0;
-    let done = false;
-    const m = modal(`🚚 Адресний забір · ТТН ${pre.ttn}`, '<div id="pkBody"></div>', {
-      wide: true,
-      footer: '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="pkGo">Зберегти й друкувати маркування</button>',
-      onClose: () => { if (!done) resolve(false); },
-    });
-    const draw = () => {
-      const calls = [...pre.calls].sort((x, y) => (isoOfNp(y.date) || '').localeCompare(isoOfNp(x.date) || '') || y.number.localeCompare(x.number));
-      const def = pre.already?.call || calls[0]?.number || '';
-      const callDay = (n) => isoOfNp(calls.find((x) => x.number === n)?.date);
-      const startDay = [pre.already?.date, callDay(def), pre.date].find((d) => d && d >= pre.today) || pre.today;
-      $('#pkBody', m.el).innerHTML = `<form id="pkF" class="form-stack">
-        <div class="alert warn small">Посилку забере <b>кур’єр Нової пошти з адреси</b>${pre.accountName ? ` (кабінет ${esc(pre.accountName)})` : ''}. Оберіть дату відправки і заявку на виклик кур’єра — ТТН буде оновлено й додано до заявки, після цього надрукується маркування.</div>
-        ${pre.already ? `<div class="small">Уже додано до заявки <b>${esc(pre.already.call)}</b>${pre.already.date ? ` · відправка ${esc(ddmm(pre.already.date))}` : ''}.</div>` : ''}
-        <label class="f" style="max-width:260px"><span>Дата відправки${pre.date ? ` (зараз у ТТН: ${esc(ddmm(pre.date))})` : ''}</span><input type="date" name="date" value="${esc(startDay)}" min="${esc(pre.today)}" required></label>
-        <fieldset class="form-stack" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0">
-          <legend class="small"><b>Виклик кур’єра</b></legend>
-          ${pre.calls_error ? `<div class="alert bad small">Список заявок не отримано: ${esc(pre.calls_error)}</div>` : ''}
-          ${calls.length ? calls.map((x) => `<label style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="call" value="${esc(x.number)}" ${x.number === def ? 'checked' : ''}>
-            <span><b>${esc(x.number)}</b> · ${esc(x.date)}${x.interval ? ` ${esc(x.interval)}` : ''}${x.status ? ` · ${esc(x.status)}` : ''}${x.address ? `<br><span class="small muted">${esc(x.address)}</span>` : ''}</span></label>`).join('')
-            : '<div class="alert warn small">Активних заявок на виклик кур’єра немає (виконані не показуємо). Створіть заявку в кабінеті НП і натисніть «Оновити список» — або впишіть її номер.</div>'}
-          <label style="display:flex;gap:8px;align-items:center"><input type="radio" name="call" value="__own" ${calls.length ? '' : 'checked'}> Інша заявка, номер: <input name="own" placeholder="102-92353804" style="max-width:170px" inputmode="numeric"></label>
-          <div class="btn-row"><a class="btn small" href="https://new.novaposhta.ua/" target="_blank" rel="noopener">＋ Створити заявку в кабінеті НП ↗</a><button type="button" class="btn small" id="pkReload">↻ Оновити список</button></div>
-        </fieldset></form>`;
-      const f = $('#pkF', m.el);
-      $$('[name=call]', f).forEach((r) => (r.onchange = () => { const d = callDay(r.value); if (d && d >= pre.today) f.date.value = d; }));
-      f.own.oninput = () => { f.querySelector('[value=__own]').checked = true; };
-      $('#pkReload', m.el).onclick = async (e) => {
-        e.currentTarget.disabled = true;
-        try { pre = await api('POST', '/api/np/pickup/prepare', { ttn: pre.ttn, account: pre.accountId }); draw(); }
-        catch (er) { toast(er.message, true); draw(); }
-      };
-    };
-    draw();
-    $('#pkGo', m.el).onclick = async (e) => {
-      const btn = e.currentTarget;
-      const f = $('#pkF', m.el);
-      const v = f.querySelector('[name=call]:checked')?.value;
-      const call = v === '__own' ? f.own.value.trim() : v;
-      if (!call) { toast('Оберіть заявку на виклик кур’єра або впишіть її номер', true); return; }
-      if (!f.date.value) { toast('Оберіть дату відправки', true); return; }
-      btn.disabled = true;
-      btn.innerHTML = '<span class="spinner"></span> Оновлюю ТТН…';
-      try {
-        const r = await api('POST', '/api/np/pickup/apply', { ttn: pre.ttn, account: pre.accountId, date: f.date.value, call });
-        toast(`ТТН ${pre.ttn} додано до заявки ${r.call}${r.dateChanged ? `, дата відправки ${ddmm(f.date.value)}` : ''}`);
-        done = true; m.close(); resolve(true);
-      } catch (er) { toast(er.message, true); btn.disabled = false; btn.textContent = 'Зберегти й друкувати маркування'; }
-    };
-  });
-}
-
 const SERVICE_NAME = { DoorsWarehouse: 'адреса → відділення', DoorsDoors: 'адреса → адреса', DoorsPostomat: 'адреса → поштомат' };
 function pickupWarning(ttn, acc, service) {
   modal('🚚 Адресний забір', `<div class="form-stack">

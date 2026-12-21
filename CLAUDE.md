@@ -18,11 +18,11 @@
 | Рахунки Word | Рахунки на оплату (.docx), QR-посилання, платежі | `rahunky`, `payments` | `pages/rahunky.js`, `pay.js` |
 | Аналітика | Дашборд продажів з LP-CRM, таргети, «Питання до ШІ», оплати | `analytics` | `an.js`, `anpay.js`, `pages/anai.js` |
 | B2B партнери | Партнери, бренди й маржа, каталог, закупівлі, рахунки, обміни, кабінет партнера | `b2b` | `pages/b2b*.js`, `pages/partner.js` |
-| Рітейл | Розетка — кабінет постачальника (дропшипінг) | `retail` | `pages/retail.js` |
+| Рітейл | Розетка — кабінет постачальника (дропшипінг); Епіцентр — замовлення, ТТН, LP-CRM | `retail`, `epr` | `pages/retail.js`, `pages/epr.js` |
 | Маркетплейси | Замовлення Розетки (кабінет продавця), Prom, Епіцентру; дзвінки Binotel; зв'язок з LP-CRM | `market` (+ `crm.js`), `telephony` | `pages/market.js` |
 | Повернення | Посилки, що повертаються | `returns` | `pages/returns.js` |
 | Перевірка | Звірка оплат, наложки й чеків Checkbox | `checks` | `pages/checks.js` |
-| Нова пошта / маркування | Кабінети НП, друк маркування 100×100 | `marking` | `pages/np.js` |
+| Нова пошта / маркування | Кабінети НП, друк маркування 100×100 і експрес-накладної A4; створення ТТН менеджерами | `marking`, `npttn` | `pages/np.js`, `pages/npttn.js` |
 | Налаштування, користувачі, журнали | Ключі API, ролі, журнал змін і помилок, фонові задачі | `auth`, `admin`, `errlog`, `notify`, `cron` | `pages/settings.js`, `users.js`, `errors.js`, `cron.js` |
 
 ## 2. Стек
@@ -177,5 +177,7 @@ for t in tests/*.test.mjs; do node --no-warnings "$t" || break; done   # усі 
 | B2B: закупівлі, рахунки, Telegram | `src/modules/b2b/orders.js`, `edits.js`, `tgdocs.js` |
 | B2B «Новини» (статті, файли D1/R2, Telegram-групи партнерів) | `src/modules/b2b/news.js`, сторінки — `public/pages/b2b-news.js` |
 | B2B «ТТН створює Ековент» (отримувач НП, створення ТТН через API НП) | `src/modules/b2b/npttn.js`, API НП — `src/integrations/novaposhta.js`, сторінки — `public/pages/np-picker.js`, `b2b-npttn.js` |
+| «Нова пошта»: створення ТТН менеджерами (право `np.ttn.create`, повна форма, поштомати, список ТТН), друк A4 / маркування з перевіркою забору | `src/modules/npttn/index.js`, сторінки — `public/pages/npttn.js`, `np-print.js` |
+| Рітейл → Епіцентр (замовлення → ТТН за шаблоном договору → покупець з ТТН → товари → LP-CRM; обов'язкова експрес-накладна A4 у «Накладних») | `src/modules/epr/index.js`, сторінка — `public/pages/epr.js` |
 | Змінні середовища Cloudflare | `README.md` → «Cloudflare Pages» |
 | Опис для користувачів | `README.md` |
