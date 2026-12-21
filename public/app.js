@@ -30,6 +30,8 @@ import { createB2bNewsPages } from './pages/b2b-news.js';
 import { renderPublicNews } from './pages/news-public.js';
 import { viewMarginRules } from './pages/b2b-margins.js';
 import { createRetailPages } from './pages/retail.js';
+import { createNpTtnPages } from './pages/npttn.js';
+import { createEprPages } from './pages/epr.js';
 import { createRetailAnalyticsPages } from './pages/retail-an.js';
 import { createReturnsPages } from './pages/returns.js';
 import { createChecksPages } from './pages/checks.js';
@@ -100,10 +102,17 @@ const SECTIONS = [
   ] },
   { id: 'retail', label: 'Рітейл', perm: 'retail.view', home: 'rzorders', tabs: [
     { id: 'rzorders', label: 'Розетка' },
+    { id: 'eprorders', label: 'Епіцентр' },
     { id: 'rzctl', label: 'Контроль LP-CRM' },
     { id: 'rzan', label: 'Аналітика' },
     { id: 'rzproducts', label: 'Розетка: товари й ціни', perm: 'refs.edit' },
     { id: 'rzpricelog', label: 'Журнал змін цін', perm: 'refs.edit' },
+    { id: 'eprset', label: 'Епіцентр: налаштування', perm: 'api' },
+  ] },
+  // Створення ТТН Нової пошти менеджерами (право «Нова пошта — створювати ТТН» у «Користувачах»).
+  { id: 'npttn', label: 'Нова пошта', perm: 'np.ttn.create', home: 'npttn', tabs: [
+    { id: 'npttn', label: 'Нова ТТН' },
+    { id: 'npttns', label: 'Створені ТТН' },
   ] },
   { id: 'returns', label: 'Повернення', perm: 'returns.view', home: 'returns', tabs: [{ id: 'returns', label: 'Повернення' }] },
   // Звірка оплат, наложки й чеків відправлених замовлень LP-CRM (власник і адміністратори).
@@ -347,6 +356,8 @@ const NEWS = createB2bNewsPages(ctx);
 ctx.newsBlock = () => NEWS.partnerHomeBlock(); // «Нове від Ековент» на головній кабінету партнера
 ctx.openClaimForm = CLAIMS.openClaimForm;
 const RETAIL = createRetailPages(ctx);
+const NPTTN = createNpTtnPages(ctx);
+const EPR = createEprPages(ctx);
 const RETAIL_AN = createRetailAnalyticsPages();
 const RETURNS = createReturnsPages(ctx);
 const CHECKS = createChecksPages(ctx);
@@ -416,6 +427,10 @@ const routes = {
   rzproducts: () => RETAIL.viewProducts(),
   rzsettings: () => RETAIL.viewSettings(),
   rzpricelog: () => RETAIL.viewPriceLog(),
+  eprorders: (...a) => EPR.viewOrders(...a),
+  eprset: () => EPR.viewSettings(),
+  npttn: (...a) => NPTTN.viewForm(...a),
+  npttns: () => NPTTN.viewList(),
   rzan: () => RETAIL_AN.viewAnalytics(),
   returns: () => RETURNS.viewReturns(),
   checks: () => CHECKS.viewChecks(),

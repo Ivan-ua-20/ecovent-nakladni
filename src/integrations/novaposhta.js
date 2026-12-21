@@ -274,3 +274,57 @@ export async function npDeleteDocument(fetchFn, apiKey, ref) {
   await npCall(fetchFn, apiKey, 'InternetDocument', 'delete', { DocumentRefs: s200(ref, 40) });
   return true;
 }
+
+// ---------------------------------------------------------------- створення ТТН менеджерами (розділ «Нова пошта», Рітейл Епіцентру)
+// Експрес-накладна A4 (як друкує кабінет НП). null — ТТН не з цього кабінету.
+export const NP_PRINT_DOC = 'https://my.novaposhta.ua/orders/printDocument';
+export async function npDocumentPdf(fetchFn, apiKey, ttn) {
+  const res = await fetchFn(`${NP_PRINT_DOC}/orders[]/${encodeURIComponent(ttn)}/type/pdf/apiKey/${encodeURIComponent(apiKey)}`);
+  if (!res.ok) return null;
+  const buf = new Uint8Array(await res.arrayBuffer());
+  return buf.length > 4 && buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46 ? buf : null;
+}
+// Межі відділення / поштомата з довідника: вага одного місця й розміри (см), якщо НП їх віддає.
+export function npWarehouseLimits(w) {
+  const d = w?.ReceivingLimitationsOnDimensions || w?.SendingLimitationsOnDimensions || {};
+  const n = (v) => Number(v) || 0;
+  return { weight: n(w?.PlaceMaxWeightAllowed) || n(w?.TotalMaxWeightAllowed), width: n(d.Width), height: n(d.Height), length: n(d.Length) };
+}
+export async function npWarehousesFull(fetchFn, apiKey, cityRef, q = '', kind = '', limit = 50) {
+  const data = await npCall(fetchFn, apiKey, 'Address', 'getWarehouses', { CityRef: s200(cityRef, 40), FindByString: s200(q, 60), Page: '1', Limit: String(limit), Language: 'UA' });
+  return data.map((w) => ({
+    ref: s200(w.Ref, 40), number: s200(w.Number, 10), name: s200(w.Description, 300), category: s200(w.CategoryOfWarehouse, 20),
+    city: s200(w.CityDescription, 100), limits: npWarehouseLimits(w),
+  })).filter((w) => w.ref && (!kind || (kind === 'postomat' ? w.category === 'Postomat' : w.category !== 'Postomat')));
+}
+// Отримувач — юрособа або ФОП за ЄДРПОУ / ІПН (Counterparty.save, Organization) і її контактна особа (ContactPerson.save).
+export async function npCreateOrgRecipient(fetchFn, apiKey, { edrpou, last, first, middle = '', phone }) {
+  const d = (await npCall(fetchFn, apiKey, 'Counterparty', 'save', {
+    CounterpartyType: 'Organization', CounterpartyProperty: 'Recipient', EDRPOU: String(edrpou || '').replace(/\D/g, ''),
+  }))[0] || {};
+  if (!d.Ref) throw Object.assign(new Error('Нова пошта не знайшла юрособу за цим ЄДРПОУ — перевірте код.'), { status: 400 });
+  const p = (await npCall(fetchFn, apiKey, 'ContactPerson', 'save', {
+    CounterpartyRef: d.Ref, FirstName: s200(first, 60), LastName: s200(last, 60), MiddleName: s200(middle, 60), Phone: String(phone || '').replace(/\D/g, ''),
+  }))[0] || {};
+  if (!p.Ref) throw Object.assign(new Error('Нова пошта не створила контактну особу отримувача — перевірте ПІБ і телефон.'), { status: 400 });
+  return { ref: s200(d.Ref, 40), contact: s200(p.Ref, 40), name: s200(d.Description || d.FirstName || '', 200) };
+}
+// Треті особи кабінету (платники за доставку за договором).
+export async function npThirdPersons(fetchFn, apiKey) {
+  const list = await npCall(fetchFn, apiKey, 'Counterparty', 'getCounterparties', { CounterpartyProperty: 'ThirdPerson', Page: '1' });
+  return list.map((x) => ({ ref: s200(x.Ref, 40), name: s200(x.Description || x.CounterpartyFullName, 200), code: s200(x.EDRPOU, 20) })).filter((x) => x.ref).slice(0, 50);
+}
+// Адреси відправника (звідки забирає кур'єр).
+export async function npSenderAddresses(fetchFn, apiKey, senderRef) {
+  const list = await npCall(fetchFn, apiKey, 'Counterparty', 'getCounterpartyAddresses', { Ref: s200(senderRef, 40), CounterpartyProperty: 'Sender' });
+  return list.map((x) => ({ ref: s200(x.Ref, 40), name: s200(x.Description, 300), cityRef: s200(x.CityRef, 40), city: s200(x.CityDescription, 100) })).filter((x) => x.ref).slice(0, 50);
+}
+// Вартість доставки за тарифом (і переказу, якщо є) та орієнтовна дата доставки.
+export async function npPrice(fetchFn, apiKey, props) {
+  const d = (await npCall(fetchFn, apiKey, 'InternetDocument', 'getDocumentPrice', props))[0] || {};
+  return { cost: Number(d.Cost) || 0, redelivery: Number(d.CostRedelivery) || 0, assessed: Number(d.AssessedCost) || 0 };
+}
+export async function npDeliveryDate(fetchFn, apiKey, { date, service, citySender, cityRecipient }) {
+  const d = (await npCall(fetchFn, apiKey, 'InternetDocument', 'getDocumentDeliveryDate', { DateTime: date, ServiceType: service, CitySender: citySender, CityRecipient: cityRecipient }))[0] || {};
+  return s200(d.DeliveryDate?.date || d.DeliveryDate || '', 30).slice(0, 10);
+}

@@ -5,8 +5,8 @@ import { $, $$, main, api, toast, modal, fmtDateTime, todayKyiv } from '../core/
 
 export function createHistoryPages(ctx) {
   const { openVersion } = ctx;
-  const AREA = { nakl: 'Накладні', np: 'Маркування', rah: 'Рахунки', rzs: 'Рітейл', b2b: 'B2B', mp: 'Маркетплейси', chk: 'Перевірка' };
-  const TYPES = { fop: ['Накладна ФОП', ''], b2b: ['B2B', 'info'], rzs: ['Рітейл', 'ok'], mp: ['Маркетплейс', 'warn'] };
+  const AREA = { nakl: 'Накладні', np: 'Нова пошта', rah: 'Рахунки', rzs: 'Рітейл', b2b: 'B2B', mp: 'Маркетплейси', chk: 'Перевірка' };
+  const TYPES = { fop: ['Накладна ФОП', ''], b2b: ['B2B', 'info'], rzs: ['Рітейл', 'ok'], epr: ['Рітейл (Епіцентр)', 'ok'], mp: ['Маркетплейс', 'warn'] };
   const ACTS = { print: 'Друк', open: 'Відкрито', edit: 'Зміни', create: 'Створено', confirm: 'Підтверджено', ttn: 'ТТН', crm: 'LP-CRM', status: 'Статус', cancel: 'Скасовано', pay: 'Оплата', file: 'Файли',
     pickup: 'Адресний забір', invoice: 'Рахунок', return: 'Повернення', call: 'Дзвінок', review: 'Відгук', msg: 'Повідомлення', check: 'Перевірка' };
   const ACT_CLS = { print: 'ok', confirm: 'ok', ttn: 'info', crm: 'info', cancel: 'bad', return: 'warn' };
@@ -18,7 +18,7 @@ export function createHistoryPages(ctx) {
   // «Склад: друк» — що вже надруковано (коли й ким) і чого ще бракує. Накладна ФОП — для звичайних замовлень і маркетплейсів,
   // документи — для рітейлу Розетки й закупівель B2B.
   function printCell(r) {
-    const need = r.type === 'rzs' ? ['mark', 'doc'] : r.type === 'b2b' ? (r.ttn ? ['mark'] : ['doc']) : ['mark', 'inv'];
+    const need = r.type === 'rzs' || r.type === 'epr' ? ['mark', 'doc'] : r.type === 'b2b' ? (r.ttn ? ['mark'] : ['doc']) : ['mark', 'inv'];
     return Object.keys(PRINT).map((k) => {
       const list = r.printed.filter((x) => x.kind === k);
       if (!list.length && !need.includes(k)) return '';
@@ -109,7 +109,7 @@ export function createHistoryPages(ctx) {
     const pick = (k) => d.rows.find((r) => r[k])?.[k] || '';
     const crm = pick('crm_id');
     const types = [...new Set(d.rows.map((r) => r.otype))];
-    const type = ['b2b', 'rzs', 'mp'].find((x) => types.includes(x)) || 'fop';
+    const type = ['b2b', 'rzs', 'epr', 'mp'].find((x) => types.includes(x)) || 'fop';
     const saved = d.rows.find((r) => r.version_id);
     const fop = pick('fop');
     let day = '';

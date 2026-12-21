@@ -14,7 +14,7 @@
 // магазин ТТН запам'ятовується (rz_docs) — друк з першої спроби.
 import { MASK, fail, need, kyivDay } from '../../core/common.js';
 import { logAudit } from '../../core/requisites.js';
-import { npSender, npDocumentsPage, npMarkingPdf, npServiceType, npTracking, isDoorPickup, phone9, npDocByNumber, npCourierCalls, npAddToCourierCall, npSetSendDate, npDocDiff, npDateIso } from '../../integrations/novaposhta.js';
+import { npSender, npDocumentsPage, npMarkingPdf, npServiceType, npTracking, isDoorPickup, phone9, npDocByNumber, npCourierCalls, npAddToCourierCall, npSetSendDate, npDocDiff, npDateIso, npDocumentPdf } from '../../integrations/novaposhta.js';
 import { rzLogin, rzTtnPdf } from '../../integrations/rozetka.js';
 import { promOrders, promDelivery } from '../../integrations/prom.js';
 import { epcOrders, epcDelivery, epcLabelPdf, EPC_LABEL_PROVIDERS } from '../../integrations/epicentr.js';
@@ -218,6 +218,24 @@ export function mountMarking(app, { db, fetchFn, onCleanup, services = {} }) {
           'Cache-Control': 'private, no-store',
         },
       });
+    }
+    throw fail(404, `ТТН ${ttn} немає в жодному з підключених кабінетів Нової пошти (або її видалено).`);
+  });
+
+  // Експрес-накладна A4 (як друкує кабінет НП) — для Рітейлу Епіцентру її обов'язково кладуть у посилку.
+  app.get('/api/np/document/:ttn', async (c) => {
+    need(c, 'docs.view');
+    const ttn = String(c.req.param('ttn')).replace(/\D/g, '');
+    if (!/^\d{10,20}$/.test(ttn)) throw fail(400, 'Невірний номер ТТН.');
+    const accounts = await activeAccounts();
+    if (!accounts.length) throw fail(400, 'Кабінети Нової пошти ще не додано: «Налаштування → Доставка: НП, Розетка, Prom, Епіцентр».');
+    const known = await db.get(`SELECT account_id FROM np_docs WHERE ttn = ?`, [ttn]);
+    const wanted = Number(c.req.query('account')) || known?.account_id;
+    for (const a of [...accounts.filter((x) => x.id === wanted), ...accounts.filter((x) => x.id !== wanted)]) {
+      const pdf = await npDocumentPdf(fetchFn, a.api_key, ttn);
+      if (!pdf) continue;
+      await services.activity?.log(c, { area: 'np', act: 'print', ttn, crm: c.req.query('order') || '', text: `надруковано експрес-накладну НП: ТТН ${ttn} (${a.name})` });
+      return new Response(pdf, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="ttn-${ttn}.pdf"`, 'Cache-Control': 'private, no-store' } });
     }
     throw fail(404, `ТТН ${ttn} немає в жодному з підключених кабінетів Нової пошти (або її видалено).`);
   });

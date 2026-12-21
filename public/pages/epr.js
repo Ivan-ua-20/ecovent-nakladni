@@ -1,0 +1,324 @@
+// Рітейл → Епіцентр: відправки на склади Епіцентру. Кроки: замовлення → ТТН (за шаблоном договору) → покупець з ТТН →
+// товари й ціни (товари LP-CRM) → LP-CRM. Друк: експрес-накладна НП A4 (обов'язково) і маркування — з перевіркою забору кур'єром.
+import { esc, money } from '../invoice.js';
+import { $, $$, main, api, toast, modal, confirmDanger, fmtDateTime, todayKyiv } from '../core/ui.js';
+import { renderTtnForm, ttnDoneHtml, wireTtnDone } from './npttn.js';
+import { printNp } from './np-print.js';
+
+const FILTERS = { '': 'Усі', nottn: 'Без ТТН', noprod: 'Без товарів', nocrm: 'Не в LP-CRM', noprint: 'Не надруковано A4' };
+const ua = (d) => (/^\d{4}-\d{2}-\d{2}/.test(d || '') ? d.slice(0, 10).split('-').reverse().join('.') : d || '');
+export const descOf = (tpl, o) => String(tpl || 'Замовлення № {номер} від {дата}').replace(/\{номер\}/g, o.num).replace(/\{дата\}/g, o.num_date || '').slice(0, 100);
+const pointText = (p) => `${p.name} — ${p.city?.name || ''}${p.type === 'doors' ? `, ${p.street?.name || ''} ${p.house || ''}` : p.warehouse ? `, ${p.warehouse.name}` : ''}${p.last ? ` · ${p.last} ${p.first}` : ''}`;
+const nm = (v) => Number(String(v ?? '').replace(/\s/g, '').replace(',', '.')) || 0;
+
+export function createEprPages(ctx) {
+  const { can } = ctx;
+  let accs = null;
+  const loadAccs = async () => (accs = await api('GET', '/api/epr/accounts'));
+
+  // ---------- додати замовлення ----------
+  async function addOrder() {
+    const list = (await loadAccs()).filter((a) => a.active);
+    if (!list.length) { toast(can('api') ? 'Спершу додайте договір у «Епіцентр: налаштування»' : 'Власник ще не налаштував договір Епіцентру', true); return; }
+    const m = modal('Нове замовлення Епіцентру', `<form id="eoF" class="form-stack">
+      <div class="grid2"><label class="f"><span>Номер замовлення Епіцентру *</span><input name="num" required inputmode="numeric" placeholder="29041606089" autocomplete="off"></label>
+        <label class="f"><span>Дата замовлення *</span><input type="date" name="num_date" value="${todayKyiv()}" required></label></div>
+      ${list.length > 1 ? `<label class="f"><span>Договір Епіцентру *</span><select name="account">${list.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label>` : `<input type="hidden" name="account" value="${list[0].id}">`}
+      <div class="small muted">Номер перевіряється на повтор. Покупця візьмемо з ТТН, товари додасте після ТТН.</div></form>`, {
+      footer: `<button class="btn" data-close>Скасувати</button><button class="btn" id="eoSave">Лише зберегти</button>${can('np.ttn.create') ? '<button class="btn primary" id="eoTtn">Зберегти і створити ТТН</button>' : ''}`, focus: '[name=num]',
+    });
+    const go = async (ttn) => {
+      const f = $('#eoF', m.el);
+      try {
+        const o = await api('POST', '/api/epr/orders', { account_id: Number(f.account.value), num: f.num.value.trim(), num_date: f.num_date.value });
+        m.close();
+        location.hash = ttn ? `#/eprorders/${o.id}/ttn` : `#/eprorders/${o.id}`;
+      } catch (e) {
+        toast(e.message, true);
+        if (e.data?.id) { m.close(); location.hash = `#/eprorders/${e.data.id}`; }
+      }
+    };
+    $('#eoSave', m.el).onclick = () => go(false);
+    if ($('#eoTtn', m.el)) $('#eoTtn', m.el).onclick = () => go(true);
+  }
+
+  // ---------- список ----------
+  async function viewList() {
+    let f = '';
+    let q = '';
+    main.innerHTML = `<div class="head-row"><div><h2>Епіцентр — замовлення рітейлу</h2><div class="small muted">Відправки на склади Епіцентру. Кроки: <b>замовлення → ТТН → покупець з ТТН → товари й ціни → LP-CRM</b>.</div></div>
+      ${can('retail.edit') ? '<button class="btn primary" id="eoNew">+ Додати замовлення</button>' : ''}</div>
+      <div class="btn-row" style="margin-bottom:10px"><div class="btn-row" id="eoF"></div><input id="eoQ" placeholder="№ Епіцентру, ТТН, телефон, № LP-CRM" style="width:260px"></div><div id="eoBody"><div class="card empty"><span class="spinner"></span></div></div>`;
+    if ($('#eoNew')) $('#eoNew').onclick = addOrder;
+    const load = async () => {
+      let r;
+      try { r = await api('GET', `/api/epr/orders?f=${f}&q=${encodeURIComponent(q)}`); } catch (e) { $('#eoBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+      $('#eoF').innerHTML = Object.entries(FILTERS).map(([k, t]) => `<button class="chip ${k === f ? 'on' : ''}" data-f="${k}">${t}${k && r.counts?.[k] ? ` · ${r.counts[k]}` : ''}</button>`).join('');
+      $$('[data-f]').forEach((b) => (b.onclick = () => { f = b.dataset.f; load(); }));
+      const step = (on, t, warn) => `<span class="badge ${on ? 'ok' : warn ? 'warn' : ''}">${on ? '✓ ' : ''}${t}</span>`;
+      $('#eoBody').innerHTML = r.rows.length ? `<table class="list"><thead><tr><th>№ Епіцентру</th><th>Додано</th><th>ТТН / куди</th><th>Покупець (з ТТН)</th><th>Товари</th><th>Кроки</th></tr></thead><tbody>
+        ${r.rows.map((o) => `<tr class="click" data-id="${o.id}"><td><b>${esc(o.num)}</b><div class="small muted">від ${esc(ua(o.num_date))}</div></td>
+          <td class="small">${esc(fmtDateTime(o.created_at))}<div class="muted">${esc(o.user)}</div></td>
+          <td>${o.ttn ? `<b>${esc(o.ttn)}</b><div class="small muted">${esc(o.place)}</div>` : '<span class="small muted">ТТН ще немає</span>'}</td>
+          <td>${o.customer ? `${esc(o.customer)}<div class="small muted">${esc(o.phone)}</div>` : '<span class="small muted">—</span>'}</td>
+          <td class="small">${o.products.length ? `${o.products.map((p) => `${esc(p.name || `ID ${p.product_id}`)} × ${p.qty}`).join('<br>')}<div class="muted">${money(o.total)} грн</div>` : '<span class="muted">—</span>'}</td>
+          <td>${step(o.ttn, 'ТТН', !o.ttn)} ${step(o.products.length, 'товари', o.ttn && !o.products.length)} ${step(o.crm_id, o.crm_id ? `LP-CRM ${esc(o.crm_id)}` : 'LP-CRM', o.products.length && !o.crm_id)} ${o.ttn && o.require_doc ? step(o.doc_printed_at, 'A4', !o.doc_printed_at) : ''}</td></tr>`).join('')}</tbody></table>`
+        : `<div class="card empty"><div class="big">Замовлень немає</div>${can('retail.edit') ? 'Додайте замовлення Епіцентру — «+ Додати замовлення».' : ''}</div>`;
+      $$('[data-id]').forEach((tr) => (tr.onclick = () => { location.hash = `#/eprorders/${tr.dataset.id}`; }));
+    };
+    let t = 0;
+    $('#eoQ').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { q = e.target.value.trim(); load(); }, 300); };
+    load();
+  }
+
+  // ---------- ТТН для замовлення (форма за шаблоном договору) ----------
+  async function viewTtn(id) {
+    main.innerHTML = '<div id="eoT"><div class="card empty"><span class="spinner"></span></div></div>';
+    let o;
+    try { o = await api('GET', `/api/epr/orders/${id}`); } catch (e) { main.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+    if (o.ttn) { location.replace(`#/eprorders/${o.id}`); return; }
+    const a = o.acc || { tpl: {}, points: [] };
+    const tpl = a.tpl || {};
+    let pi = 0;
+    const vOf = (p) => ({
+      account: a.np_account || undefined,
+      sender: { contact: tpl.sender?.contact, from: tpl.sender?.from || 'doors', city: tpl.sender?.city, warehouse: tpl.sender?.warehouse, address: tpl.sender?.address },
+      recipient: { kind: 'org', edrpou: tpl.edrpou, orgName: tpl.orgName, last: p?.last || '', first: p?.first || '', middle: p?.middle || '', phone: p?.phone || '' },
+      to: p ? { type: p.type === 'warehouse' ? 'warehouse' : 'doors', city: p.city, street: p.street, house: p.house, flat: p.flat, warehouse: p.warehouse } : { type: 'doors' },
+      cargo: { type: 'Parcel', description: descOf(tpl.desc, o), declared: '', seats: [{ weight: '', length: '', width: '', height: '' }] },
+      pay: { payer: tpl.payer || 'Sender', method: tpl.method || 'NonCash' }, money: { kind: 'none' }, order_ref: o.num, lockRef: true,
+    });
+    const banner = () => `<div class="alert info" style="margin-bottom:12px">Шаблон Епіцентру для замовлення <b>№ ${esc(o.num)} від ${esc(ua(o.num_date))}</b> (${esc(o.account)}): відправник, отримувач-юрособа, хто платить і опис — з налаштувань договору.
+      Оберіть склад Епіцентру, вкажіть вагу, розміри й оголошену вартість. <b>Контактна особа й телефон з ТТН підуть у LP-CRM як покупець.</b>
+      ${a.points.length ? `<label class="f" style="max-width:560px;margin:8px 0 0"><span>Склад Епіцентру *</span><select id="eoPoint">${a.points.map((p, i) => `<option value="${i}" ${i === pi ? 'selected' : ''}>${esc(pointText(p))}</option>`).join('')}</select></label>` : '<div class="small" style="margin-top:6px">Склади Епіцентру ще не внесено в налаштування — заповніть отримувача вручну.</div>'}</div>`;
+    const render = () => renderTtnForm($('#eoT'), {
+      v: vOf(a.points[pi]), title: `ТТН для Епіцентру № ${o.num}`, back: `#/eprorders/${o.id}`, banner: banner(),
+      onBanner: (el) => { const s = $('#eoPoint', el); if (s) s.onchange = () => { pi = Number(s.value); render(); }; },
+      submit: (b) => api('POST', `/api/epr/orders/${o.id}/ttn`, b),
+      onDone: (r) => { toast(`ТТН ${r.ttn} створено — далі товари й ціни`); location.hash = `#/eprorders/${o.id}`; },
+    });
+    render();
+  }
+
+  // ---------- картка ----------
+  async function viewCard(id) {
+    main.innerHTML = '<div class="card empty"><span class="spinner"></span></div>';
+    let o;
+    try { o = await api('GET', `/api/epr/orders/${id}`); } catch (e) { main.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+    const edit = can('retail.edit');
+    const cancelled = o.status === 'cancelled';
+    let items = o.products.map((p) => ({ ...p }));
+    const tr = o.ttn_row || {};
+    const door = /^Doors/.test(tr.service || '');
+    main.innerHTML = `<div class="head-row"><div><h2>Епіцентр № ${esc(o.num)} <span class="small muted" style="font-weight:400">від ${esc(ua(o.num_date))}</span> ${cancelled ? '<span class="badge bad">скасовано</span>' : ''}</h2>
+      <div class="small muted">Додав(ла) ${esc(o.user)} ${esc(fmtDateTime(o.created_at))} · ${esc(o.account)}</div></div>
+      <div class="btn-row">${edit && !cancelled && !o.ttn && !o.crm_id ? '<button class="btn danger" id="eoCancel">Скасувати замовлення</button>' : ''}<a class="btn" href="#/eprorders">← до списку</a></div></div>
+    <div class="tt-layout"><div>
+      <section class="card tt-sec"><h3><span class="tt-num ${o.ttn ? 'ok' : ''}">${o.ttn ? '✓' : '1'}</span> ТТН Нової пошти</h3>
+        ${o.ttn ? `<div class="head-row" style="align-items:flex-start;margin:0"><div><div class="tt-ttn" style="text-align:left;font-size:22px">${esc(o.ttn)}</div><div class="small muted">${esc(o.place)}${tr.seats ? ` · ${tr.seats} місц., ${tr.weight} кг` : ''}${tr.cost ? ` · доставка ${money(tr.cost)} грн` : ''}${tr.send_date ? ` · відправка ${esc(ua(tr.send_date))}` : ''}</div></div>
+            ${edit && can('np.ttn.create') && !o.crm_id ? '<button class="btn sm danger" id="eoDelTtn">Видалити ТТН</button>' : ''}</div>
+          ${door ? '<div class="alert warn" style="margin:10px 0 0"><b>Забір кур’єром з адреси.</b> Перед друком портал попросить дату відправки й заявку на виклик кур’єра — ТТН оновиться в НП і додасться до заявки.</div>' : ''}
+          <div class="btn-row" style="margin-top:10px"><button class="btn primary" data-pr="doc">🖨 Експрес-накладна НП (A4)${o.require_doc ? ' — обов’язково' : ''}</button><button class="btn" data-pr="mark">🖨 Маркування 100×100</button></div>
+          <div class="small muted" style="margin-top:6px">A4: ${o.doc_printed_at ? `надруковано ${esc(fmtDateTime(o.doc_printed_at))}` : '<b style="color:var(--bad)">ще не друкувалась</b>'} · маркування: ${o.mark_printed_at ? `надруковано ${esc(fmtDateTime(o.mark_printed_at))}` : 'ще не друкувалось'}</div>`
+        : cancelled ? '<div class="small muted">Замовлення скасоване.</div>'
+          : can('np.ttn.create') && edit ? `<div class="small muted" style="margin-bottom:8px">Відкриється форма ТТН, заповнена за шаблоном договору Епіцентру: відправник, ТОВ «ЕПІЦЕНТР К», склад і контактна особа, опис «Замовлення № … від …».</div><a class="btn primary" href="#/eprorders/${o.id}/ttn">Створити ТТН…</a>`
+            : '<div class="alert warn">Створювати ТТН може той, кому власник увімкнув «Нова пошта — створювати ТТН».</div>'}
+      </section>
+      <section class="card tt-sec" ${o.ttn ? '' : 'style="opacity:.55"'}><h3><span class="tt-num ${o.customer ? 'ok' : ''}">${o.customer ? '✓' : '2'}</span> Покупець для LP-CRM — з ТТН</h3>
+        <div class="grid2"><label class="f"><span>ПІБ (контактна особа отримувача в ТТН)</span><input value="${esc(o.customer)}" readonly></label><label class="f"><span>Телефон (з ТТН)</span><input value="${esc(o.phone)}" readonly></label></div>
+        <div class="small muted">Підставляється з ТТН. Щоб змінити — видаліть ТТН і створіть нову з іншою контактною особою.</div></section>
+      <section class="card tt-sec" ${o.ttn ? '' : 'style="opacity:.55"'}><h3><span class="tt-num ${o.products.length ? 'ok' : ''}">${o.products.length ? '✓' : '3'}</span> Товари й ціни</h3>
+        ${edit && o.ttn && !o.crm_id ? '<div class="f np-ac"><span>Додати товар LP-CRM (назва, артикул або ID)</span><input id="eoPq" placeholder="Почніть вводити…" autocomplete="off"><div class="np-res" id="eoPr"></div></div>' : ''}
+        <table class="list"><thead><tr><th>Товар LP-CRM</th><th style="width:100px">Кількість</th><th style="width:140px">Ціна, грн</th><th style="width:110px">Сума</th><th></th></tr></thead><tbody id="eoItems"></tbody></table>
+        <div class="head-row" style="margin:8px 0 0"><span class="small" id="eoMatch"></span><span><span class="muted">Разом:</span> <b id="eoTotal" style="font-size:16px"></b></span></div>
+        ${edit && o.ttn && !o.crm_id ? '<div class="btn-row" style="margin-top:8px"><button class="btn primary" id="eoSaveItems">Зберегти товари</button></div>' : ''}</section>
+      <section class="card tt-sec" ${o.products.length ? '' : 'style="opacity:.55"'}><h3><span class="tt-num ${o.crm_id ? 'ok' : ''}">${o.crm_id ? '✓' : '4'}</span> LP-CRM</h3>
+        ${o.crm_id ? `<div class="alert ok">Передано в LP-CRM: <b>№ ${esc(o.crm_id)}</b>${o.crm_at ? ` · ${esc(fmtDateTime(o.crm_at))}` : ''}</div>`
+          : `<dl class="kv"><dt>Покупець</dt><dd>${esc(o.customer || '—')}${o.phone ? `, ${esc(o.phone)}` : ''}</dd><dt>Товари</dt><dd>${o.products.map((p) => `ID ${esc(p.product_id)} × ${p.qty} по ${money(p.price)}`).join('; ') || '—'}</dd>
+            <dt>Адреса доставки</dt><dd>${esc(o.ttn || 'ТТН (після створення)')}</dd><dt>Коментар</dt><dd>Епіцентр ${esc(o.num)} від ${esc(ua(o.num_date))} · ТТН: ${esc(o.ttn || '…')}</dd></dl>
+            <div class="small muted" style="margin-top:6px">У LP-CRM замовлення з’явиться в статусі «Новий».</div>
+            ${edit ? `<button class="btn primary" id="eoCrm" style="margin-top:8px" ${o.ttn && o.products.length && !cancelled ? '' : 'disabled'}>Передати в LP-CRM</button>` : ''}`}
+      </section>
+    </div>
+    <aside class="tt-side"><div class="card"><h3>Кроки</h3><ul class="tt-checks">
+      <li class="ok">Замовлення додано</li><li class="${o.ttn ? 'ok' : 'bad'}">${o.ttn ? 'ТТН створено' : 'ТТН ще немає'}</li>
+      <li class="${o.products.length ? 'ok' : 'bad'}">${o.products.length ? 'Товари додано' : 'Товари не додано'}</li><li class="${o.crm_id ? 'ok' : 'bad'}">${o.crm_id ? 'У LP-CRM' : 'Не в LP-CRM'}</li>
+      ${o.require_doc ? `<li class="${o.doc_printed_at ? 'ok' : 'bad'}">${o.doc_printed_at ? 'Експрес-накладну надруковано' : 'Експрес-накладну не надруковано'}</li>` : ''}</ul>
+      <h3 style="margin-top:12px">Історія</h3><div class="small">${o.log.slice().reverse().map((l) => `<div style="padding:4px 0;border-bottom:1px dashed var(--line)"><span class="muted">${esc(fmtDateTime(l.at))}</span> · ${esc(l.who)}: ${esc(l.text)}</div>`).join('') || '<span class="muted">—</span>'}</div>
+    </div></aside></div>`;
+
+    // товари
+    const ttlBox = () => {
+      const total = Math.round(items.reduce((a, p) => a + nm(p.qty) * nm(p.price), 0) * 100) / 100;
+      $('#eoTotal').textContent = `${money(total)} грн`;
+      $('#eoMatch').innerHTML = o.declared && items.length ? (Math.abs(total - o.declared) < 0.01 ? `<span style="color:var(--ok)">Сума збігається з оголошеною вартістю в ТТН (${money(o.declared)} грн) ✓</span>` : `<span style="color:var(--warn)">Оголошена вартість у ТТН — ${money(o.declared)} грн, товарів — ${money(total)} грн</span>`) : '';
+    };
+    const ro = !(edit && o.ttn && !o.crm_id);
+    const drawItems = () => {
+      $('#eoItems').innerHTML = items.length ? items.map((p, i) => `<tr><td><b>${esc(p.name || `ID ${p.product_id}`)}</b><div class="small muted">ID ${esc(p.product_id)}${p.sku ? ` · ${esc(p.sku)}` : ''}</div></td>
+        <td>${ro ? p.qty : `<input data-q="${i}" value="${esc(p.qty)}" inputmode="numeric">`}</td><td>${ro ? money(p.price) : `<input data-p="${i}" value="${esc(p.price)}" inputmode="decimal">`}</td>
+        <td><b data-s="${i}">${money(nm(p.qty) * nm(p.price))}</b></td><td>${ro ? '' : `<button class="btn sm" data-x="${i}">Прибрати</button>`}</td></tr>`).join('') : '<tr><td colspan="5" class="small muted">Товарів ще немає</td></tr>';
+      $$('[data-q]').forEach((n) => (n.oninput = () => { items[n.dataset.q].qty = n.value; $(`[data-s="${n.dataset.q}"]`).textContent = money(nm(items[n.dataset.q].qty) * nm(items[n.dataset.q].price)); ttlBox(); }));
+      $$('[data-p]').forEach((n) => (n.oninput = () => { items[n.dataset.p].price = n.value; $(`[data-s="${n.dataset.p}"]`).textContent = money(nm(items[n.dataset.p].qty) * nm(items[n.dataset.p].price)); ttlBox(); }));
+      $$('[data-x]').forEach((b) => (b.onclick = () => { items.splice(Number(b.dataset.x), 1); drawItems(); }));
+      ttlBox();
+    };
+    drawItems();
+    if ($('#eoPq')) {
+      const inp = $('#eoPq');
+      const res = $('#eoPr');
+      let t = 0;
+      inp.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+        const q = inp.value.trim();
+        if (q.length < 2) { res.innerHTML = ''; return; }
+        try {
+          const r = await api('GET', `/api/epr/products?q=${encodeURIComponent(q)}`);
+          res.innerHTML = r.products.length ? r.products.map((p, i) => `<button type="button" data-pi="${i}"><b>${esc(p.name)}</b> <span class="muted small">ID ${esc(p.id)}${p.sku ? ` · ${esc(p.sku)}` : ''}${p.price ? ` · ${money(p.price)} грн` : ''}${p.active ? '' : ' · неактивний'}</span></button>`).join('') : '<div class="small muted" style="padding:7px 10px">Нічого не знайдено. Якщо товар новий — оновіть каталог LP-CRM.</div>';
+          $$('[data-pi]', res).forEach((b) => (b.onmousedown = (e) => {
+            e.preventDefault();
+            const p = r.products[Number(b.dataset.pi)];
+            items.push({ product_id: String(p.id), name: p.name, sku: p.sku || p.code || '', qty: 1, price: p.price || '' });
+            inp.value = ''; res.innerHTML = ''; drawItems();
+          }));
+        } catch (e) { res.innerHTML = `<div class="small" style="padding:7px 10px;color:var(--bad)">${esc(e.message)}</div>`; }
+      }, 300); };
+      inp.onblur = () => setTimeout(() => { res.innerHTML = ''; }, 150);
+    }
+    if ($('#eoSaveItems')) $('#eoSaveItems').onclick = async (e) => {
+      e.currentTarget.disabled = true;
+      try { await api('PUT', `/api/epr/orders/${o.id}/products`, { products: items }); toast('Товари збережено'); viewCard(o.id); } catch (er) { toast(er.message, true); e.currentTarget.disabled = false; }
+    };
+    if ($('#eoCrm')) $('#eoCrm').onclick = async (e) => {
+      if (JSON.stringify(items.map((p) => [p.product_id, nm(p.qty), nm(p.price)])) !== JSON.stringify(o.products.map((p) => [p.product_id, nm(p.qty), nm(p.price)]))) { toast('Спершу збережіть товари', true); return; }
+      e.currentTarget.disabled = true; e.currentTarget.innerHTML = '<span class="spinner"></span> Передаю…';
+      try { const r = await api('POST', `/api/epr/orders/${o.id}/crm`); toast(`Передано в LP-CRM${r.crm_id ? `: № ${r.crm_id}` : ''}`); viewCard(o.id); } catch (er) { toast(er.message, true); viewCard(o.id); }
+    };
+    $$('[data-pr]').forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      const kind = b.dataset.pr;
+      const ok = await printNp(o.ttn, { kind, account: tr.account_id || o.np_account || '', order: o.crm_id || '' });
+      if (ok) { await api('POST', `/api/epr/orders/${o.id}/printed?kind=${kind}`).catch(() => {}); viewCard(o.id); } else b.disabled = false;
+    }));
+    if ($('#eoDelTtn')) $('#eoDelTtn').onclick = async () => {
+      if (!(await confirmDanger(`Видалити ТТН ${o.ttn}?`, 'ТТН буде видалено в кабінеті Нової пошти, покупця із замовлення прибрано. Якщо посилку вже здали — Нова пошта не дозволить видалити.', 'Видалити ТТН'))) return;
+      try { await api('DELETE', `/api/epr/orders/${o.id}/ttn`); toast('ТТН видалено'); viewCard(o.id); } catch (er) { toast(er.message, true); }
+    };
+    if ($('#eoCancel')) $('#eoCancel').onclick = async () => {
+      if (!(await confirmDanger(`Скасувати замовлення Епіцентру № ${o.num}?`, 'Замовлення зникне зі списку (номер лишиться зайнятим).', 'Скасувати замовлення'))) return;
+      try { await api('POST', `/api/epr/orders/${o.id}/cancel`); toast('Замовлення скасовано'); location.hash = '#/eprorders'; } catch (er) { toast(er.message, true); }
+    };
+  }
+
+  // #/eprorders, #/eprorders/<id>, #/eprorders/<id>/ttn, #/eprorders/new
+  async function viewOrders(id, sub) {
+    if (id === 'new') { await viewList(); addOrder(); return; }
+    if (/^\d+$/.test(id || '')) return sub === 'ttn' ? viewTtn(id) : viewCard(id);
+    return viewList();
+  }
+
+  // ---------- налаштування договорів ----------
+  async function viewSettings() {
+    main.innerHTML = '<div class="card empty"><span class="spinner"></span></div>';
+    let list;
+    let np;
+    try { [list, np] = await Promise.all([loadAccs(), api('GET', '/api/npttn/accounts')]); } catch (e) { main.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+    main.innerHTML = `<div class="head-row"><div><h2>Епіцентр: налаштування рітейлу</h2><div class="small muted">Звідси форма ТТН бере шаблон — менеджер нічого не вводить двічі. Кожен договір — свій відділ LP-CRM.</div></div><button class="btn primary" id="eaNew">+ Додати договір</button></div>
+      ${list.length ? `<table class="list"><thead><tr><th>Договір</th><th>Кабінет НП</th><th>Склади Епіцентру</th><th>LP-CRM</th><th>Стан</th><th></th></tr></thead><tbody>
+        ${list.map((a) => `<tr><td><b>${esc(a.name)}</b><div class="small muted">${a.tpl.edrpou ? `ЄДРПОУ отримувача ${esc(a.tpl.edrpou)}` : 'ЄДРПОУ отримувача не вказано'}</div></td><td class="small">${esc(np.accounts.find((x) => x.id === a.np_account)?.name || '—')}</td>
+          <td class="small">${a.points.map((p) => esc(p.name)).join(', ') || '—'}</td><td class="small">відділ ${esc(a.crm_office || '—')} · ${esc(a.crm_site || '—')}</td>
+          <td>${a.active ? '<span class="badge ok">увімкнено</span>' : '<span class="badge bad">вимкнено</span>'}</td><td><button class="btn sm" data-ed="${a.id}">Змінити</button></td></tr>`).join('')}</tbody></table>`
+        : '<div class="card empty"><div class="big">Договорів ще немає</div>Додайте договір Епіцентру: кабінет НП, шаблон ТТН, склади Епіцентру й відділ LP-CRM.</div>'}`;
+    $('#eaNew').onclick = () => editAcc(null, np.accounts);
+    $$('[data-ed]').forEach((b) => (b.onclick = () => editAcc(list.find((a) => String(a.id) === b.dataset.ed), np.accounts)));
+  }
+  async function editAcc(a, npAccs) {
+    const tpl = a?.tpl || { sender: { from: 'doors' }, payer: 'Sender', method: 'NonCash', desc: 'Замовлення № {номер} від {дата}' };
+    const st = { np: a?.np_account || npAccs[0]?.id, snd: null, from: tpl.sender?.from || 'doors', sCity: tpl.sender?.city || null, sWh: tpl.sender?.warehouse || null, sAddr: tpl.sender?.address || null, contact: tpl.sender?.contact || '', points: (a?.points || []).map((p) => ({ ...p })) };
+    const m = modal(a ? `Договір «${a.name}»` : 'Новий договір Епіцентру', `<form id="eaF" class="form-stack" autocomplete="off">
+      <div class="grid2"><label class="f"><span>Назва *</span><input name="name" value="${esc(a?.name || '')}" placeholder="Епіцентр · ТОВ «Ековент»"></label>
+        <label class="f"><span>Кабінет Нової пошти (відправник) *</span><select name="np">${npAccs.map((x) => `<option value="${x.id}" ${x.id === st.np ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>
+      <div class="grid2"><label class="f"><span>Контактна особа відправника *</span><select name="contact"><option>Завантаження…</option></select></label>
+        <label class="f"><span>Звідки відправляємо *</span><select name="from"><option value="doors" ${st.from === 'doors' ? 'selected' : ''}>Кур’єр забирає з адреси складу</option><option value="warehouse" ${st.from === 'warehouse' ? 'selected' : ''}>Здаємо у відділенні</option></select></label></div>
+      <label class="f" data-b="addr"><span>Адреса складу (звідки забирає кур’єр) *</span><select name="addr"><option>Завантаження…</option></select></label>
+      <div class="grid2" data-b="wh"><div class="f np-ac"><span>Місто відправки</span><input data-a="sCity" value="${esc(st.sCity?.name || '')}"><div class="np-res" data-r="sCity"></div></div>
+        <div class="f np-ac"><span>Відділення відправки</span><input data-a="sWh" value="${esc(st.sWh?.name || '')}"><div class="np-res" data-r="sWh"></div></div></div>
+      <div class="grid3"><label class="f"><span>Хто платить за доставку</span><select name="payer"><option value="Sender">Відправник</option><option value="Recipient" ${tpl.payer === 'Recipient' ? 'selected' : ''}>Отримувач</option></select></label>
+        <label class="f"><span>Спосіб оплати</span><select name="method"><option value="NonCash">Безготівка</option><option value="Cash" ${tpl.method === 'Cash' ? 'selected' : ''}>Готівка</option></select></label>
+        <label class="f"><span>Опис відправлення (шаблон)</span><input name="desc" value="${esc(tpl.desc || '')}"></label></div>
+      <div class="grid2"><label class="f"><span>ЄДРПОУ отримувача (ТОВ «ЕПІЦЕНТР К») *</span><input name="edrpou" inputmode="numeric" value="${esc(tpl.edrpou || '')}"></label>
+        <label class="f"><span>Назва отримувача (для себе)</span><input name="orgName" value="${esc(tpl.orgName || 'ТОВ «ЕПІЦЕНТР К»')}"></label></div>
+      <div><b>Склади Епіцентру</b> <span class="small muted">— куди везти й кому; менеджер обирає склад у формі ТТН</span><div id="eaPts" class="form-stack" style="margin-top:6px"></div><button type="button" class="btn sm" id="eaAddPt" style="margin-top:6px">+ Додати склад</button></div>
+      <div class="grid2"><label class="f"><span>ID відділу LP-CRM *</span><input name="crm_office" value="${esc(a?.crm_office || '')}" inputmode="numeric"></label>
+        <label class="f"><span>Сайт (поле «сайт» у LP-CRM) *</span><input name="crm_site" value="${esc(a?.crm_site || '')}" placeholder="epicentrk.ua"></label>
+        <label class="f"><span>Служба доставки в LP-CRM</span><input name="crm_delivery" value="${esc(a?.crm_delivery || '')}"></label>
+        <label class="f"><span>Додаткове поле 1 (ФОП / ТОВ)</span><input name="crm_field1" value="${esc(a?.crm_field1 || '')}"></label></div>
+      <label class="check"><input type="checkbox" name="require_doc" ${a ? (a.require_doc ? 'checked' : '') : 'checked'}> У «Накладних» вимагати друк експрес-накладної НП (A4)</label>
+      <label class="check"><input type="checkbox" name="active" ${a ? (a.active ? 'checked' : '') : 'checked'}> Увімкнено</label></form>`, {
+      wide: true, footer: '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="eaSave">Зберегти</button>',
+    });
+    const f = $('#eaF', m.el);
+    const q = () => `&account=${st.np}`;
+    const sync = () => { $('[data-b="addr"]', m.el).hidden = st.from !== 'doors'; $('[data-b="wh"]', m.el).hidden = st.from !== 'warehouse'; };
+    const ac = (inp, res, url, pick, minLen = 2) => {
+      let t = 0;
+      inp.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+        const u = url(inp.value.trim());
+        if (!u || inp.value.trim().length < minLen) { res.innerHTML = ''; return; }
+        try { const r = await api('GET', u); res.innerHTML = r.rows.slice(0, 30).map((x, i) => `<button type="button" data-i="${i}">${esc(x.name)}</button>`).join('') || '<div class="small muted" style="padding:7px 10px">Нічого не знайдено</div>'; $$('[data-i]', res).forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); pick(r.rows[Number(b.dataset.i)]); res.innerHTML = ''; })); }
+        catch (e) { res.innerHTML = `<div class="small" style="padding:7px 10px;color:var(--bad)">${esc(e.message)}</div>`; }
+      }, 350); };
+      inp.onblur = () => setTimeout(() => { res.innerHTML = ''; }, 150);
+    };
+    ac($('[data-a="sCity"]', m.el), $('[data-r="sCity"]', m.el), (s) => `/api/npttn/np/cities?q=${encodeURIComponent(s)}${q()}`, (x) => { st.sCity = { ref: x.ref, name: x.name }; $('[data-a="sCity"]', m.el).value = x.name; });
+    ac($('[data-a="sWh"]', m.el), $('[data-r="sWh"]', m.el), (s) => (st.sCity ? `/api/npttn/np/warehouses?city=${encodeURIComponent(st.sCity.ref)}&kind=warehouse&q=${encodeURIComponent(s)}${q()}` : ''), (x) => { st.sWh = { ref: x.ref, name: x.name }; $('[data-a="sWh"]', m.el).value = x.name; }, 0);
+    const loadSnd = async () => {
+      try { st.snd = await api('GET', `/api/npttn/sender?account=${st.np}`); } catch (e) { toast(e.message, true); return; }
+      f.contact.innerHTML = st.snd.sender.contacts.map((x) => `<option value="${esc(x.ref)}" ${x.ref === st.contact ? 'selected' : ''}>${esc(x.name)}${x.phone ? ` · ${esc(x.phone)}` : ''}</option>`).join('') || '<option value="">—</option>';
+      const ad = st.snd.addresses;
+      f.addr.innerHTML = ad.map((x) => `<option value="${esc(x.ref)}" ${x.ref === st.sAddr?.ref ? 'selected' : ''}>${esc([x.city, x.name].filter(Boolean).join(', '))}</option>`).join('') || '<option value="">У кабінеті немає адрес</option>';
+    };
+    f.np.onchange = () => { st.np = Number(f.np.value); st.contact = ''; st.sAddr = null; loadSnd(); };
+    f.from.onchange = () => { st.from = f.from.value; sync(); };
+    // склади
+    const drawPts = () => {
+      $('#eaPts', m.el).innerHTML = st.points.map((p, i) => `<div class="card" style="padding:10px" data-pt="${i}">
+        <div class="grid3"><label class="f"><span>Назва складу *</span><input data-k="name" value="${esc(p.name || '')}" placeholder="Київ Схід"></label>
+          <label class="f"><span>Доставка</span><select data-k="type"><option value="doors">На адресу (кур’єр)</option><option value="warehouse" ${p.type === 'warehouse' ? 'selected' : ''}>У відділення</option></select></label>
+          <div class="f np-ac"><span>Місто *</span><input data-a="city" value="${esc(p.city?.name || '')}"><div class="np-res" data-r="city"></div></div></div>
+        <div class="grid3" data-pb="doors" ${p.type === 'warehouse' ? 'hidden' : ''}><div class="f np-ac"><span>Вулиця *</span><input data-a="street" value="${esc(p.street?.name || '')}"><div class="np-res" data-r="street"></div></div>
+          <label class="f"><span>Будинок *</span><input data-k="house" value="${esc(p.house || '')}"></label><label class="f"><span>Офіс</span><input data-k="flat" value="${esc(p.flat || '')}"></label></div>
+        <div data-pb="wh" ${p.type === 'warehouse' ? '' : 'hidden'}><div class="f np-ac"><span>Відділення *</span><input data-a="wh" value="${esc(p.warehouse?.name || '')}"><div class="np-res" data-r="wh"></div></div></div>
+        <div class="grid3"><label class="f"><span>Прізвище контактної особи *</span><input data-k="last" value="${esc(p.last || '')}"></label><label class="f"><span>Ім’я *</span><input data-k="first" value="${esc(p.first || '')}"></label><label class="f"><span>По батькові</span><input data-k="middle" value="${esc(p.middle || '')}"></label></div>
+        <div class="head-row" style="margin:0"><label class="f" style="max-width:240px"><span>Телефон *</span><input data-k="phone" value="${esc(p.phone || '')}"></label><button type="button" class="btn sm danger" data-del>Прибрати склад</button></div></div>`).join('') || '<div class="small muted">Складів ще немає.</div>';
+      $$('[data-pt]', m.el).forEach((card) => {
+        const i = Number(card.dataset.pt);
+        const p = st.points[i];
+        $$('[data-k]', card).forEach((n) => (n.oninput = n.onchange = () => { p[n.dataset.k] = n.value; if (n.dataset.k === 'type') { $('[data-pb="doors"]', card).hidden = n.value === 'warehouse'; $('[data-pb="wh"]', card).hidden = n.value !== 'warehouse'; } }));
+        ac($('[data-a="city"]', card), $('[data-r="city"]', card), (s) => `/api/npttn/np/cities?q=${encodeURIComponent(s)}${q()}`, (x) => { p.city = { ref: x.ref, name: x.name }; $('[data-a="city"]', card).value = x.name; p.street = null; p.warehouse = null; });
+        ac($('[data-a="street"]', card), $('[data-r="street"]', card), (s) => (p.city ? `/api/npttn/np/streets?city=${encodeURIComponent(p.city.ref)}&q=${encodeURIComponent(s)}${q()}` : ''), (x) => { p.street = { ref: x.ref, name: x.name }; $('[data-a="street"]', card).value = x.name; });
+        ac($('[data-a="wh"]', card), $('[data-r="wh"]', card), (s) => (p.city ? `/api/npttn/np/warehouses?city=${encodeURIComponent(p.city.ref)}&kind=warehouse&q=${encodeURIComponent(s)}${q()}` : ''), (x) => { p.warehouse = { ref: x.ref, name: x.name }; $('[data-a="wh"]', card).value = x.name; }, 0);
+        $('[data-del]', card).onclick = () => { st.points.splice(i, 1); drawPts(); };
+      });
+    };
+    $('#eaAddPt', m.el).onclick = () => { st.points.push({ type: 'doors' }); drawPts(); };
+    drawPts();
+    sync();
+    loadSnd();
+    $('#eaSave', m.el).onclick = async (e) => {
+      const sAddr = st.snd?.addresses.find((x) => x.ref === f.addr.value) || st.sAddr;
+      const body = {
+        name: f.name.value.trim(), np_account: st.np,
+        tpl: { sender: { contact: f.contact.value, from: st.from, city: st.from === 'doors' ? (sAddr?.cityRef ? { ref: sAddr.cityRef, name: sAddr.city } : st.sCity) : st.sCity, warehouse: st.sWh, address: sAddr ? { ref: sAddr.ref, name: sAddr.name, cityRef: sAddr.cityRef, city: sAddr.city } : null },
+          payer: f.payer.value, method: f.method.value, edrpou: f.edrpou.value.trim(), orgName: f.orgName.value.trim(), desc: f.desc.value.trim() },
+        points: st.points, crm_office: f.crm_office.value.trim(), crm_site: f.crm_site.value.trim(), crm_delivery: f.crm_delivery.value.trim(), crm_field1: f.crm_field1.value.trim(),
+        require_doc: f.require_doc.checked, active: f.active.checked,
+      };
+      if (!body.name) { toast('Вкажіть назву договору', true); return; }
+      if (st.points.some((p) => !p.name || !p.city)) { toast('У кожного складу Епіцентру — назва й місто зі списку', true); return; }
+      e.currentTarget.disabled = true;
+      try { await api(a ? 'PUT' : 'POST', a ? `/api/epr/accounts/${a.id}` : '/api/epr/accounts', body); m.close(); toast('Збережено'); viewSettings(); } catch (er) { toast(er.message, true); e.currentTarget.disabled = false; }
+    };
+  }
+
+  return { viewOrders, viewSettings };
+}

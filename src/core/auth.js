@@ -27,7 +27,8 @@ export const ROLES = {
 //  retail.view / retail.edit — «Рітейл»: перегляд / робота із замовленнями (підтвердити, ТТН, LP-CRM)
 //  market.view / market.edit — «Маркетплейси»: перегляд / робота (нагадування про відгуки, чат, оновити)
 //  returns.view — «Повернення»: перегляд (і кнопка «Оновити інформацію»)
-const SECTION_ALL = ['b2b.admin', 'b2b.view', 'retail.view', 'retail.edit', 'market.view', 'market.edit', 'returns.view'];
+//  np.ttn.create — створювати ТТН Нової пошти на порталі (розділ «Нова пошта», Рітейл Епіцентру); менеджеру вмикає власник
+const SECTION_ALL = ['b2b.admin', 'b2b.view', 'retail.view', 'retail.edit', 'market.view', 'market.edit', 'returns.view', 'np.ttn.create'];
 const PERMS = {
   owner: ['docs.view', 'docs.edit', 'refs.edit', 'requisites', 'api', 'users', 'people', 'analytics', 'an.view', ...SECTION_ALL],
   admin: ['docs.view', 'docs.edit', 'refs.edit', 'requisites', 'api', 'users', 'people', 'analytics', 'an.view', ...SECTION_ALL],
@@ -42,12 +43,12 @@ const PERMS = {
 //  tg: розділи, сповіщення яких іде цьому користувачу в Telegram (як адмінам): ['b2b', 'retail'];
 //      'market' — нові повідомлення покупців Розетки в його магазинах (shops), у робочий час.
 // Роль «Перегляд» не отримує більше за «перегляд».
-export const SECTION_LEVELS = { b2b: ['none', 'view', 'full'], retail: ['none', 'view', 'work'], market: ['none', 'view', 'work'], returns: ['none', 'view'] };
+export const SECTION_LEVELS = { b2b: ['none', 'view', 'full'], retail: ['none', 'view', 'work'], market: ['none', 'view', 'work'], returns: ['none', 'view'], np: ['none', 'create'] };
 export const ACCESS_ROLES = ['manager', 'viewer'];
 const TG_SECTIONS = ['b2b', 'retail', 'market'];
 const ROLE_ACCESS = {
-  manager: { b2b: 'none', retail: 'work', market: 'work', returns: 'view', shops: null, tg: [] },
-  viewer: { b2b: 'none', retail: 'view', market: 'view', returns: 'view', shops: null, tg: [] },
+  manager: { b2b: 'none', retail: 'work', market: 'work', returns: 'view', np: 'none', shops: null, tg: [] },
+  viewer: { b2b: 'none', retail: 'view', market: 'view', returns: 'view', np: 'none', shops: null, tg: [] },
 };
 export function accessOf(u) {
   const def = ROLE_ACCESS[u?.role];
@@ -58,7 +59,7 @@ export function accessOf(u) {
   for (const [k, lv] of Object.entries(SECTION_LEVELS)) if (lv.includes(a[k])) out[k] = a[k];
   if (Array.isArray(a.shops)) out.shops = [...new Set(a.shops.map(String).filter((x) => /^[a-z]+:\d+$/.test(x)))];
   if (Array.isArray(a.tg)) out.tg = a.tg.filter((x) => TG_SECTIONS.includes(x));
-  if (u.role === 'viewer') for (const k of Object.keys(SECTION_LEVELS)) if (out[k] !== 'none') out[k] = 'view';
+  if (u.role === 'viewer') for (const k of Object.keys(SECTION_LEVELS)) if (out[k] !== 'none') out[k] = SECTION_LEVELS[k].includes('view') ? 'view' : 'none';
   out.tg = out.tg.filter((x) => out[x] && out[x] !== 'none');
   return out;
 }
@@ -76,6 +77,7 @@ const sectionPerms = (a) => [
   ...(a.retail !== 'none' ? ['retail.view'] : []), ...(a.retail === 'work' ? ['retail.edit'] : []),
   ...(a.market !== 'none' ? ['market.view'] : []), ...(a.market === 'work' ? ['market.edit'] : []),
   ...(a.returns !== 'none' ? ['returns.view'] : []),
+  ...(a.np === 'create' ? ['np.ttn.create'] : []),
 ];
 // Магазин маркетплейсу (mp — rozetka/prom/epicentr, id — акаунт) доступний користувачу?
 export const shopAllowed = (u, mp, id) => { const a = accessOf(u); return !a || !a.shops || a.shops.includes(`${mp}:${id}`); };

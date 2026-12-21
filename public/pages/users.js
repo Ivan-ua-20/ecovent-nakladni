@@ -15,13 +15,14 @@ async function viewUsers() {
     { k: 'retail', label: 'Рітейл', lv: [['view', 'перегляд'], ['work', 'робота — підтвердити, ТТН, LP-CRM']], tg: true },
     { k: 'market', label: 'Маркетплейси', lv: [['view', 'перегляд'], ['work', 'робота — нагадування про відгуки, чат, оновити']], tg: true, tgLabel: 'повідомлення покупців Розетки в Telegram (Пн–Пт 9–18, Сб 10–17)' },
     { k: 'returns', label: 'Повернення', lv: [['view', 'перегляд і «Оновити інформацію»']] },
+    { k: 'np', label: 'Нова пошта', short: 'ТТН НП', lv: [['create', 'створювати ТТН (живі відправлення від кабінетів Ековент)']] },
   ];
-  const LVN = { view: 'перегляд', work: 'робота', full: 'повний' };
+  const LVN = { view: 'перегляд', work: 'робота', full: 'повний', create: 'створювати ТТН' };
   const shopName = new Map(markets.flatMap((m) => m.shops.map((x) => [`${m.key}:${x.id}`, `${m.title || m.key} · ${x.name}`])));
   const accCell = (u) => {
     if (!u.access) return u.role === 'owner' || u.role.startsWith('admin') ? '<span class="small muted">усі розділи</span>' : '';
     const a = u.access;
-    const parts = SECS.filter((x) => a[x.k] !== 'none').map((x) => `<span class="badge ${a[x.k] === 'view' ? '' : 'ok'}" title="${esc(LVN[a[x.k]])}">${esc(x.label.split(' ')[0])}${a[x.k] === 'view' ? ' 👁' : ''}${a.tg?.includes(x.k) ? ' 🔔' : ''}</span>`);
+    const parts = SECS.filter((x) => a[x.k] !== 'none').map((x) => `<span class="badge ${a[x.k] === 'view' ? '' : 'ok'}" title="${esc(LVN[a[x.k]])}">${esc(x.short || x.label.split(' ')[0])}${a[x.k] === 'view' ? ' 👁' : ''}${a.tg?.includes(x.k) ? ' 🔔' : ''}</span>`);
     if (a.market !== 'none' && a.shops) parts.push(`<span class="small muted" title="${esc(a.shops.map((x) => shopName.get(x) || x).join(', '))}">${a.shops.length} маг.</span>`);
     return parts.join(' ') || '<span class="small muted">лише накладні й рахунки</span>';
   };
@@ -117,14 +118,18 @@ async function viewUsers() {
       $('#shAll', m.el).checked = !a.shops;
       $$('[data-shop]', m.el).forEach((cb) => { cb.checked = !a.shops || a.shops.includes(cb.dataset.shop); });
     };
-    const DEF = { manager: { b2b: 'none', retail: 'work', market: 'work', shops: null, tg: [] }, viewer: { b2b: 'none', retail: 'view', market: 'view', shops: null, tg: [] } };
+    const DEF = { manager: { b2b: 'none', retail: 'work', market: 'work', np: 'none', shops: null, tg: [] }, viewer: { b2b: 'none', retail: 'view', market: 'view', np: 'none', shops: null, tg: [] } };
     setAcc(u?.access || DEF[role()] || DEF.manager);
     const syncAcc = () => {
       const viewer = role() === 'viewer';
       for (const x of SECS) {
-        const on = $(`[data-sec="${x.k}"]`, m.el).checked;
+        const box = $(`[data-sec="${x.k}"]`, m.el);
+        const noView = !x.lv.some(([v]) => v === 'view'); // напр. «Нова пошта — створювати ТТН»: роль «Перегляд» не може
+        if (viewer && noView) box.checked = false;
+        box.disabled = viewer && noView;
+        const on = box.checked;
         const sel = $(`[data-lv="${x.k}"]`, m.el);
-        if (viewer) sel.value = 'view';
+        if (viewer && !noView) sel.value = 'view';
         sel.disabled = !on || viewer;
         const t = $(`[data-tgs="${x.k}"]`, m.el); if (t) { t.disabled = !on; if (!on) t.checked = false; }
       }
