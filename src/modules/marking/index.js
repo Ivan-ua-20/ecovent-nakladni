@@ -18,6 +18,7 @@ import { npSender, npDocumentsPage, npMarkingPdf, npServiceType, npTracking, isD
 import { rzLogin, rzTtnPdf } from '../../integrations/rozetka.js';
 import { promOrders, promDelivery } from '../../integrations/prom.js';
 import { epcOrders, epcDelivery, epcLabelPdf, EPC_LABEL_PROVIDERS } from '../../integrations/epicentr.js';
+import { siteOrders, parseSiteCode } from '../../integrations/wpshop.js';
 import { meestGet, meestParcelsList, meestContract, MEEST_PROBES } from '../../integrations/meest.js';
 
 const PAGES_PER_CALL = 12;
@@ -572,6 +573,60 @@ export function mountMarking(app, { db, fetchFn, onCleanup, services = {} }) {
     await logAudit(db, { user: c.get('user'), kind: 'epc', refId: cur.id, action: 'видалено магазин Епіцентру', changes: [{ field: 'name', from: cur.name, to: '' }] });
     return c.json({ ok: true });
   });
+  // ---------------------------------------------------------------- сайти на WordPress / WooCommerce (iHunt)
+  // Плагін на сайті (wp-plugin/ecovent-orders) дає «код підключення» — адреса сайту й ключ; перевіряємо запитом останніх замовлень.
+  const CODE_HINT = 'Вставте код підключення повністю: адмінка сайту → WooCommerce → Портал Ековент → «Скопіювати код».';
+  const publicSite = (a) => ({ id: a.id, name: a.name, url: a.url, token: `${a.url.replace(/^https:\/\//, '')} · ${keyHint(a.token)}`, active: a.active, checked_at: a.checked_at || '' });
+  const siteSample = (orders) => orders.map((o) => ({ id: String(o.number || o.id || ''), date: String(o.created || ''), status: String(o.status_name || o.status || ''), option: String(o.delivery || ''), provider: '', ttn: '' }));
+  app.get('/api/site/accounts', async (c) => {
+    need(c, 'api');
+    return c.json((await db.all(`SELECT * FROM site_accounts ORDER BY active DESC, name`)).map(publicSite));
+  });
+  app.post('/api/site/accounts', async (c) => {
+    need(c, 'api');
+    const b = await c.req.json();
+    const code = parseSiteCode(b.token);
+    if (!code) throw fail(400, CODE_HINT);
+    if (await db.get(`SELECT id FROM site_accounts WHERE url = ?`, [code.url])) throw fail(400, 'Цей сайт уже додано. Щоб оновити код, натисніть «Змінити».');
+    const r0 = await siteOrders(fetchFn, { url: code.url, token: code.key }, { last: 10 });
+    const name = String(b.name || '').trim().slice(0, 100) || r0.shop.slice(0, 100) || 'Сайт';
+    const now = new Date().toISOString();
+    const r = await db.run(`INSERT INTO site_accounts (name, url, token, active, checked_at, created_at) VALUES (?, ?, ?, 1, ?, ?)`, [name, code.url, code.key, now, now]);
+    await logAudit(db, { user: c.get('user'), kind: 'site', refId: r.lastId, action: 'підключено сайт WordPress', changes: [{ field: 'name', from: '', to: name }] });
+    return c.json({ id: r.lastId, orders: siteSample(r0.orders) });
+  });
+  app.put('/api/site/accounts/:id', async (c) => {
+    need(c, 'api');
+    const b = await c.req.json();
+    const cur = await db.get(`SELECT * FROM site_accounts WHERE id = ?`, [c.req.param('id')]);
+    if (!cur) throw fail(404, 'Сайт не знайдено.');
+    const next = { ...cur };
+    if (b.name !== undefined) next.name = String(b.name).trim().slice(0, 100) || cur.name;
+    if (b.active !== undefined) next.active = b.active ? 1 : 0;
+    const t = String(b.token ?? '').trim();
+    if (t) {
+      const code = parseSiteCode(t);
+      if (!code) throw fail(400, CODE_HINT);
+      next.url = code.url;
+      next.token = code.key;
+    }
+    let orders = null;
+    if (t || b.check) {
+      orders = (await siteOrders(fetchFn, next, { last: 10 })).orders;
+      next.checked_at = new Date().toISOString();
+    }
+    await db.run(`UPDATE site_accounts SET name = ?, url = ?, token = ?, active = ?, checked_at = ? WHERE id = ?`, [next.name, next.url, next.token, next.active, next.checked_at, cur.id]);
+    if (next.token !== cur.token || next.url !== cur.url) await logAudit(db, { user: c.get('user'), kind: 'site', refId: cur.id, action: 'змінено код підключення сайту', changes: [{ field: 'token', from: keyHint(cur.token), to: keyHint(next.token) }] });
+    return c.json({ ...publicSite(next), ...(orders ? { orders: siteSample(orders) } : {}) });
+  });
+  app.delete('/api/site/accounts/:id', async (c) => {
+    need(c, 'api');
+    const cur = await db.get(`SELECT * FROM site_accounts WHERE id = ?`, [c.req.param('id')]);
+    if (!cur) throw fail(404, 'Сайт не знайдено.');
+    await db.run(`DELETE FROM site_accounts WHERE id = ?`, [cur.id]);
+    await logAudit(db, { user: c.get('user'), kind: 'site', refId: cur.id, action: 'відключено сайт WordPress', changes: [{ field: 'name', from: cur.name, to: '' }] });
+    return c.json({ ok: true });
+  });
   // ---------------------------------------------------------------- договори Meest (Міст)
   // Токен API з кабінету Meest (на кожен договір свій) + ContractID. «Перевірити» — дані договору й посилки за останній тиждень.
   const MEEST_TOKEN_RE = /^[\w.\-+/=]{16,4000}$/;
@@ -701,7 +756,7 @@ export function mountMarking(app, { db, fetchFn, onCleanup, services = {} }) {
     return npTracking(fetchFn, acc.api_key, t, String(phone || '').replace(/\D/g, '').slice(-12));
   }
   // Для розділу «Маркетплейси»: магазини, підключені тут (Розетка — логін кабінету продавця, Prom і Епіцентр — токени).
-  const SHOP_TABLES = { rozetka: 'rz_accounts', prom: 'prom_accounts', epc: 'epc_accounts' };
+  const SHOP_TABLES = { rozetka: 'rz_accounts', prom: 'prom_accounts', epc: 'epc_accounts', site: 'site_accounts' };
   async function marketShops() {
     const out = {};
     for (const [mp, t] of Object.entries(SHOP_TABLES)) out[mp] = await db.all(`SELECT * FROM ${t} ORDER BY name, id`);

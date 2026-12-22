@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'market',
-  version: 24,
+  version: 25,
   tables: [
   // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
   // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
@@ -341,5 +341,17 @@ export const schema = {
     // Чат замовлення на Розетці (фонова задача market-chats): останнє повідомлення магазину / покупця ('YYYY-MM-DD HH:MM:SS' за Києвом).
     ['mp_orders', 'chat_at', "TEXT DEFAULT ''"],
     ['mp_orders', 'chat_buyer_at', "TEXT DEFAULT ''"],
+    // Сайт iHunt (site.js): pay_kind — cod | bank | online, pay_ref — номер операції платіжного сервісу, url — замовлення в адмінці сайту;
+    // bank_state — '' платежу не знайдено, ok — надійшов, sum — інша сума, maybe — схожий; bank_tx — JSON [{id, amount, date}] (odb_tx),
+    // bank_at — коли перевірено ('' — перевірити), bank_by — хто підтвердив вручну, bank_skip — платежі «не той».
+    ['mp_orders', 'pay_kind', "TEXT DEFAULT ''"],
+    ['mp_orders', 'pay_ref', "TEXT DEFAULT ''"],
+    ['mp_orders', 'url', "TEXT DEFAULT ''"],
+    ['mp_orders', 'bank_state', "TEXT DEFAULT ''"],
+    ['mp_orders', 'bank_tx', "TEXT DEFAULT '[]'"],
+    ['mp_orders', 'bank_sum', 'REAL DEFAULT 0'],
+    ['mp_orders', 'bank_at', "TEXT DEFAULT ''"],
+    ['mp_orders', 'bank_by', "TEXT DEFAULT ''"],
+    ['mp_orders', 'bank_skip', "TEXT DEFAULT '[]'"],
   ],
 };
