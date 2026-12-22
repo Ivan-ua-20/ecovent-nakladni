@@ -11,6 +11,7 @@ import { logAudit } from '../../core/requisites.js';
 import { addNewOrder, getOrdersBatch, getStatuses, phpSerialize, phpUrlencode } from '../../integrations/lpcrm.js';
 import { ttnOf } from '../analytics/index.js';
 import { mountRetailAnalytics } from './analytics.js';
+import { mountRetailComments } from './comments.js';
 import { npTracking } from '../../integrations/novaposhta.js';
 import { rzsOrdersPage, rzsOrder, rzsConfirm, rzsCreateTtn, rzsMarkings, rzsCreateRegistries, rzsRegistryPdf, rzsDateTime, parseRzsProductsCsv } from '../../integrations/rozetka-supplier.js';
 
@@ -59,6 +60,7 @@ const npDate = (v) => { const m = /^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2
 
 export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}, onCron = () => {}, cronActive = async () => false }) {
   mountRetailAnalytics(app, { db });
+  const comments = mountRetailComments(app, { db });
   // ================================================================ кабінети
   const publicAcc = (a, origin = '') => ({
     id: a.id, name: a.name, token: keyHint(a.token), price_list_id: a.price_list_id, crm_office: a.crm_office, crm_delivery: a.crm_delivery,
@@ -1079,6 +1081,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     return [
       { key: 'rz_todo', level: 'warn', count: r?.todo || 0, label: 'Нові замовлення Розетки — підтвердити', link: '#/rzorders' },
       { key: 'rz_ready', level: 'info', count: r?.ready || 0, label: 'Розетка: можна створити ТТН', link: '#/rzorders' },
+      { key: 'rz_comments', level: 'warn', count: await comments.waiting(), label: 'Розетка: відгуки й питання без відповіді', link: '#/rzcomments' },
     ].filter((x) => x.count > 0);
   }
   // Пошук по сайту: № Розетки, телефон, ТТН, клієнт.

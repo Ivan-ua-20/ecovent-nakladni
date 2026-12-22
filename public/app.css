@@ -1776,3 +1776,34 @@ tr:hover .rz-cp, .modal .rz-cp, .rz-cp:focus-visible { opacity: 1; }
   .rzn-prod td.r { text-align: left; }
   .rzn-prod td[data-l]::before { content: attr(data-l); display: block; font-size: 12.5px; color: var(--muted); }
 }
+/* Рітейл → Розетка: відгуки й питання */
+.rzc-stats { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 4px 0 12px; }
+.rzc { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); padding: 0; overflow: hidden; min-height: 520px; }
+.rzc-list { border-right: 1px solid var(--line); max-height: 760px; overflow: auto; }
+.rzc-row { display: grid; gap: 4px; width: 100%; text-align: left; font: inherit; color: inherit; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 12px 14px; cursor: pointer; justify-items: start; }
+.rzc-row:hover { background: #f7faf9; }
+.rzc-row.on { background: var(--accent-soft); }
+.rzc-r1 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.rzc-row .rzc-r1 > :last-child { margin-left: auto; }
+.rzc-clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.rzc-stars { color: #b7791f; letter-spacing: 1px; }
+.rzc-stars span { color: #d5dad8; }
+.rzc-det { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.rzc-det h3 { margin: 8px 0 4px; font-size: 16px; }
+.rzc-msg { background: #f4f5f4; border-radius: 10px; padding: 12px 14px; max-width: 760px; overflow-wrap: anywhere; }
+.rzc-msg.me { background: var(--accent-soft); margin-left: 40px; }
+.rzc-msg p, .rzc-ai p { margin: 4px 0 0; white-space: pre-line; }
+.rzc-ai { border: 1px solid var(--line); background: #fafbfa; border-radius: 10px; padding: 12px 14px; overflow-wrap: anywhere; }
+.rzc-ai .btn { margin-top: 10px; }
+.rzc-det textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+.rzc-how { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.rzc-back { display: none; align-self: flex-start; }
+@media (max-width: 860px) {
+  .rzc { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .rzc-list { border: 0; max-height: none; }
+  .rzc:not(.open) .rzc-det, .rzc.open .rzc-list { display: none; }
+  .rzc-back { display: inline-flex; }
+  .rzc-det { padding: 14px; }
+  .rzc-msg.me { margin-left: 16px; }
+  .rzc-det .btn-row .btn { flex: 1 1 100%; justify-content: center; }
+}

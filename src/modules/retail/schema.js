@@ -3,8 +3,41 @@
 
 export const schema = {
   name: 'retail',
-  version: 11,
+  version: 12,
   tables: [
+  // «Відгуки й питання» про товари (файл Excel з кабінету постачальника): одне звернення — відгук або питання з усіма відповідями (msgs, JSON).
+  // state: wait — без відповіді, done — відповіли, skip — не потрібна. known = 0 — самого відгуку у файлі не було, лише відповідь на нього.
+  // draft — текст менеджера; ai_* — запит до ШІ і чернетка (ШІ нічого не надсилає).
+  `CREATE TABLE IF NOT EXISTS rzs_comments (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    url TEXT DEFAULT '',
+    product_code TEXT DEFAULT '',
+    product TEXT DEFAULT '',
+    brand TEXT DEFAULT '',
+    mark INTEGER DEFAULT 0,
+    author TEXT DEFAULT '',
+    bought INTEGER DEFAULT 0,
+    text TEXT DEFAULT '',
+    pros TEXT DEFAULT '',
+    cons TEXT DEFAULT '',
+    files INTEGER DEFAULT 0,
+    msgs TEXT DEFAULT '[]',
+    at TEXT DEFAULT '',
+    buyer_at TEXT DEFAULT '',
+    shop_at TEXT DEFAULT '',
+    state TEXT DEFAULT 'wait',
+    known INTEGER DEFAULT 1,
+    draft TEXT DEFAULT '',
+    copied_at TEXT DEFAULT '',
+    ai_ask TEXT DEFAULT '',
+    ai_text TEXT DEFAULT '',
+    ai_note TEXT DEFAULT '',
+    ai_for TEXT DEFAULT '',
+    ai_at TEXT DEFAULT '',
+    imported_at TEXT DEFAULT ''
+  )`,
+  `CREATE INDEX IF NOT EXISTS rzs_comments_state ON rzs_comments (state, buyer_at)`,
   // Кабінети постачальника Розетки: токен (JWT) бачить лише сервер; прайс і параметри передачі замовлень у LP-CRM.
   `CREATE TABLE IF NOT EXISTS rzs_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

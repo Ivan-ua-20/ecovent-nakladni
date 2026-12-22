@@ -20,7 +20,7 @@ function ctlWhy(o) {
 // Копіювання: кнопка біля поля (№, ПІБ, телефон, ТТН, рахунок, № LP-CRM…) і «усе замовлення» одним текстом.
 // Обробник один на документ (фаза перехоплення) — клік по кнопці не відкриває картку рядка.
 const cp = (v, what, { label = icon('copy'), cls = '' } = {}) => (v || v === 0 ? `<button type="button" class="ret-cp rz-cp ${cls}" data-rcp="${esc(v)}" data-rcpw="${esc(what)}" title="Копіювати ${esc(what)}" aria-label="Копіювати ${esc(what)}">${label}</button>` : '');
-async function copyText(text) {
+export async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* немає доступу до буфера — старий спосіб */ }
   const ta = document.createElement('textarea');
   ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
