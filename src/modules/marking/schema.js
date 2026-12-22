@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'marking',
-  version: 7,
+  version: 8,
   tables: [
   // Кабінети НП (ФОП або ТОВ): ключ API бачить лише сервер.
   `CREATE TABLE IF NOT EXISTS np_accounts (
@@ -82,6 +82,16 @@ export const schema = {
     name TEXT NOT NULL DEFAULT '',
     token TEXT NOT NULL,
     contract_id TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1,
+    checked_at TEXT DEFAULT '',
+    created_at TEXT
+  )`,
+  // Сайти на WordPress / WooCommerce (iHunt): адреса й ключ плагіна «Ековент: замовлення на портал» — ключ бачить лише сервер.
+  `CREATE TABLE IF NOT EXISTS site_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL,
+    token TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 1,
     checked_at TEXT DEFAULT '',
     created_at TEXT

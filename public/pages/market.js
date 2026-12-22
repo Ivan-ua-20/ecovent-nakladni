@@ -63,6 +63,26 @@ const CONTACTS = [
   ['call', 'Був дзвінок', 'Дзвінок Binotel (зокрема без відповіді) або позначка «Подзвонив»', 'Був дзвінок'],
   ['chat', 'Писали в чат Розетки', 'Магазин писав покупцю в чат замовлення на Розетці', 'Писали в чат Розетки'],
 ];
+const SITE_CONTACTS = [
+  ['', 'Усі', 'Усі замовлення за період', ''],
+  ['none', '⚠ Без дзвінка', 'Ні дзвінка Binotel з номером покупця (30 днів до й після), ні позначки «Подзвонив». Скасовані сюди не потрапляють.', 'Без дзвінка'],
+  ['call', 'Був дзвінок', 'Дзвінок Binotel (зокрема без відповіді) або позначка «Подзвонив»', 'Був дзвінок'],
+];
+// Сайт iHunt: чи надійшла оплата на рахунок (надходження Opendatabot).
+const BANKS = [
+  ['', 'Усі', ''],
+  ['no', 'Платежу не знайдено', 'Оплата на рахунок або карткою, а платежу в Opendatabot ще не видно. Оплата при отриманні й скасовані сюди не потрапляють.'],
+  ['check', '⚠ Перевірити', 'Прийшла інша сума або знайшли схожий платіж без номера замовлення — відкрийте замовлення й підтвердьте'],
+  ['ok', 'Оплата надійшла', 'Платіж знайдено за номером замовлення і сумою або підтверджено менеджером'],
+];
+const bankChip = (o) => {
+  const day = o.bank_tx?.length ? ` · ${dt(o.bank_tx[o.bank_tx.length - 1].date).slice(0, 5)}` : '';
+  if (o.bank_state === 'ok') return `<span class="mp-tag ok" title="${esc(o.bank_by ? `Підтвердив: ${o.bank_by}` : 'Знайдено за номером замовлення і сумою')}">✓ надійшло ${uah(o.bank_sum)}${day}</span>`;
+  if (o.bank_state === 'sum') return `<span class="mp-tag warn" title="У призначенні є номер цього замовлення, але сума інша">⚠ прийшло ${uah(o.bank_sum)} замість ${uah(o.total)}</span>`;
+  if (o.bank_state === 'maybe') return `<span class="mp-tag warn" title="Та сама сума й прізвище, але без номера замовлення — підтвердьте в картці">⚠ схожий платіж${day}</span>`;
+  if (o.pay_kind === 'cod' || Number(o.status_group) === 3) return '';
+  return '<span class="mp-tag" title="Серед надходжень Opendatabot платежу з номером цього замовлення немає">у банку не знайдено</span>';
+};
 // Без жодного контакту: не скасоване, без дзвінків, без «Подзвонив» і без повідомлення магазину в чаті.
 const noContact = (o) => Number(o.status_group) !== 3 && !o.called_at && !o.chat_at && !(o.calls && (o.calls.before.n || o.calls.after.n));
 // Плашка дзвінка Binotel у рядку: зелена — розмова, жовта — без відповіді, помаранчева — дзвінків не було.
@@ -106,7 +126,7 @@ async function copyText(text) {
 }
 
 export function createMarketPages({ can }) {
-  const state = { status: '', q: '', from: '', to: '', rv: '', grp: '', cancel: '', sel: '', crm: '', contact: '' };
+  const state = { status: '', q: '', from: '', to: '', rv: '', grp: '', cancel: '', sel: '', crm: '', contact: '', bank: '' };
   const picked = new Set(); // вибрані «Нові» для групового переведення в обробку
   // Бічна панель: згорнуті групи і вузький режим — пам'ятаємо в цьому браузері.
   const pref = {
@@ -120,18 +140,21 @@ export function createMarketPages({ can }) {
 
   async function viewMarket(mp, account = '') {
     // за замовчуванням — останні 30 днів (історія Розетки — десятки тисяч замовлень, «Увесь час» — кнопкою)
-    if (mp !== lastMp) { Object.assign(state, { status: '', q: '', from: addDays(todayKyiv(), -30), to: '', rv: '', grp: '', cancel: '', sel: '', crm: '', contact: '' }); lastMp = mp; }
+    if (mp !== lastMp) { Object.assign(state, { status: '', q: '', from: addDays(todayKyiv(), -30), to: '', rv: '', grp: '', cancel: '', sel: '', crm: '', contact: '', bank: '' }); lastMp = mp; }
     pump++;
     const rz = mp === 'rozetka';
+    const site = mp === 'site';
+    const tels = rz || site; // дзвінки Binotel і позначка «Подзвонив»
+    const contacts = site ? SITE_CONTACTS : CONTACTS;
     const [all, rvSet] = await Promise.all([api('GET', '/api/mp/shops'), rz ? api('GET', '/api/mp/review/settings') : null]);
     const m = all.find((x) => x.key === mp);
     const shops = m.shops;
     const acc = shops.find((s) => String(s.id) === String(account)) || null;
-    const route = { rozetka: 'mprz', prom: 'mpprom', epc: 'mpepc' }[mp];
+    const route = { rozetka: 'mprz', prom: 'mpprom', epc: 'mpepc', site: 'mpsite' }[mp];
     if (!shops.length) {
       main.innerHTML = `<div class="head-row"><h2>${esc(m.title)}</h2></div>
-        <div class="card empty"><div class="big">Магазинів ${esc(m.title)} ще не підключено</div>
-          Додайте магазин у ${can('api') ? '<a href="#/np">Налаштування → Доставка</a>' : '«Налаштування → Доставка» (адміністратор)'} — і його замовлення з'являться тут за кілька хвилин.</div>`;
+        <div class="card empty"><div class="big">${site ? 'Сайт ще не підключено' : `Магазинів ${esc(m.title)} ще не підключено`}</div>
+          ${site ? 'Встановіть плагін і вставте код підключення в' : 'Додайте магазин у'} ${can('api') ? '<a href="#/np">Налаштування → Доставка</a>' : '«Налаштування → Доставка» (адміністратор)'} — і його замовлення з'являться тут за кілька хвилин.</div>`;
       return;
     }
     const total = shops.reduce((a, s) => a + s.orders, 0);
@@ -177,7 +200,7 @@ export function createMarketPages({ can }) {
           <div class="mp3-top"><div class="mp3-title"><h2 id="mpTitle">${esc(m.title)}</h2><span id="mpTotal" class="muted"></span></div>
           <div class="mp3-tools">
             <label class="mp3-search"><span class="sr-only">Пошук</span>${ico('search', 16)}<input id="mpQ" type="search" placeholder="№ замовлення, клієнт, телефон або ТТН" value="${esc(state.q)}"></label>
-            <div class="mp3-seg" role="group" aria-label="Період">${PERIODS.filter(([k]) => k !== '365' || mp === 'rozetka').map(([k, t]) => `<button type="button" data-per="${k}">${t}</button>`).join('')}</div>
+            <div class="mp3-seg" role="group" aria-label="Період">${PERIODS.filter(([k]) => k !== '365' || tels).map(([k, t]) => `<button type="button" data-per="${k}">${t}</button>`).join('')}</div>
             <label class="small muted mp3-date">з <input type="date" id="mpFrom" value="${esc(state.from)}"></label>
             <label class="small muted mp3-date">по <input type="date" id="mpTo" value="${esc(state.to)}"></label>
           </div></div>
@@ -188,14 +211,16 @@ export function createMarketPages({ can }) {
             ${can('market.edit') ? '<button class="btn sm" id="mpCrmFind" title="Знайти в LP-CRM замовлення Розетки, внесені туди не через сервіс (вручну), за обраний період: за ТТН — прив\'язуються одразу, за телефоном — пропозиції. Статуси LP-CRM: від «Новый» до «Завершено», а також відмови на пошті й повернення на склад">Знайти в LP-CRM…</button>' : ''}</div>` : ''}
           ${rz ? `<div id="mpRvBox"><div class="f-chips" style="align-items:center"><span class="small muted">Відгуки:</span><span id="mpRv" class="f-chips"></span>
             ${can('api') ? '<button class="btn sm" id="mpRvSet">Текст нагадування</button>' : ''}</div><div id="mpRvStats" class="small muted"></div></div>` : ''}
-          ${rz ? `<div class="mp3-contact"><div class="f-chips" id="mpContact" style="align-items:center"><span class="small muted">📞 Контакт з покупцем:</span>
-            ${CONTACTS.map(([k, t, tip]) => `<button class="chip${k === 'none' ? ' chip-urgent' : ''} ${state.contact === k ? 'on' : ''}" data-contact="${k}" title="${esc(tip)}">${t}<span data-contactn="${k}"></span></button>`).join('')}</div>
+          ${site ? `<div class="f-chips" id="mpBank" style="align-items:center"><span class="small muted">Оплата в банку:</span>
+            ${BANKS.map(([k, t, tip]) => `<button class="chip ${state.bank === k ? 'on' : ''}" data-bank="${k}" title="${esc(tip)}">${t}<span data-bankn="${k}"></span></button>`).join('')}<span class="small muted" id="mpOdbOff"></span></div>` : ''}
+          ${tels ? `<div class="mp3-contact"><div class="f-chips" id="mpContact" style="align-items:center"><span class="small muted">📞 Контакт з покупцем:</span>
+            ${contacts.map(([k, t, tip]) => `<button class="chip${k === 'none' ? ' chip-urgent' : ''} ${state.contact === k ? 'on' : ''}" data-contact="${k}" title="${esc(tip)}">${t}<span data-contactn="${k}"></span></button>`).join('')}</div>
             <div class="mp3-legend small muted">${BINOTEL} Binotel (30 днів до й після):
             <span class="mp3-call ok">розмова</span><span class="mp3-call miss">без відповіді</span><span class="mp3-call no">без дзвінка</span>
-            <span class="mp3-call chat">💬 чат</span><span class="mp3-call nochat">💬 без чату</span></div></div>` : ''}
+            ${rz ? '<span class="mp3-call chat">💬 чат</span><span class="mp3-call nochat">💬 без чату</span>' : ''}</div></div>` : ''}
         </div>
         <div id="mpBulk"></div>
-        <div id="mpList" class="mp3-list${rz ? ' rz' : ''}"><div class="mp-empty"><span class="spinner"></span> Завантажую…</div></div>
+        <div id="mpList" class="mp3-list${rz ? ' rz' : site ? ' site' : ''}"><div class="mp-empty"><span class="spinner"></span> Завантажую…</div></div>
       </section>
       </div>
       <div class="mp3-back" id="mpBack" hidden></div>
@@ -249,7 +274,7 @@ export function createMarketPages({ can }) {
     const cp = (v, what = 'Скопійовано') => (v ? `<button type="button" class="mp-cp" data-copy="${esc(v)}" data-what="${esc(what)}" title="Скопіювати" aria-label="Скопіювати: ${esc(what)}">⧉</button>` : '');
     const payTag = (o) => {
       if (!o.pay_type && !o.pay_status) return '';
-      return o.paid ? `<span class="mp-tag ok" title="${esc(o.pay_type)}">✓ Оплачено${o.pay_type ? ` · ${esc(o.pay_type)}` : ''}</span>`
+      return o.paid ? `<span class="mp-tag ok" title="${esc(o.pay_type)}">${site ? 'Оплачено на сайті' : '✓ Оплачено'}${o.pay_type ? ` · ${esc(o.pay_type)}` : ''}</span>`
         : `<span class="mp-tag${/карт|google|apple|pay|онлайн|кредит|частин/i.test(o.pay_type) ? ' warn' : ''}">${esc(o.pay_type || '')}${o.pay_status ? ` · ${esc(o.pay_status)}` : ''}</span>`;
     };
     const dupLine = (x) => `№${x.number} · ${dt(x.created_at)} · ${x.status_name || x.status} · ${uah(x.total)}${x.paid ? ' · оплачено' : x.pay_type ? ` · ${x.pay_type}` : ''}${many || x.account_id !== undefined ? ` · ${name.get(x.account_id) || ''}` : ''}`;
@@ -283,18 +308,18 @@ export function createMarketPages({ can }) {
           <span class="mp3-c mp3-no"><span class="num">${esc(o.number)}${cp(o.number, 'Номер замовлення')}</span><span class="muted small ell">${esc(hm(o.created_at))}${many ? ` · ${esc(name.get(o.account_id) || '')}` : ''}</span></span>
           <span class="mp3-c"><span class="ell" style="font-weight:500">${it ? esc(it.name) : '—'}${it ? cp(it.name, 'Назва товару') : ''}</span><span class="muted small ell">${it?.qty > 1 ? `× ${it.qty} · ` : ''}${o.items.length > 1 ? `+${o.items.length - 1} товар · ` : ''}${it?.id ? `код ${esc(it.id)}${cp(it.id, 'Код товару')}` : ''}</span></span>
           <span class="mp3-c"><span class="ell">${esc(o.customer || '—')}${o.customer ? cp(o.customer, 'ПІБ') : ''} ${dupTag(o)}</span><span class="muted small ell">${ph ? `${telLink(ph)}${cp(ph, 'Телефон')} · ` : ''}${esc(o.delivery || '')}${o.ttn ? ` · ТТН ${esc(o.ttn)}${cp(o.ttn, 'ТТН')}` : ''}</span></span>
-          ${crm}<span class="mp3-c mp3-tags">${payTag(o)}${o.called_at ? `<span class="mp-tag ok" title="${esc(fmtDateTime(o.called_at))}">подзвонив${o.called_by ? ` · ${esc(o.called_by)}` : ''}</span>` : ''}</span>
+          ${crm}<span class="mp3-c mp3-tags">${payTag(o)}${o.called_at ? `<span class="mp-tag ok" title="${esc(fmtDateTime(o.called_at))}">подзвонив${o.called_by ? ` · ${esc(o.called_by)}` : ''}</span>` : ''}${site ? bankChip(o) : ''}</span>
           ${rz ? `<span class="mp3-c mp3-rv small" data-rvcell="${esc(keyOf(o))}">${rvCol(o)}</span>` : ''}
           <span class="mp3-st"><span class="mp3-dot" style="background:${stColor(o)}"></span>${status}</span>
-          ${rz ? `<span class="mp3-calls">${callChip(o)}${chatChip(o)}</span>` : ''}
+          ${tels ? `<span class="mp3-calls">${callChip(o)}${rz ? chatChip(o) : ''}</span>` : ''}
           <span class="mp3-sum${Number(o.status_group) === 3 ? ' x' : ''}">${uah(o.total)}${cp(String(o.total), 'Сума')}</span>
         </div>`;
     };
     const dayLabel = (day) => { const t = todayKyiv(); return day === t ? 'Сьогодні' : day === addDays(t, -1) ? 'Вчора' : dDay(day); };
     const dayHead = (day, rows) => {
       const sum = rows.reduce((a, o) => a + (Number(o.total) || 0), 0);
-      const nocall = rz ? rows.filter(noContact).length : 0;
-      return `<div class="mp3-day"><b>${esc(dayLabel(day))}</b><span class="muted">${rows.length} замовл. · ${uah(sum)}</span>${nocall ? `<span class="muted" style="margin-left:auto" title="Ні дзвінка Binotel, ні позначки «Подзвонив», ні повідомлення магазину в чаті Розетки (скасовані не враховано)">без дзвінка і без чату ${nocall}</span>` : ''}</div>`;
+      const nocall = tels ? rows.filter(noContact).length : 0;
+      return `<div class="mp3-day"><b>${esc(dayLabel(day))}</b><span class="muted">${rows.length} замовл. · ${uah(sum)}</span>${nocall ? `<span class="muted" style="margin-left:auto" title="Ні дзвінка Binotel, ні позначки «Подзвонив», ${rz ? 'ні повідомлення магазину в чаті Розетки ' : ''}(скасовані не враховано)">без дзвінка${rz ? ' і без чату' : ''} ${nocall}</span>` : ''}</div>`;
     };
     let lastDay = '';
     const listHtml = (rows, cont = false) => {
@@ -317,7 +342,7 @@ export function createMarketPages({ can }) {
       offset = more ? offset + 300 : 0;
       const qs = new URLSearchParams({ mp, offset: String(offset), ...(acc ? { account: acc.id } : {}), ...(state.status ? { status: state.status } : {}),
         ...(state.q ? { q: state.q } : {}), ...(state.from ? { from: state.from } : {}), ...(state.to ? { to: state.to } : {}), ...(state.rv ? { rv: state.rv } : {}),
-        ...(state.grp ? { grp: state.grp } : {}), ...(state.cancel ? { cancel: state.cancel } : {}), ...(state.crm ? { crm: state.crm } : {}), ...(state.contact ? { contact: state.contact } : {}) });
+        ...(state.grp ? { grp: state.grp } : {}), ...(state.cancel ? { cancel: state.cancel } : {}), ...(state.crm ? { crm: state.crm } : {}), ...(state.contact ? { contact: state.contact } : {}), ...(state.bank ? { bank: state.bank } : {}) });
       const d = await api('GET', `/api/mp/orders?${qs}`);
       renderNav(d);
       // підстатуси: у групі Розетки — лише її статуси; Prom і Епіцентр — статуси в бічній панелі
@@ -340,12 +365,14 @@ export function createMarketPages({ can }) {
       // лічильники фільтрів «Контакт з покупцем» і LP-CRM — за обраний період (за «увесь час» не рахуємо)
       const setN = (attr, m) => $$(`[${attr}]`).forEach((el) => { const v = m?.[el.getAttribute(attr)]; el.textContent = v === undefined ? '' : ` · ${v}`; });
       setN('data-contactn', d.contact ? { '': d.contact.all, none: d.contact.none, call: d.contact.call, chat: d.contact.chat } : null);
+      setN('data-bankn', d.bank ? { '': d.bank.all, no: d.bank.no, check: d.bank.check, ok: d.bank.ok } : null);
+      if ($('#mpOdbOff')) $('#mpOdbOff').textContent = d.odb === false ? 'Opendatabot не підключено — платежів не видно' : '';
       setN('data-crmn', d.crm ? { '': d.crm.all, no: d.crm.no, yes: d.crm.yes } : null);
       $$('[data-contact]').forEach((b) => b.classList.toggle('on', b.dataset.contact === state.contact));
       const tot = d.total || { n: 0, sum: 0 };
       $('#mpTotal').innerHTML = tot.n ? `${tot.n} замовл. · ${uah(tot.sum)}` : '';
       $$('[data-per]').forEach((b) => b.classList.toggle('on', (b.dataset.per ? addDays(todayKyiv(), -Number(b.dataset.per)) : '') === state.from && !state.to));
-      $('#mpTitle').textContent = rz && state.contact ? CONTACTS.find(([k]) => k === state.contact)[3] : rz ? (state.grp === 'recall' ? 'Передзвонити' : state.grp === 'success' && state.rv === 'ask' ? 'Відгуки: можна нагадати' : GROUPS.find(([k]) => k === state.grp)?.[1] || 'Усі замовлення') : (d.statuses.find((x) => x.status === state.status)?.status_name || 'Усі замовлення');
+      $('#mpTitle').textContent = tels && state.contact ? contacts.find(([k]) => k === state.contact)[3] : rz ? (state.grp === 'recall' ? 'Передзвонити' : state.grp === 'success' && state.rv === 'ask' ? 'Відгуки: можна нагадати' : GROUPS.find(([k]) => k === state.grp)?.[1] || 'Усі замовлення') : (d.statuses.find((x) => x.status === state.status)?.status_name || 'Усі замовлення');
       const moreBtn = d.more ? '<div class="mp-more"><button class="btn sm" id="mpMore">Показати ще</button></div>' : '';
       if (more) {
         $('#mpMore')?.parentElement.insertAdjacentHTML('beforebegin', listHtml(d.rows, true));
@@ -595,7 +622,7 @@ export function createMarketPages({ can }) {
       $$('#mpList .mp3-r.on').forEach((x) => x.classList.remove('on'));
     }
     // Увесь текст замовлення одним блоком — для LP-CRM чи месенджера.
-    const allText = (o) => [`Замовлення Розетки №${o.number} від ${dt(o.created_at)} (${name.get(o.account_id) || ''})`, `Покупець: ${o.customer || '—'}, ${intlPhone(o.phone)}`,
+    const allText = (o) => [`Замовлення ${rz ? 'Розетки' : site ? 'сайту' : esc(m.title)} №${o.number} від ${dt(o.created_at)} (${name.get(o.account_id) || ''})`, `Покупець: ${o.customer || '—'}, ${intlPhone(o.phone)}`,
       o.recipient ? `Отримувач: ${o.recipient}${o.recipient_phone ? `, ${intlPhone(o.recipient_phone)}` : ''}` : '', `Доставка: ${o.delivery || '—'}${o.address ? `, ${o.address}` : ''}${o.ttn ? `, ТТН ${o.ttn}` : ''}`,
       o.pay_type ? `Оплата: ${o.pay_type}${o.paid ? ' (оплачено)' : o.pay_status ? ` (${o.pay_status})` : ''}` : '',
       ...o.items.map((it) => `• ${it.name}${it.id ? ` (код ${it.id})` : ''} × ${it.qty || 1} — ${uah((it.price || 0) * (it.qty || 1))}`), `Разом: ${uah(o.total)}`, o.comment ? `Коментар покупця: ${o.comment}` : '']
@@ -609,7 +636,7 @@ export function createMarketPages({ can }) {
       $('#mpBack').onclick = closeDetail;
       const ph = intlPhone(o.phone);
       const nocall = o.calls && !o.calls.before.n && !o.calls.after.n;
-      const calledBtn = rz && can('market.edit') ? `<button type="button" class="btn sm" id="mpDCalled">${o.called_at ? 'Зняти відмітку «Подзвонив»' : 'Відмітити: подзвонив'}</button>` : '';
+      const calledBtn = tels && can('market.edit') ? `<button type="button" class="btn sm" id="mpDCalled">${o.called_at ? 'Зняти відмітку «Подзвонив»' : 'Відмітити: подзвонив'}</button>` : '';
       const items = o.items.map((it) => `<div class="mp3-good">${it.photo ? `<img class="mp3-thumb" src="${esc(it.photo)}" alt="" loading="lazy">` : '<span class="mp3-thumb"></span>'}<div class="mp3-c"><span>${esc(it.name)}${cp(it.name, 'Назва товару')}</span><span class="small muted">${it.id ? `код ${esc(it.id)}${cp(it.id, 'Код товару')}` : ''}${it.article ? ` · артикул ${esc(it.article)}` : ''}</span></div><b class="mp3-goodsum">${it.qty > 1 ? `${it.qty} × ` : ''}${uah(it.price || 0)}</b></div>`).join('') || '<div class="muted">—</div>';
       const wait = rz && String(o.status) === '1' && Number(o.status_group) !== 3 ? ` ${waitOf(o)}` : '';
       box.innerHTML = `<div class="mp-d-head mp3-dh">
@@ -617,10 +644,10 @@ export function createMarketPages({ can }) {
             <div class="small muted">${esc(dt(o.created_at))} · ${esc(name.get(o.account_id) || '')}${o.changed_at ? ` · змінено ${esc(dt(o.changed_at))}` : ''}</div></div>
             <button type="button" class="btn sm" id="mpDPrev" aria-label="Попереднє замовлення (стрілка вгору)">↑</button><button type="button" class="btn sm" id="mpDNext" aria-label="Наступне замовлення (стрілка вниз)">↓</button>
             <button type="button" class="btn sm" id="mpDClose" aria-label="Закрити картку (Esc)">✕</button></div>
-          <div class="mp3-dh-row">${rz && can('market.edit') && String(o.status) === '1' && Number(o.status_group) !== 3 ? '<button type="button" class="btn sm primary" id="mpDTake" title="Статус у Розетці зміниться на «Обробляється менеджером»">Взяти в обробку</button>' : ''}${ph ? `<a class="btn sm" href="tel:${esc(ph)}">${BINOTEL} Подзвонити</a>` : ''}<button type="button" class="btn sm" id="mpDCopyAll">Скопіювати все</button>
+          <div class="mp3-dh-row">${rz && can('market.edit') && String(o.status) === '1' && Number(o.status_group) !== 3 ? '<button type="button" class="btn sm primary" id="mpDTake" title="Статус у Розетці зміниться на «Обробляється менеджером»">Взяти в обробку</button>' : ''}${ph ? `<a class="btn sm" href="tel:${esc(ph)}">${BINOTEL} Подзвонити</a>` : ''}<button type="button" class="btn sm" id="mpDCopyAll">Скопіювати все</button>${site && o.url ? `<a class="btn sm" href="${esc(o.url)}" target="_blank" rel="noopener">Відкрити на сайті ↗</a>` : ''}
             ${canCancel(o) ? '<button type="button" class="btn sm danger" id="mpDCancel" style="margin-left:auto">Скасувати…</button>' : ''}</div></div>
         <div class="mp-d-body">
-          ${rz && o.calls ? `<div class="mp-box mp-wide-box${nocall && !o.called_at ? ' mp3-nocall' : ''}"><div class="mp-cap">${BINOTEL} Дзвінки Binotel</div>
+          ${tels && o.calls ? `<div class="mp-box mp-wide-box${nocall && !o.called_at ? ' mp3-nocall' : ''}"><div class="mp-cap">${BINOTEL} Дзвінки Binotel</div>
             ${nocall ? `<div><b>Дзвінків із цим номером не було</b></div><div class="small muted">За 30 днів до замовлення й після, номер ${esc(ph)}</div>` : ''}
             <div id="mpDCalls" class="small muted"><span class="spinner"></span></div>
             ${o.called_at ? `<div class="small" style="margin-top:6px">✓ Подзвонив${o.called_by ? ` ${esc(o.called_by)}` : ''} · ${esc(fmtDateTime(o.called_at))}</div>` : ''}
@@ -629,8 +656,9 @@ export function createMarketPages({ can }) {
             ${ph ? `<div style="margin-top:2px">${telLink(ph)}${cp(ph, 'Телефон')}</div>` : ''}
             ${o.recipient ? `<div class="small" style="margin-top:4px"><span class="muted">Отримувач:</span> ${esc(o.recipient)}${cp(o.recipient, 'ПІБ отримувача')}${o.recipient_phone ? ` · ${telLink(intlPhone(o.recipient_phone))}${cp(intlPhone(o.recipient_phone), 'Телефон отримувача')}` : ''}</div>` : ''}</div>
           <div class="mp-box"><div class="mp-cap">Доставка</div><b>${esc(o.delivery || '—')}</b>${o.address ? `<div class="small">${esc(o.address)}${cp(o.address, 'Адресу')}</div>` : ''}${o.ttn ? `<div class="small">ТТН <b>${esc(o.ttn)}</b>${cp(o.ttn, 'ТТН')}</div>${rz ? `<div style="margin-top:6px"><a class="btn sm" target="_blank" rel="noopener" href="/api/mp/ttn/label?${new URLSearchParams({ account: o.account_id, id: o.id })}">🖨 ТТН / наліпка</a></div>` : ''}`
-              : `<div class="small muted">ТТН ще не створено</div>${rz && can('market.edit') && Number(o.status_group) === 1 ? '<div style="margin-top:6px"><button type="button" class="btn sm primary" id="mpDTtn">Створити ТТН</button></div>' : ''}`}</div>
-          ${rz ? `<div class="mp-box"><div class="mp-cap">Оплата</div><b>${esc(o.pay_type || '—')}</b><div class="small ${o.paid ? '' : 'muted'}">${o.paid ? '<b style="color:var(--ok)">✓ Оплачено</b>' : esc(o.pay_status || (o.pay_type ? 'не оплачено' : 'ще не отримано з Розетки'))}</div><div style="margin-top:4px"><b>${uah(o.total)}</b>${cp(String(o.total), 'Сума')}</div></div>` : ''}
+              : `${site ? '' : '<div class="small muted">ТТН ще не створено</div>'}${rz && can('market.edit') && Number(o.status_group) === 1 ? '<div style="margin-top:6px"><button type="button" class="btn sm primary" id="mpDTtn">Створити ТТН</button></div>' : ''}`}</div>
+          ${tels ? `<div class="mp-box"><div class="mp-cap">${site ? 'Оплата: спосіб' : 'Оплата'}</div><b>${esc(o.pay_type || '—')}</b><div class="small ${o.paid ? '' : 'muted'}">${site ? esc(o.pay_status || 'на сайті не позначено оплаченим') : o.paid ? '<b style="color:var(--ok)">✓ Оплачено</b>' : esc(o.pay_status || (o.pay_type ? 'не оплачено' : 'ще не отримано з Розетки'))}</div><div style="margin-top:4px"><b>${uah(o.total)}</b>${cp(String(o.total), 'Сума')}</div></div>` : ''}
+          ${site ? `<div class="mp-box mp-wide-box"><div class="mp-cap">Оплата в банку (Opendatabot)</div><div id="mpDBank" class="small">${bankChip(o) || '<span class="muted">Оплата при отриманні — платежу від покупця в банку не чекаємо</span>'} <span class="spinner"></span></div></div>` : ''}
           ${rz ? `<div class="mp-box mp3-crm" id="mpDCrm"><div class="mp-cap">LP-CRM</div>${crmBox(o)}</div>` : ''}
           ${o.dups?.length || o.dup_of ? `<div class="mp-box mp-wide-box"><div class="mp-cap">Інші замовлення цього покупця</div>
             ${o.dup_of ? `<div class="small" style="margin-bottom:6px">Розетка позначила це замовлення дублем №${esc(o.dup_of)}${cp(o.dup_of, 'Номер')}</div>` : ''}
@@ -652,7 +680,7 @@ export function createMarketPages({ can }) {
       $('#mpDCopyAll').onclick = async () => { if (await copyText(allText(o))) toast('Замовлення скопійовано'); };
       if ($('#mpDTtn')) $('#mpDTtn').onclick = () => createTtn(o, { done: (r) => { o.ttn = r.ttn; load(); showDetail(o); } });
       if ($('#mpDCalled')) $('#mpDCalled').onclick = async () => {
-        try { Object.assign(o, await api('POST', '/api/mp/called', { account: o.account_id, id: o.id, undo: Boolean(o.called_at) })); toast(o.called_at ? 'Відмічено: подзвонив' : 'Відмітку знято'); showDetail(o); load(); }
+        try { Object.assign(o, await api('POST', '/api/mp/called', { mp, account: o.account_id, id: o.id, undo: Boolean(o.called_at) })); toast(o.called_at ? 'Відмічено: подзвонив' : 'Відмітку знято'); showDetail(o); load(); }
         catch (er) { toast(er.message, true); }
       };
       if ($('#mpDTake')) $('#mpDTake').onclick = () => moveToWork([keyOf(o)]);
@@ -663,6 +691,7 @@ export function createMarketPages({ can }) {
       if ($('#mpDCancelUnpaid')) $('#mpDCancelUnpaid').onclick = () => cancelModal(o.dups.filter((x) => cancelIn(x, o) && !x.paid).map((x) => ({ key: `${x.account_id}:${x.id}`, number: x.number })), 31, o.account_id);
       $$('[data-copy]', box).forEach((b) => (b.onclick = async () => { if (await copyText(b.dataset.copy)) toast(`${b.dataset.what} скопійовано`); }));
       $$('[data-rvask]', box).forEach((b) => (b.onclick = () => askModal(byKey.get(b.dataset.rvask))));
+      if (site) loadBank(o);
       if ($('#mpDCalls')) {
         const key = state.sel;
         try {
@@ -673,6 +702,40 @@ export function createMarketPages({ can }) {
             : '';
         } catch (er) { if ($('#mpDCalls')) $('#mpDCalls').textContent = er.message; }
       }
+    }
+
+    // ---------- сайт iHunt: платежі замовлення (знайдені й схожі) ----------
+    async function loadBank(o) {
+      const key = state.sel;
+      const show = (r) => {
+        const box = $('#mpDBank');
+        if (state.sel !== key || !box) return;
+        const edit = can('market.edit') && can('docs.edit') && !r.limited;
+        const line = (t, btns) => `<div class="mp-dup"><span><b>${uah(t.amount)}</b> · ${esc(dt(t.date).replace('T', ' '))}${t.payer_name ? ` · ${esc(t.payer_name)}` : ''}${t.account ? ` <span class="muted">на ${esc(t.account)}</span>` : ''}${t.purpose ? `<div class="muted">${esc(t.purpose)}</div>` : ''}</span>${edit ? `<span class="btn-row" style="margin-left:auto">${btns}</span>` : ''}</div>`;
+        const yes = (t) => `<button type="button" class="btn sm primary" data-bankyes="${esc(t.id)}">Це оплата замовлення</button>`;
+        const no = (t) => `<button type="button" class="btn sm" data-bankno="${esc(t.id)}">Не той платіж</button>`;
+        const head = r.state === 'ok' ? `<b style="color:var(--ok)">✓ Оплата надійшла: ${uah(o.bank_sum)}</b>${r.by ? ` <span class="muted">підтвердив ${esc(r.by)}</span>` : ''}`
+          : r.state === 'sum' ? `<b>⚠ Прийшло ${uah(o.bank_sum)} замість ${uah(o.total)}</b> — у призначенні є номер замовлення. Перевірте суму.`
+            : r.state === 'maybe' ? '<b>⚠ Схожий платіж</b>: та сама сума й прізвище, але без номера замовлення.'
+              : r.connected === false ? '<span class="muted">Opendatabot не підключено — платежів не видно.</span>'
+                : o.pay_kind === 'cod' ? '<span class="muted">Оплата при отриманні — платежу від покупця в банку не чекаємо.</span>'
+                  : `<span class="muted">Платежу з номером ${esc(o.number)} серед надходжень немає.${o.pay_kind === 'online' ? ' Платіжний сервіс може перераховувати кілька оплат однією сумою — тоді звіряйте в його кабінеті.' : ''}</span>`;
+        box.innerHTML = `${head}${r.tx.map((t) => line(t, `${r.state === 'ok' ? '' : yes(t)}${no(t)}`)).join('')}
+          ${r.similar.length ? `<div class="muted" style="margin-top:8px">Платежі на таку саму суму від дня замовлення:</div>${r.similar.map((t) => line(t, yes(t))).join('')}` : ''}`;
+        const put = async (tx, extra) => {
+          try {
+            const x = await api('PUT', '/api/mp/site/pay', { account: o.account_id, id: o.id, tx, ...extra });
+            Object.assign(o, x.row);
+            toast(extra.no ? 'Платіж відв\'язано' : 'Оплату підтверджено');
+            show(x);
+            load();
+          } catch (er) { toast(er.message, true); }
+        };
+        $$('[data-bankyes]', box).forEach((b) => (b.onclick = () => put(b.dataset.bankyes, {})));
+        $$('[data-bankno]', box).forEach((b) => (b.onclick = () => put(b.dataset.bankno, { no: true })));
+      };
+      try { show(await api('GET', `/api/mp/site/pay?${new URLSearchParams({ account: o.account_id, id: o.id })}`)); }
+      catch (er) { if (state.sel === key && $('#mpDBank')) $('#mpDBank').textContent = er.message; }
     }
 
     // ---------- нагадування про відгук ----------
@@ -775,6 +838,7 @@ export function createMarketPages({ can }) {
       };
     };
     $$('[data-contact]').forEach((b) => (b.onclick = () => { state.contact = b.dataset.contact; load(); }));
+    $$('[data-bank]').forEach((b) => (b.onclick = () => { state.bank = b.dataset.bank; $$('[data-bank]').forEach((x) => x.classList.toggle('on', x === b)); load(); }));
     $$('[data-crmf]').forEach((b) => (b.onclick = () => { state.crm = b.dataset.crmf; $$('[data-crmf]').forEach((x) => x.classList.toggle('on', x === b)); load(); }));
     // Знайти в LP-CRM замовлення, внесені туди не через сервіс: за обраний період (як фільтр списку), порціями по 150.
     if ($('#mpCrmFind')) $('#mpCrmFind').onclick = () => {

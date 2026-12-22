@@ -122,7 +122,7 @@ assert.ok(!/last_id=/.test(promCall), 'новий прохід — з першо
 
 // ---------- сторінка: магазини, замовлення, фільтри ----------
 const shops = (await req('GET', '/api/mp/shops')).j;
-assert.deepEqual(shops.map((m) => m.key), ['rozetka', 'prom', 'epc']);
+assert.deepEqual(shops.map((m) => m.key), ['rozetka', 'prom', 'epc', 'site']);
 const rz = shops.find((m) => m.key === 'rozetka').shops;
 assert.deepEqual(rz.map((s) => [s.name, s.orders, s.active]), [['OneDay', 0, false], ['Ековент', 2, true]]);
 let o = (await req('GET', '/api/mp/orders?mp=rozetka')).j;
