@@ -95,6 +95,7 @@ const SECTIONS = [
     { id: 'mprz', label: 'Розетка' },
     { id: 'mpprom', label: 'Prom' },
     { id: 'mpepc', label: 'Епіцентр' },
+    { id: 'mpsite', label: 'Сайт iHunt' },
     { id: 'mpinbox', label: 'Покупці' },
     { id: 'mpads', label: 'Реклама' },
     { id: 'mpepcads', label: 'Реклама Епіцентру' },
@@ -128,7 +129,7 @@ const SECTIONS = [
     { id: 'nsettings', label: 'Налаштування накладних' },
     { id: 'invfops', label: 'ФОПи рахунків' },
     { id: 'rsettings', label: 'Налаштування рахунків' },
-    { id: 'np', label: 'Доставка: НП, Розетка, Prom, Епіцентр', perm: 'api' },
+    { id: 'np', label: 'Доставка: НП, Розетка, Prom, Епіцентр, сайт', perm: 'api' },
     { id: 'rzsettings', label: 'Налаштування Розетки', perm: 'api' },
     { id: 'users', label: 'Користувачі', perm: 'people' },
     { id: 'errors', label: 'Журнал помилок', perm: 'users' },
@@ -418,6 +419,7 @@ const routes = {
   mprz: (id) => viewMarket('rozetka', id),
   mpprom: (id) => viewMarket('prom', id),
   mpepc: (id) => viewMarket('epc', id),
+  mpsite: (id) => viewMarket('site', id),
   mpset: (tab) => viewMpSettings(tab),
   mpads: (id) => viewMpAds(id),
   mpinbox: (kind) => MPINBOX.viewInbox(kind),
@@ -466,7 +468,7 @@ async function route() {
   document.body.classList.toggle('an-mode', sec.id === 'an');
   // Лише перегляд (напр., B2B для менеджера): кнопки змін сховані, сервер зміни й так не прийме.
   main.classList.toggle('ro', Boolean(sec.edit && can(sec.perm) && !can(sec.edit)));
-  main.classList.toggle('mp-wide', ['mprz', 'mpprom', 'mpepc', 'mpads', 'mpepcads', 'mpinbox'].includes(name)); // маркетплейси — на всю ширину, як кабінет Розетки
+  main.classList.toggle('mp-wide', ['mprz', 'mpprom', 'mpepc', 'mpsite', 'mpads', 'mpepcads', 'mpinbox'].includes(name)); // маркетплейси — на всю ширину, як кабінет Розетки
   renderNav(name);
   // На телефоні меню гортається вбік — активний пункт має бути видно
   for (const a of $$('.main-tabs a.active, .subnav a.active')) a.scrollIntoView({ block: 'nearest', inline: 'center' });
