@@ -14,7 +14,7 @@ const KINDS = [
 ];
 const KIND = Object.fromEntries(KINDS.map((x) => [x.k, x]));
 const FILTERS = [['wait', 'Без відповіді'], ['asked', 'Запит до ШІ'], ['ai', 'Є чернетка ШІ'], ['human', 'Потрібна людина'], ['done', 'Відповіли'], ['all', 'Усі']];
-const FLAG_UA = { contacts: 'є контакти чи посилання — Розетка не пропустить', discount: 'знижка', return: 'повернення', damage: 'пошкодження', complaint: 'скарга', unknown: 'немає даних у картці' };
+const FLAG_UA = { contacts: 'є контакти чи стороннє посилання — Розетка не пропустить', discount: 'знижка', return: 'повернення', damage: 'пошкодження', complaint: 'скарга', unknown: 'немає даних у картці' };
 // статуси відгуків / питань Розетки — людською мовою (опубліковані не показуємо)
 const RZ_ST = { active: '', auto_activated: '', unapproved: 'на модерації Розетки', postponed: 'відкладено Розеткою', locked: 'заблоковано Розеткою', locked_by_word: 'заблоковано Розеткою',
   locked_by_complaint: 'заблоковано за скаргою', locked_by_complaint_auto: 'заблоковано за скаргою', locked_by_ip: 'заблоковано Розеткою', new: 'новий', waits_for_approve: 'на модерації Розетки', locked_by_badwords: 'заблоковано Розеткою' };
@@ -27,8 +27,10 @@ const waitTxt = (at) => {
   if (!Number.isFinite(min) || min < 0) return '';
   return min < 60 ? `${min} хв` : min < 1440 ? `${Math.floor(min / 60)} год ${min % 60} хв` : `${Math.floor(min / 1440)} дн`;
 };
-// Розетка не пропускає контакти (номер ТТН — можна) — та сама перевірка, що на сервері.
+// Розетка не пропускає контакти й сторонні посилання (номер ТТН і посилання на товари Розетки — можна) — та сама перевірка, що на сервері.
 const FORBIDDEN = /(https?:\/\/|www\.|t\.me\/|viber:|[\w.+-]+@[\w-]+\.[a-z]{2,}|@[a-z0-9_]{3,}|\b[a-z0-9-]+\.(com|ua|net|org|me|shop|store|info)\b|(?<!\d)(\+?38[\s-]?)?\(?0\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d))/i;
+const RZ_LINK = /(?<![\w@./-])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*rozetka\.com\.ua(?![\w-]|\.\w)(?:[/?#]\S*)?/gi;
+const forbidden = (text) => FORBIDDEN.test(String(text || '').replace(RZ_LINK, ' '));
 
 export function createMpInboxPage({ can }) {
   const state = { kind: 'question', f: 'wait', q: '', account: '', sel: '' };
@@ -235,8 +237,8 @@ export function createMpInboxPage({ can }) {
     rzWho(r.account).then((h) => { if ($('#ibWho')) { $('#ibWho').innerHTML = h; wireRzWho(det); } }).catch(() => {});
     const check = () => {
       const v = $('#ibText').value;
-      const bad = r.kind !== 'support' && FORBIDDEN.test(v);
-      $('#ibChk').innerHTML = bad ? '<span class="ib-tag bad">⚑ Приберіть посилання, телефони чи e-mail — Розетка таку відповідь не пропустить</span>'
+      const bad = r.kind !== 'support' && forbidden(v);
+      $('#ibChk').innerHTML = bad ? '<span class="ib-tag bad">⚑ Приберіть телефони, e-mail чи сторонні посилання — Розетка таку відповідь не пропустить (посилання на товари Розетки — можна)</span>'
         : v.trim() ? `<span class="muted">${v.length} символів${K.pub ? ' · Розетка перевіряє відповідь на модерації' : ''}</span>` : '';
       $('#ibSend').disabled = bad || !v.trim();
     };
@@ -256,8 +258,8 @@ export function createMpInboxPage({ can }) {
     }
     $('#ibSend').onclick = (e) => send(e.target, $('#ibText').value.trim());
     if ($('#ibOk')) {
-      const bad = r.kind !== 'support' && FORBIDDEN.test(ai.text);
-      if (bad) { $('#ibOk').disabled = true; $('#ibOkChk').innerHTML = '<span class="ib-tag bad">⚑ У чернетці є посилання, телефон чи e-mail — натисніть «Змінити» і приберіть</span>'; }
+      const bad = r.kind !== 'support' && forbidden(ai.text);
+      if (bad) { $('#ibOk').disabled = true; $('#ibOkChk').innerHTML = '<span class="ib-tag bad">⚑ У чернетці є телефон, e-mail чи стороннє посилання — натисніть «Змінити» і приберіть</span>'; }
       $('#ibOk').onclick = (e) => send(e.target, ai.text.trim());
       $('#ibUse').onclick = () => {
         const t = $('#ibText');

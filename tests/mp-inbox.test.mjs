@@ -7,7 +7,7 @@ import { openDb } from '../src/core/db-node.js';
 import { migrate } from '../src/migrate.js';
 import { createApp } from '../src/app.js';
 import { writeBlocked } from '../src/modules/mcp/index.js';
-import { INBOX_FORBIDDEN } from '../src/modules/market/inbox.js';
+import { INBOX_FORBIDDEN, inboxForbidden } from '../src/modules/market/inbox.js';
 
 const db = openDb(':memory:');
 await migrate(db);
@@ -123,8 +123,9 @@ let s = await call('POST', '/api/mp/inbox/send', { account: 1, kind: 'order', id
 assert.equal(s.status, 200, JSON.stringify(s.j));
 assert.deepEqual([s.j.state, s.j.sent.ai], ['done', 1], 'порада без змін');
 assert.deepEqual(posted.at(-1), { path: '/messages/create', body: { chat_id: 501, receiver_id: 777, order_id: 910492503, body: 'Добрий день! ТТН 20451000000001, посилка поїде сьогодні.', sendEmailUser: 1 } });
-s = await call('POST', '/api/mp/inbox/send', { account: 1, kind: 'question', id: '9001', text: 'Так, є дренажний шланг 1 м.' }, H);
-assert.deepEqual(posted.at(-1), { path: '/item-comments/create-comment', body: { parent_id: 9001, text: 'Так, є дренажний шланг 1 м.', is_reade: 1 } });
+s = await call('POST', '/api/mp/inbox/send', { account: 1, kind: 'question', id: '9001', text: 'Так, є дренажний шланг 1 м: https://bt.rozetka.com.ua/ua/602005456/p602005456/' }, H);
+assert.equal(s.status, 200, 'посилання на товар Розетки — можна');
+assert.deepEqual(posted.at(-1), { path: '/item-comments/create-comment', body: { parent_id: 9001, text: 'Так, є дренажний шланг 1 м: https://bt.rozetka.com.ua/ua/602005456/p602005456/', is_reade: 1 } });
 assert.equal(s.j.sent.ai, 2, 'порада змінена менеджером');
 await call('POST', '/api/mp/inbox/send', { account: 1, kind: 'shop', id: '7001', text: 'Вибачте за затримку.' }, H);
 assert.deepEqual(posted.at(-1), { path: '/market-review-replies/reply', body: { comment: 'Вибачте за затримку.', market_review_id: 7001, order_id: 866000222 } });
@@ -162,6 +163,8 @@ assert.equal((await call('GET', '/api/mp/inbox/one?account=1&kind=order&id=501',
 assert.ok(writeBlocked('/api/mp/inbox/send') && writeBlocked('/api/mp/inbox/skip') && writeBlocked('/api/mp/inbox/ai-settings'));
 assert.ok(!writeBlocked('/api/mp/inbox/ai/draft'));
 assert.ok(INBOX_FORBIDDEN.test('0671234567') && INBOX_FORBIDDEN.test('mail@ukr.net') && !INBOX_FORBIDDEN.test('ТТН 20451000000001') && !INBOX_FORBIDDEN.test('Core 300-RF, 12 л/добу'));
+for (const t of ['Фільтр: https://bt.rozetka.com.ua/ua/602005456/p602005456/', 'rozetka.com.ua/p1/.', '(https://rozetka.com.ua/ua/p1/?a=1)']) assert.ok(!inboxForbidden(t), t);
+for (const t of ['https://rozetka.com.ua.evil.com/x', 'https://evil.com/rozetka.com.ua', 'my-shop.com.ua', 'a@rozetka.com.ua', 'https://rozetka.com.ua@evil.com', 'https://rozetka.com.ua/p1/ і 067 123 45 67']) assert.ok(inboxForbidden(t), t);
 
 console.log('OK — «Покупці»: переписка й відгуки Розетки, поради ШІ, відповіді менеджера');
 
