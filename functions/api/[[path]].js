@@ -28238,10 +28238,20 @@ var parse6 = (v, d) => {
 var newCode4 = () => `${Math.round(Date.now() / 100)}${String(Math.floor(1e4 + Math.random() * 9e4))}`;
 var uaDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d.split("-").reverse().join(".") : d || "";
 var ref2 = (o) => o && typeof o === "object" && s4(o.ref, 40) ? { ref: s4(o.ref, 40), name: s4(o.name, 300) } : null;
+var EPC = { edrpou: "32490244", orgName: "\u0422\u041E\u0412 \xAB\u0415\u041F\u0406\u0426\u0415\u041D\u0422\u0420 \u041A\xBB" };
+var NAME_RE3 = /^[А-ЩЬЮЯҐЄІЇа-щьюяґєії'’ʼ-]{2,40}$/u;
+var phoneNorm = (v) => {
+  const d = String(v ?? "").replace(/\D/g, "");
+  return (d.length === 10 && d[0] === "0" ? `38${d}` : d).slice(0, 12);
+};
+var newId = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 function pointOf(p) {
   const x = p && typeof p === "object" ? p : {};
   const type = ["doors", "warehouse"].includes(x.type) ? x.type : "doors";
   return {
+    id: s4(x.id, 30) || newId(),
+    gln: String(x.gln ?? "").replace(/\D/g, "").slice(0, 14),
+    upd: x.upd?.at ? { at: s4(x.upd.at, 30), who: s4(x.upd.who, 80) } : null,
     name: s4(x.name, 80),
     type,
     city: ref2(x.city),
@@ -28252,8 +28262,23 @@ function pointOf(p) {
     last: s4(x.last, 40),
     first: s4(x.first, 40),
     middle: s4(x.middle, 40),
-    phone: String(x.phone ?? "").replace(/\D/g, "").slice(0, 12)
+    phone: phoneNorm(x.phone)
   };
+}
+var pointsOf = (a) => parse6(a?.points, []).map((p, i) => ({ ...pointOf({ ...p, id: p.id || `p${i}` }) }));
+var pointAddr = (p) => [p.city?.name, p.type === "warehouse" ? p.warehouse?.name : [p.street?.name, p.house, p.flat && `\u043E\u0444. ${p.flat}`].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+var pointWho = (p) => [p.last, p.first, p.middle].filter(Boolean).join(" ");
+function pointDiff(a, b) {
+  return [["\u041F\u0406\u0411", pointWho], ["\u0442\u0435\u043B\u0435\u0444\u043E\u043D", (p) => p.phone], ["\u0430\u0434\u0440\u0435\u0441\u0430", pointAddr], ["\u043F\u043E\u0437\u043D\u0430\u0447\u043A\u0430", (p) => p.name], ["GLN", (p) => p.gln]].map(([t, f]) => [t, f(a), f(b)]).filter(([, x, y]) => x !== y).map(([t, x, y]) => `${t}: ${x || "\u2014"} \u2192 ${y || "\u2014"}`);
+}
+function checkPoint(p) {
+  if (!p.city) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u043D\u0430\u0441\u0435\u043B\u0435\u043D\u0438\u0439 \u043F\u0443\u043D\u043A\u0442 \u0442\u043E\u0447\u043A\u0438 \u0437\u0456 \u0441\u043F\u0438\u0441\u043A\u0443 \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438.");
+  if (p.type === "doors" && !p.street) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0432\u0443\u043B\u0438\u0446\u044E \u0442\u043E\u0447\u043A\u0438 \u0437\u0456 \u0441\u043F\u0438\u0441\u043A\u0443 \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438.");
+  if (p.type === "doors" && !p.house) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0431\u0443\u0434\u0438\u043D\u043E\u043A \u0442\u043E\u0447\u043A\u0438.");
+  if (p.type === "warehouse" && !p.warehouse) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0432\u0456\u0434\u0434\u0456\u043B\u0435\u043D\u043D\u044F \u0442\u043E\u0447\u043A\u0438 \u0437\u0456 \u0441\u043F\u0438\u0441\u043A\u0443 \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438.");
+  if (!NAME_RE3.test(p.last) || !NAME_RE3.test(p.first) || p.middle && !NAME_RE3.test(p.middle)) throw fail(400, "\u041F\u0440\u0456\u0437\u0432\u0438\u0449\u0435, \u0456\u043C\u2019\u044F \u0439 \u043F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456 \u2014 \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0438\u043C\u0438 \u043B\u0456\u0442\u0435\u0440\u0430\u043C\u0438.");
+  if (!/^380\d{9}$/.test(p.phone)) throw fail(400, "\u0422\u0435\u043B\u0435\u0444\u043E\u043D \u0442\u043E\u0447\u043A\u0438: 0XXXXXXXXX.");
+  return p;
 }
 function tplOf(t) {
   const x = t && typeof t === "object" ? t : {};
@@ -28262,8 +28287,7 @@ function tplOf(t) {
     sender: { contact: s4(sn.contact, 40), from: sn.from === "warehouse" ? "warehouse" : "doors", city: ref2(sn.city), warehouse: ref2(sn.warehouse), address: ref2(sn.address) },
     payer: ["Sender", "Recipient", "ThirdPerson"].includes(x.payer) ? x.payer : "Sender",
     method: x.method === "Cash" ? "Cash" : "NonCash",
-    edrpou: String(x.edrpou ?? "").replace(/\D/g, "").slice(0, 10),
-    orgName: s4(x.orgName, 200),
+    ...EPC,
     desc: s4(x.desc, 100) || "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u2116 {\u043D\u043E\u043C\u0435\u0440} \u0432\u0456\u0434 {\u0434\u0430\u0442\u0430}"
   };
 }
@@ -28272,7 +28296,7 @@ var pubAcc = (a) => ({
   name: a.name,
   np_account: a.np_account,
   tpl: tplOf(parse6(a.tpl, {})),
-  points: parse6(a.points, []),
+  points: pointsOf(a),
   crm_office: a.crm_office,
   crm_site: a.crm_site,
   crm_delivery: a.crm_delivery,
@@ -28334,7 +28358,7 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
       name: s4(b.name ?? cur?.name, 100),
       np_account: Number(b.np_account ?? cur?.np_account) || null,
       tpl: JSON.stringify(tplOf(b.tpl ?? parse6(cur?.tpl, {}))),
-      points: JSON.stringify((Array.isArray(b.points) ? b.points : parse6(cur?.points, [])).slice(0, 50).map(pointOf).filter((p) => p.name && p.city)),
+      points: JSON.stringify((Array.isArray(b.points) ? b.points : pointsOf(cur)).slice(0, 200).map(pointOf).filter((p) => p.city)),
       crm_office: String(b.crm_office ?? cur?.crm_office ?? "").replace(/\D/g, "").slice(0, 10),
       crm_site: s4(b.crm_site ?? cur?.crm_site, 100),
       crm_delivery: s4(b.crm_delivery ?? cur?.crm_delivery, 40),
@@ -28358,6 +28382,69 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
   }
   app.post("/api/epr/accounts", async (c) => c.json(pubAcc(await accOf(await saveAcc(c, null)))));
   app.put("/api/epr/accounts/:id", async (c) => c.json(pubAcc(await accOf(await saveAcc(c, await accOf(c.req.param("id")))))));
+  const needPoints = (c) => {
+    need(c, "retail.edit");
+    need(c, "np.ttn.create");
+  };
+  async function editPoints(accId, fn) {
+    for (let i = 0; i < 4; i++) {
+      const a = await accOf(accId);
+      const next = fn(pointsOf(a));
+      const r = await db.run(`UPDATE epr_accounts SET points = ? WHERE id = ? AND points = ?`, [JSON.stringify(next), a.id, a.points]);
+      if (r.changes) return;
+    }
+    throw fail(409, "\u0421\u043F\u0438\u0441\u043E\u043A \u0442\u043E\u0447\u043E\u043A \u0449\u043E\u0439\u043D\u043E \u0437\u043C\u0456\u043D\u0438\u0432 \u0445\u0442\u043E\u0441\u044C \u0456\u043D\u0448\u0438\u0439 \u2014 \u0441\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437.");
+  }
+  const stamp = (c) => ({ at: nowIso(), who: who(c) });
+  async function savePoint(c, accId, pid, data) {
+    let out;
+    await editPoints(accId, (list) => {
+      if (!pid) {
+        if (list.length >= 200) throw fail(400, "\u041D\u0435 \u0431\u0456\u043B\u044C\u0448\u0435 200 \u0442\u043E\u0447\u043E\u043A \u0432 \u043E\u0434\u043D\u043E\u043C\u0443 \u0434\u043E\u0433\u043E\u0432\u043E\u0440\u0456.");
+        const point2 = checkPoint(pointOf({ ...data, id: "", upd: stamp(c) }));
+        if (list.some((x) => pointAddr(x) === pointAddr(point2))) throw fail(409, `\u0422\u043E\u0447\u043A\u0430 \u0437 \u0446\u0456\u0454\u044E \u0430\u0434\u0440\u0435\u0441\u043E\u044E \u0432\u0436\u0435 \u0454: ${pointAddr(point2)}.`);
+        out = { point: point2, diff: [], added: true };
+        return [...list, point2];
+      }
+      const cur = list.find((x) => x.id === pid);
+      if (!cur) throw fail(404, "\u0422\u043E\u0447\u043A\u0443 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u2014 \u043C\u043E\u0436\u043B\u0438\u0432\u043E, \u0457\u0457 \u043F\u0440\u0438\u0431\u0440\u0430\u043B\u0438.");
+      const point = checkPoint(pointOf({ ...cur, ...data, id: cur.id, upd: stamp(c) }));
+      const diff = pointDiff(cur, point);
+      out = { point: diff.length ? point : cur, diff, added: false };
+      return diff.length ? list.map((x) => x.id === pid ? point : x) : list;
+    });
+    if (out.added) await logPoint(c, accId, `\u0434\u043E\u0434\u0430\u043D\u043E \u0442\u043E\u0447\u043A\u0443: ${pointWho(out.point)}, ${out.point.phone}`, out.point);
+    else if (out.diff.length) await logPoint(c, accId, out.diff.join("; "), out.point);
+    return out;
+  }
+  const logPoint = (c, accId, action, p) => logAudit(db, { user: c.get("user"), kind: "epr_point", refId: String(accId), action: s4(action, 600), changes: [{ field: "\u0422\u043E\u0447\u043A\u0430", from: "", to: pointAddr(p) }] });
+  app.get("/api/epr/accounts/:id{[0-9]+}/points-log", async (c) => {
+    need(c, "retail.view");
+    const rows = await db.all(`SELECT at, user_name, action, changes FROM audit_log WHERE kind = 'epr_point' AND ref_id = ? ORDER BY id DESC LIMIT 50`, [c.req.param("id")]);
+    return c.json({ rows: rows.map((x) => ({ at: x.at, who: x.user_name, text: x.action, addr: parse6(x.changes, [])[0]?.to || "" })) });
+  });
+  app.post("/api/epr/accounts/:id{[0-9]+}/points", async (c) => {
+    needPoints(c);
+    const r = await savePoint(c, c.req.param("id"), "", await c.req.json().catch(() => ({})));
+    return c.json(r.point);
+  });
+  app.put("/api/epr/accounts/:id{[0-9]+}/points/:pid", async (c) => {
+    needPoints(c);
+    const r = await savePoint(c, c.req.param("id"), c.req.param("pid"), await c.req.json().catch(() => ({})));
+    return c.json(r.point);
+  });
+  app.delete("/api/epr/accounts/:id{[0-9]+}/points/:pid", async (c) => {
+    needPoints(c);
+    const pid = c.req.param("pid");
+    let gone = null;
+    await editPoints(c.req.param("id"), (list) => {
+      gone = list.find((x) => x.id === pid);
+      if (!gone) throw fail(404, "\u0422\u043E\u0447\u043A\u0443 \u0432\u0436\u0435 \u043F\u0440\u0438\u0431\u0440\u0430\u043B\u0438.");
+      return list.filter((x) => x.id !== pid);
+    });
+    await logPoint(c, c.req.param("id"), `\u043F\u0440\u0438\u0431\u0440\u0430\u043D\u043E \u0442\u043E\u0447\u043A\u0443: ${pointWho(gone)}, ${gone.phone}`, gone);
+    return c.json({ ok: true });
+  });
   const FILTERS = {
     nottn: `o.ttn = ''`,
     noprod: `o.ttn != '' AND o.products = '[]'`,
@@ -28419,7 +28506,8 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
     if (o.ttn) throw fail(400, `\u0423 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 \u0432\u0436\u0435 \u0454 \u0422\u0422\u041D ${o.ttn}.`);
     if (!services.npttn?.create) throw fail(400, "\u041C\u043E\u0434\u0443\u043B\u044C \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043D\u044F \u0422\u0422\u041D \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E.");
     const body = await c.req.json().catch(() => ({}));
-    const r = await services.npttn.create(c, { ...body, order_ref: o.num, remember: false }, { source: "epr", sourceId: String(o.id), log: false });
+    const recipient = { ...body.recipient || {}, kind: "org", ...EPC };
+    const r = await services.npttn.create(c, { ...body, recipient, order_ref: o.num, remember: false }, { source: "epr", sourceId: String(o.id), log: false });
     const info = r.recipient_info;
     await db.run(
       `UPDATE epr_orders SET ttn = ?, ttn_id = ?, ttn_at = ?, place = ?, customer = ?, phone = ?, declared = ?, updated_at = ? WHERE id = ?`,
@@ -28427,7 +28515,19 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
     );
     const o2 = await orderOf(o.id);
     await note(c, o2, "ttn", `\u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E \u0422\u0422\u041D ${r.ttn} (\u041D\u043E\u0432\u0430 \u043F\u043E\u0448\u0442\u0430, ${r.recipient}, ${r.place})`, { ttn: r.ttn });
-    return c.json({ ok: true, ttn: r.ttn, id: r.id, cost: r.cost, estimated: r.estimated, service: r.service, account: r.account_id });
+    let point = null;
+    if (body.save_point && ["doors", "warehouse"].includes(body.to?.type)) {
+      try {
+        const { last, first, middle, phone } = recipient;
+        const { type, city, street, house, flat, warehouse } = body.to;
+        const sp = await savePoint(c, o.account_id, s4(body.point_id, 30), { last, first, middle, phone, type, city, street, house, flat, warehouse });
+        point = { saved: sp.added || sp.diff.length > 0, added: sp.added };
+        if (point.saved) await note(c, await orderOf(o.id), "edit", sp.added ? `\u0434\u043E\u0434\u0430\u043D\u043E \u0442\u043E\u0447\u043A\u0443 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443: ${pointAddr(sp.point)}` : `\u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043E \u0442\u043E\u0447\u043A\u0443 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u2014 ${sp.diff.join("; ")}`);
+      } catch (e) {
+        point = { saved: false, error: e.message };
+      }
+    }
+    return c.json({ ok: true, ttn: r.ttn, id: r.id, cost: r.cost, estimated: r.estimated, service: r.service, account: r.account_id, point });
   });
   app.delete("/api/epr/orders/:id{[0-9]+}/ttn", async (c) => {
     need(c, "retail.edit");
@@ -28628,7 +28728,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "b3f41073261f" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "b8504eefbc75" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);

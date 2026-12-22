@@ -235,4 +235,46 @@ const o3 = (await req('GET', '/api/epr/orders?f=nottn', null, A)).rows[0];
 await req('POST', `/api/epr/orders/${o3.id}/cancel`, null, A);
 assert.equal((await req('GET', '/api/epr/orders?f=nottn', null, A)).rows.length, 0);
 
+// ---------- точки Епіцентру: отримувач завжди Епіцентр, правка у формі ТТН змінює точку для всіх ----------
+assert.equal(acc.tpl.edrpou, '32490244', 'код Епіцентру — без налаштувань');
+const P0 = acc.points[0];
+assert.ok(P0.id);
+const A1 = `/api/epr/accounts/${acc.id}/points`;
+assert.equal((await call('POST', A1, P0, await login('olena', 'pass1234'))).status, 403, 'без права ТТН точки не змінити');
+assert.match(await errOf(req('POST', A1, { ...P0, street: null }, A)), /вулицю/);
+assert.match(await errOf(req('POST', A1, { ...P0, phone: '123' }, A)), /Телефон/);
+assert.match(await errOf(req('POST', A1, P0, A)), /вже є/, 'та сама адреса двічі не додається');
+const P1 = await req('POST', A1, { ...P0, house: '20Д', last: 'Тестова', first: 'Олена', middle: 'Іванівна', phone: '050 111 22 44', gln: '9864233272303' }, A);
+assert.equal(P1.phone, '380501112244');
+const ptsOf = async () => (await req('GET', '/api/epr/accounts', null, A)).find((x) => x.id === acc.id).points;
+assert.equal((await ptsOf()).length, 2);
+await req('PUT', `${A1}/${P1.id}`, { ...P1, name: 'К7-РЦ' }, A);
+assert.equal((await ptsOf())[1].name, 'К7-РЦ');
+// ТТН: хтось підмінив отримувача — сервер усе одно ставить Епіцентр; виправлений телефон зберігається в точку
+const mkOrd = (num) => req('POST', '/api/epr/orders', { account_id: acc.id, num, num_date: '2026-12-21' }, A);
+const toOf = (p) => ({ type: p.type, city: p.city, street: p.street, house: p.house, flat: p.flat });
+const o4 = await mkOrd('29041606201');
+np.length = 0;
+const t4 = await req('POST', `/api/epr/orders/${o4.id}/ttn`, { ...EPC, nonce: 'n-4', recipient: { kind: 'person', edrpou: '11111111', last: P0.last, first: P0.first, middle: P0.middle, phone: '0501112233' }, to: toOf(P0), point_id: P0.id, save_point: true }, A);
+assert.equal(np.find((x) => x.modelName === 'Counterparty' && x.calledMethod === 'save').methodProperties.EDRPOU, '32490244');
+assert.deepEqual(t4.point, { saved: true, added: false });
+assert.equal((await ptsOf())[0].phone, '380501112233');
+assert.ok((await ptsOf())[0].upd.who);
+// без позначки «зберегти» точка не змінюється
+const o5 = await mkOrd('29041606202');
+const t5 = await req('POST', `/api/epr/orders/${o5.id}/ttn`, { ...EPC, nonce: 'n-5', recipient: { last: 'Інша', first: 'Людина', phone: '0509998877' }, to: toOf(P0), point_id: P0.id, save_point: false }, A);
+assert.equal(t5.point, null);
+assert.equal((await ptsOf())[0].phone, '380501112233');
+// точку тим часом прибрали: ТТН створюється, про точку — попередження
+await req('DELETE', `${A1}/${P1.id}`, null, A);
+const o6 = await mkOrd('29041606203');
+const t6 = await req('POST', `/api/epr/orders/${o6.id}/ttn`, { ...EPC, nonce: 'n-6', recipient: { last: 'Тестова', first: 'Олена', phone: '0501112244' }, to: toOf(P1), point_id: P1.id, save_point: true }, A);
+assert.ok(t6.ttn);
+assert.match(t6.point.error, /не знайдено/);
+const plog = (await req('GET', `/api/epr/accounts/${acc.id}/points-log`, null, A)).rows;
+assert.ok(plog.some((x) => /телефон: 380503853284 → 380501112233/.test(x.text)), 'правка — в історії точок');
+// збереження договору без points не стирає точки
+await req('PUT', `/api/epr/accounts/${acc.id}`, { name: 'Епіцентр 2' });
+assert.equal((await ptsOf()).length, 1);
+
 console.log('OK — створення ТТН Нової пошти і Рітейл Епіцентру');
