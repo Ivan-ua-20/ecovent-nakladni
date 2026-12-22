@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'market',
-  version: 25,
+  version: 26,
   tables: [
   // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
   // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
@@ -293,6 +293,7 @@ export const schema = {
     ['mp_sync', 'hist_saved', 'INTEGER DEFAULT 0'],
     ['mp_sync', 'hist_error', "TEXT DEFAULT ''"],
     // Для пошуку без урахування регістру (SQLite LIKE не вміє це для кирилиці): номер, клієнт, телефон, ТТН малими літерами.
+    ['mp_epc_ads_upload', 'spend', 'REAL'], // сума витрат файлу (для графіка за період); NULL — старі файли, рахуємо з items
     ['mp_orders', 'search', "TEXT DEFAULT ''"],
     // Період історії обирають при запуску: hist_end — його кінець (для відсотка прогресу);
     // keep_from — з якої дати зберігати замовлення магазину (найдавніша з усіх завантажених історій; '' — 4 роки).
