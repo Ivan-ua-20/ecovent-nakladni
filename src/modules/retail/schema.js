@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'retail',
-  version: 10,
+  version: 11,
   tables: [
   // Кабінети постачальника Розетки: токен (JWT) бачить лише сервер; прайс і параметри передачі замовлень у LP-CRM.
   `CREATE TABLE IF NOT EXISTS rzs_accounts (
@@ -126,5 +126,16 @@ export const schema = {
     ['rzs_accounts', 'auto_at', "TEXT DEFAULT ''"],
     ['rzs_orders', 'auto_at', "TEXT DEFAULT ''"],
     ['rzs_orders', 'auto_error', "TEXT DEFAULT ''"],
+    // Ще з API Розетки: чому документи не пройшли звірку; ТТН після переадресації НП; реєстр НП, до якого входить ТТН;
+    // подія з ЕН повернення (напр. знищення); видаткова накладна на повернення і статус її підпису.
+    ['rzs_orders', 'uzd_reason', "TEXT DEFAULT ''"],
+    ['rzs_orders', 'current_ttn', "TEXT DEFAULT ''"],
+    ['rzs_orders', 'registry_no', "TEXT DEFAULT ''"],
+    ['rzs_orders', 'ret_note', "TEXT DEFAULT ''"],
+    ['rzs_orders', 'ret_doc', "TEXT DEFAULT ''"],
+    ['rzs_orders', 'ret_doc_status', "TEXT DEFAULT ''"],
+    // Перший друк маркування з порталу і для якої ТТН: у реєстр НП ТТН можна додати лише 72 години від першого друку.
+    ['rzs_orders', 'printed_at', "TEXT DEFAULT ''"],
+    ['rzs_orders', 'printed_ttn', "TEXT DEFAULT ''"],
   ],
 };

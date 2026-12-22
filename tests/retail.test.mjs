@@ -31,7 +31,7 @@ let listFail = false;
 const tg = [];
 // Замовлення LP-CRM (код → номер, ТТН, телефон) — для пошуку прив'язки за ТТН.
 const CRM = new Map([['1761400000000111', { id: '70001', status: '1', ttn: '20400558101410', phone: '0971089181', bayer_name: 'Попелянська' }], ['1761400000000222', { id: '70002', status: '2', ttn: '', phone: '0508846132', bayer_name: 'Підопличко' }]]);
-const calls = { list: 0, confirm: [], ttn: [], print: [], price: [], crm: [] };
+const calls = { list: 0, confirm: [], ttn: [], print: [], reg: [], price: [], crm: [] };
 // Нова пошта: оригінальні ЕН з відмовою (одна вже має зворотну ЕН «на основі»), ЕН повернень.
 const npCalls = [];
 const NP = {
@@ -88,6 +88,15 @@ const fetchFn = async (url, opts = {}) => {
     o.orderStatus = 'shipping';
     return json({ ttn: o.ttn, orderStatus: 'shipping', shippingPointName: 'Склад Київ' });
   }
+  if (path === '/dropshipping/registries') {
+    const { deliveryService, ttns } = JSON.parse(opts.body);
+    assert.equal(deliveryService, 'nova_poshta');
+    calls.reg.push(ttns);
+    if (regFail) return json({ message: 'No eligible tracking numbers.', status: 400, skipped: ttns.map((ttn) => ({ ttn, reason: 'print_expired' })), failed: [] }, 400);
+    return json({ registries: [{ number: '105-77', registryDate: '2026-12-22 10:00:00', deliveryService, shippingPoint: 'Київ, відділення №1', ttns: ttns.slice(0, 1) }],
+      skipped: ttns.slice(1).map((ttn) => ({ ttn, reason: 'already_shipped' })), failed: [] });
+  }
+  if (path === '/dropshipping/registries/105-77/print') return new Response('%PDF-1.4 registry', { headers: { 'Content-Type': 'application/pdf' } });
   if (path === '/dropshipping/orders/print-markings') {
     calls.print.push(JSON.parse(opts.body));
     return new Response('%PDF-1.4 marks', { headers: { 'Content-Type': 'application/pdf', 'X-Markings-Printed': '1', 'X-Markings-Skipped': '0' } });
@@ -97,6 +106,7 @@ const fetchFn = async (url, opts = {}) => {
   throw new Error(`неочікуваний запит ${url}`);
 };
 
+let regFail = false;
 const mk = () => createApp({ db, fetchFn, maxSubrequests: 40 });
 const setup = await mk().request('/api/auth/setup', { method: 'POST', body: JSON.stringify({ login: 'o', password: 'secret123' }), headers: { 'Content-Type': 'application/json' } });
 const H = { 'Content-Type': 'application/json', Cookie: setup.headers.get('set-cookie').split(';')[0] };
@@ -437,6 +447,72 @@ assert.equal((await send('POST', '/api/rzs/products/import', CSV, { ...VH, 'Cont
   assert.ok((await req('GET', '/api/rzs/orders')).rows.some((r) => r.id === 'ret-4'));
   assert.equal(await status(() => req('POST', '/api/rzs/orders/ret-1/return-got', {}, VH)), 403, 'позначка вручну — лише з правом редагування');
   await raw.run(`DELETE FROM rzs_orders WHERE id LIKE 'ret-%'`);
+}
+
+// ---------- 9г. Плитки етапів, точка відвантаження, 72 години маркування, реєстр Нової пошти, нові поля ----------
+{
+  globalThis.document ??= { querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };
+  globalThis.MutationObserver ??= class { observe() {} disconnect() {} };
+  const { stageOf } = await import('../public/pages/retail.js');
+  const ins = (id, f) => { const k = Object.keys(f); return raw.run(`INSERT INTO rzs_orders (id, account_id, order_num, created_at, customer, ${k.join(', ')}) VALUES (?, ?, ?, ?, 'Тест', ${k.map(() => '?').join(', ')})`, [id, acc.id, id, `${now} 08:00:00`, ...Object.values(f)]); };
+  await ins('st-new', { status: 'new' });
+  await ins('st-doc', { status: 'confirmed', uzd_status: 'problem' });
+  await ins('st-ttn', { status: 'problem', uzd_status: 'skipped' });
+  await ins('st-hand', { status: 'shipping', ttn: '20450000001001', tracking_code: 1 });
+  await ins('st-hand2', { status: 'shipping', ttn: '20450000001002' });
+  await ins('st-road', { status: 'shipping', ttn: '20450000001003', tracking_code: 5 });
+  await ins('st-rz', { status: 'shipped_from_rozetka' });
+  await ins('st-done', { status: 'closed', ttn: '20450000001004', tracking_code: 9 });
+  await ins('st-ret', { status: 'shipping', ttn: '20450000001005', tracking_code: 103 });
+  const by = async (k) => (await req('GET', `/api/rzs/orders?status=${k}`)).rows.map((r) => r.id).filter((x) => x.startsWith('st-')).sort();
+  const all = await req('GET', '/api/rzs/orders');
+  const want = { todo: ['st-new'], s_docs: ['st-doc'], s_ttn: ['st-ttn'], s_hand: ['st-hand', 'st-hand2'], s_road: ['st-road', 'st-rz'], s_done: ['st-done'], ret_wait: ['st-ret'] };
+  for (const [k, ids] of Object.entries(want)) {
+    assert.deepEqual(await by(k), ids, `етап ${k}`);
+    for (const o of all.rows.filter((r) => ids.includes(r.id))) assert.equal(stageOf(o), { ret_wait: 'ret', s_done: 'done' }[k] || k, `сторінка рахує етап так само: ${o.id}`);
+  }
+  const s = all.stages;
+  assert.equal(s.todo + s.s_docs + s.s_ttn + s.s_hand + s.s_road + s.s_done, all.rows.filter((r) => r.status !== 'deleted' && r.id !== 'st-ret').length, 'кожне замовлення — рівно в одному етапі');
+
+  // Нові поля з Розетки зберігаються й віддаються.
+  const ID7 = '11111111-aaaa-4bbb-8ccc-000000000007';
+  ORDERS.set(ID7, { orderId: ID7, orderNum: '900007', createdAt: `${now} 14:00:00`, orderStatus: 'confirmed', uzdStatus: 'verified', customerName: 'Точка Тест', products: [{ supplierCode: 'EV-100', quantity: 1, cargoSeats: [{ lengthCm: 10, widthCm: 10, heightCm: 10, weightKg: 1 }] }],
+    uzdProblem: { reason: 'Дата документа пізніша за прихід' }, currentTtn: '20450000009999', returnDocNumber: 'РОБ-1', returnDocStatus: 'not_signed', returnTtnComment: { event: 'Destroyed', text: 'Знищено' },
+    shippingPoints: [{ id: 12, city: 'Київ', address: 'Відділення №1', isDefault: true, available: true, limits: { maxWeightKg: 30 } }, { id: 13, city: 'Київ', address: 'Склад', available: false }] });
+  await req('POST', '/api/rzs/sync', { force: true });
+  let o = await req('GET', `/api/rzs/orders/${ID7}`);
+  assert.deepEqual([o.uzd_reason, o.current_ttn, o.ret_doc, o.ret_doc_status, o.ret_note], ['Дата документа пізніша за прихід', '20450000009999', 'РОБ-1', 'not_signed', 'Знищено']);
+  const pts = await req('GET', `/api/rzs/orders/${ID7}/points`);
+  assert.deepEqual(pts.map((p) => [p.id, p.name, p.main, p.max_seat]), [[12, 'Київ, Відділення №1', true, 30]], 'лише доступні точки');
+  await req('POST', `/api/rzs/orders/${ID7}/ttn`, { point: 12 });
+  assert.equal(calls.ttn.at(-1).b.shippingPointId, 12, 'ТТН — з вибраної точки');
+
+  // Перший друк запам'ятовується; повторний його не зсуває; перевипуск ТТН — рахунок заново.
+  await send('POST', '/api/rzs/markings', { ids: [ID7] });
+  o = await req('GET', `/api/rzs/orders/${ID7}`);
+  assert.ok(o.printed_at && o.printed_ttn === o.ttn, 'перший друк позначено');
+  await raw.run(`UPDATE rzs_orders SET printed_at = '2026-01-01T00:00:00.000Z' WHERE id = ?`, [ID7]);
+  await send('POST', '/api/rzs/markings', { ids: [ID7] });
+  assert.equal((await req('GET', `/api/rzs/orders/${ID7}`)).printed_at, '2026-01-01T00:00:00.000Z', 'повторний друк часу не змінює');
+
+  // Реєстр: створено, пропущені — з причиною; повна відмова Розетки — теж зі списком причин, а не «помилка».
+  const rg = await req('POST', '/api/rzs/registries', { ids: [ID7, 'st-hand', 'st-new'] });
+  assert.deepEqual(calls.reg[0].sort(), ['20450000000001', '20450000001001'], 'без ТТН — не надсилаємо');
+  assert.equal(rg.ok, true);
+  assert.equal(rg.registries[0].number, '105-77');
+  assert.match(rg.skipped[0].why, /вже передано/);
+  assert.equal((await raw.get(`SELECT COUNT(*) AS n FROM rzs_orders WHERE registry_no = '105-77'`)).n, 1);
+  const pdf = await send('GET', `/api/rzs/registries/${acc.id}/105-77/pdf`);
+  assert.equal((await pdf.text()).slice(0, 4), '%PDF');
+  regFail = true;
+  const rf = await req('POST', '/api/rzs/registries', { ids: ['st-hand2'] });
+  assert.equal(rf.ok, false);
+  assert.match(rf.skipped[0].why, /72 години/);
+  regFail = false;
+  assert.match(await errOf(() => req('POST', '/api/rzs/registries', { ids: ['st-new'] })), /ще немає ТТН/);
+  assert.equal(await status(() => req('POST', '/api/rzs/registries', { ids: ['st-hand'] }, VH)), 403, 'реєстр — лише з правом роботи');
+  ORDERS.delete(ID7);
+  await raw.run(`DELETE FROM rzs_orders WHERE id LIKE 'st-%' OR id = ?`, [ID7]);
 }
 
 // ---------- 9б. Аналітика: замовлення за період, підсумок замовлення, попередній період, бренд і категорія ----------

@@ -76,12 +76,25 @@ export async function rzsConfirm(fetchFn, token, id, products) {
 }
 
 // Створити ТТН Нової пошти з точки відвантаження за замовчуванням. cargoSeats — місця (см, кг), кожне > 0.
-export async function rzsCreateTtn(fetchFn, token, id, cargoSeats, { replaceExisting = false } = {}) {
+export async function rzsCreateTtn(fetchFn, token, id, cargoSeats, { replaceExisting = false, shippingPointId = null } = {}) {
   const j = await rq(fetchFn, token, 'POST', `/dropshipping/orders/ttn/${encodeURIComponent(id)}`, {
-    json: { deliveryService: 'nova_poshta', cargoSeats, ...(replaceExisting ? { replaceExisting: true } : {}) },
+    json: { deliveryService: 'nova_poshta', cargoSeats, ...(shippingPointId ? { shippingPointId } : {}), ...(replaceExisting ? { replaceExisting: true } : {}) },
   });
   const r = j.data && !Array.isArray(j.data) ? j.data : j;
   return { ttn: String(r.ttn || r.ttnNumber || ''), status: r.orderStatus || r.status || 'shipping', point: r.shippingPointName || r.shippingPoint || r.senderPoint || '' };
+}
+
+// Реєстри Нової пошти за набором ТТН (до 100): створені реєстри, пропущені ТТН (з причиною), збої. Відмова (400/404/502) теж несе
+// skipped / failed — вони в e.rzs.
+export async function rzsCreateRegistries(fetchFn, token, ttns) {
+  const j = await rq(fetchFn, token, 'POST', '/dropshipping/registries', { json: { deliveryService: 'nova_poshta', ttns } });
+  const r = j.data && !Array.isArray(j.data) ? j.data : j;
+  return { registries: r.registries || [], skipped: r.skipped || [], failed: r.failed || [] };
+}
+// Друкована форма реєстру (PDF).
+export async function rzsRegistryPdf(fetchFn, token, number) {
+  const res = await rq(fetchFn, token, 'GET', `/dropshipping/registries/${encodeURIComponent(number)}/print`, { raw: true });
+  return new Uint8Array(await res.arrayBuffer());
 }
 
 // PDF маркувань Нової пошти (до 100 замовлень): байти, скільки надруковано і пропущено.
