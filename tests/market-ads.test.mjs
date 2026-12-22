@@ -226,6 +226,11 @@ assert.equal(r.status, 200, JSON.stringify(r.j));
 assert.deepEqual(puts.at(-1).slice(0, 2), ['/raising-campaigns/10', { id: 10, status: 0 }]);
 await post('/api/mp/ads/campaigns/10/status', { account: 1, status: 'active' });
 assert.deepEqual(puts.at(-1)[1], { id: 10, status: 1 });
+// завершити назавжди — окрема команда Розетки, не зміна статусу
+assert.equal((await post('/api/mp/ads/campaigns/10/status', { account: 1, status: 'finished' }, M)).status, 403);
+r = await post('/api/mp/ads/campaigns/10/status', { account: 1, status: 'finished', title: 'Пилососи' });
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.deepEqual(puts.at(-1).slice(0, 2), ['/raising-campaigns/finish-campaign/10', {}]);
 assert.match((await post('/api/mp/ads/campaigns/10/budget', { account: 1, budget: 0 })).j.error, /від 1/);
 await post('/api/mp/ads/campaigns/10/budget', { account: 1, budget: '750,5' });
 assert.deepEqual(puts.at(-1), ['/raising-campaigns/10', { id: 10, title: 'Пилососи', daily_budget: 750.5, start_date: '2026-09-22', end_date: '2029-09-22' }, 'Bearer tok']);
