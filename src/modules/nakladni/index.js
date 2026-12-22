@@ -443,9 +443,10 @@ export function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {}, 
     tm.mark('rozetka');
     if (rzs) await opened({ otype: 'rzs', text: 'відкрито замовлення Розетки', ref: rzs.order_num, refId: rzs.id });
     if (rzs) return c.json({ ...inv, rzs, versionsCount: 0 }, 200, tm.headers());
-    // Рітейл Епіцентру: накладна формується як завжди, а складу обов'язково друкувати ще й експрес-накладну НП (A4).
+    // Рітейл Епіцентру: накладну ФОП не формуємо — рахунок і накладну надсилає бухгалтер, плюс експрес-накладна НП (A4).
     const epr = await services.epr?.orderInfo?.({ ids: [orderId, inv.crmOrder?.orderId, inv.crmOrder?.shortId, inv.crmCode], ttn: inv.order?.delivery?.ttn || inv.crmOrder?.delivery?.ttn }).catch(() => null);
-    if (epr) inv.epr = epr;
+    if (epr) await opened({ otype: 'epr', text: 'відкрито замовлення Епіцентру', ref: `EPC-${epr.num}`, refId: epr.id });
+    if (epr) return c.json({ ...inv, epr, versionsCount: 0 }, 200, tm.headers());
     if (!(await trackChanges(orderId, inv, userName(c))) && orderId !== 'demo') await opened({ text: 'відкрито накладну', crm: inv.order?.orderId || orderId, fop: inv.fop?.short_name });
     const n = await db.get(`SELECT COUNT(*) AS n FROM versions WHERE order_id = ?`, [orderId]);
     tm.mark('versions');

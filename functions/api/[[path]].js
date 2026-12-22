@@ -1,14 +1,14 @@
 // ЗГЕНЕРОВАНО: npm run build (src/pages-entry.js). Не редагуйте вручну.
 
-// node_modules/hono/dist/request/constants.js
+// ../../../node_modules/hono/dist/request/constants.js
 var GET_MATCH_RESULT = /* @__PURE__ */ Symbol();
 
-// node_modules/hono/dist/utils/buffer.js
+// ../../../node_modules/hono/dist/utils/buffer.js
 var bufferToFormData = (arrayBuffer, contentType) => {
   return new Response(arrayBuffer, { headers: { "Content-Type": contentType.replace(/^[^;]+/, (mediaType) => mediaType.toLowerCase()) } }).formData();
 };
 
-// node_modules/hono/dist/utils/body.js
+// ../../../node_modules/hono/dist/utils/body.js
 var MAX_NESTED_OBJECTS = 1e4;
 var isRawRequest = (request) => "headers" in request;
 var parseBody = async (request, options = /* @__PURE__ */ Object.create(null)) => {
@@ -72,7 +72,7 @@ var throwNestingLimitExceeded = () => {
   throw new Error("Nesting limit exceeded");
 };
 
-// node_modules/hono/dist/utils/url.js
+// ../../../node_modules/hono/dist/utils/url.js
 var splitPath = (path) => {
   const paths = path.split("/");
   if (paths[0] === "") paths.shift();
@@ -243,7 +243,7 @@ var getQueryParams = (url, key2) => {
 };
 var decodeURIComponent_ = decodeURIComponent;
 
-// node_modules/hono/dist/request.js
+// ../../../node_modules/hono/dist/request.js
 var HonoRequest = class {
   /**
   * `.raw` can get the raw Request object.
@@ -513,7 +513,7 @@ var HonoRequest = class {
   }
 };
 
-// node_modules/hono/dist/utils/html.js
+// ../../../node_modules/hono/dist/utils/html.js
 var HtmlEscapedCallbackPhase = {
   Stringify: 1,
   BeforeStream: 2,
@@ -543,7 +543,7 @@ var resolveCallback = async (str7, phase, preserveCallbacks, context, buffer) =>
   else return resStr;
 };
 
-// node_modules/hono/dist/context.js
+// ../../../node_modules/hono/dist/context.js
 var TEXT_PLAIN = "text/plain; charset=UTF-8";
 var setDefaultContentType = (contentType, headers) => {
   return {
@@ -921,7 +921,7 @@ var Context = class {
   };
 };
 
-// node_modules/hono/dist/compose.js
+// ../../../node_modules/hono/dist/compose.js
 var compose = (middleware, onError, onNotFound) => {
   return (context, next) => {
     let index = -1;
@@ -952,7 +952,7 @@ var compose = (middleware, onError, onNotFound) => {
   };
 };
 
-// node_modules/hono/dist/router.js
+// ../../../node_modules/hono/dist/router.js
 var METHODS = [
   "get",
   "post",
@@ -966,10 +966,10 @@ var MESSAGE_MATCHER_IS_ALREADY_BUILT = "Can not add a route since the matcher is
 var UnsupportedPathError = class extends Error {
 };
 
-// node_modules/hono/dist/utils/constants.js
+// ../../../node_modules/hono/dist/utils/constants.js
 var COMPOSED_HANDLER = "__COMPOSED_HANDLER";
 
-// node_modules/hono/dist/hono-base.js
+// ../../../node_modules/hono/dist/hono-base.js
 var notFoundHandler = (c) => {
   return c.text("404 Not Found", 404);
 };
@@ -1310,10 +1310,10 @@ var Hono = class Hono2 {
   };
 };
 
-// node_modules/hono/dist/router/utils.js
+// ../../../node_modules/hono/dist/router/utils.js
 var createNullObject = () => /* @__PURE__ */ Object.create(null);
 
-// node_modules/hono/dist/router/reg-exp-router/matcher.js
+// ../../../node_modules/hono/dist/router/reg-exp-router/matcher.js
 var emptyParam = [];
 function match(method, path) {
   const matchers = this.buildAllMatchers();
@@ -1330,7 +1330,7 @@ function match(method, path) {
   return match2(method, path);
 }
 
-// node_modules/hono/dist/router/reg-exp-router/node.js
+// ../../../node_modules/hono/dist/router/reg-exp-router/node.js
 var LABEL_REG_EXP_STR = "[^/]+";
 var TAIL_WILDCARD_REG_EXP_STR = "(?:|/.*)";
 var PATH_ERROR = /* @__PURE__ */ Symbol();
@@ -1411,7 +1411,7 @@ var Node = class Node2 {
   }
 };
 
-// node_modules/hono/dist/router/reg-exp-router/trie.js
+// ../../../node_modules/hono/dist/router/reg-exp-router/trie.js
 var Trie = class {
   #context = { varIndex: 0 };
   #root = new Node();
@@ -1476,7 +1476,7 @@ var Trie = class {
   }
 };
 
-// node_modules/hono/dist/router/reg-exp-router/router.js
+// ../../../node_modules/hono/dist/router/reg-exp-router/router.js
 var wildcardRegExpCache = createNullObject();
 function buildWildcardRegExp(path) {
   return wildcardRegExpCache[path] ??= new RegExp(`^${path.replace(/\/:[^/{}]+(?:\{\[\^\/]\+})?(?=[/{]|$)|\/?\*$|([.\\+*[^\]$()?{}|])/g, (match2, metaChar) => metaChar ? `\\${metaChar}` : match2 === "/*" ? TAIL_WILDCARD_REG_EXP_STR : match2 === "*" ? ".*" : `/:${LABEL_REG_EXP_STR}`)}$`);
@@ -1554,10 +1554,10 @@ var RegExpRouter = class {
       const handlers = r[path];
       const pathData = trie.paths[path];
       if (!pathData) {
-        staticMap[path] = [handlers.map(([h10]) => [h10, createNullObject()]), emptyParam];
+        staticMap[path] = [handlers.map(([h11]) => [h11, createNullObject()]), emptyParam];
         continue;
       }
-      handlerData[pathData[0]] = handlers.map(([h10, handlerPath]) => [h10, trie.paths[handlerPath][1].reduceRight((map, [key2], i) => {
+      handlerData[pathData[0]] = handlers.map(([h11, handlerPath]) => [h11, trie.paths[handlerPath][1].reduceRight((map, [key2], i) => {
         map[key2] = paramReplacementMap[pathData[1][i][1]];
         return map;
       }, createNullObject())]);
@@ -1570,7 +1570,7 @@ var RegExpRouter = class {
   }
 };
 
-// node_modules/hono/dist/router/smart-router/router.js
+// ../../../node_modules/hono/dist/router/smart-router/router.js
 var SmartRouter = class {
   name = "SmartRouter";
   #routers = [];
@@ -1617,7 +1617,7 @@ var SmartRouter = class {
   }
 };
 
-// node_modules/hono/dist/router/trie-router/node.js
+// ../../../node_modules/hono/dist/router/trie-router/node.js
 var emptyParams = createNullObject();
 var order = 0;
 var Node3 = class Node4 {
@@ -1747,7 +1747,7 @@ var Node3 = class Node4 {
   }
 };
 
-// node_modules/hono/dist/router/trie-router/router.js
+// ../../../node_modules/hono/dist/router/trie-router/router.js
 var TrieRouter = class {
   name = "TrieRouter";
   #node = new Node3();
@@ -1759,7 +1759,7 @@ var TrieRouter = class {
   }
 };
 
-// node_modules/hono/dist/hono.js
+// ../../../node_modules/hono/dist/hono.js
 var Hono3 = class extends Hono {
   /**
   * Creates an instance of the Hono class.
@@ -1858,7 +1858,7 @@ var hasAnalytics = (u) => permsOfUser(u).includes("an.view");
 var can = (user, perm) => Boolean(user && permsOfUser(user).includes(perm));
 var enc = new TextEncoder();
 var toHex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-var fromHex = (hex) => new Uint8Array(hex.match(/.{2}/g).map((h10) => parseInt(h10, 16)));
+var fromHex = (hex) => new Uint8Array(hex.match(/.{2}/g).map((h11) => parseInt(h11, 16)));
 function randomToken(bytes = 32) {
   const a = new Uint8Array(bytes);
   crypto.getRandomValues(a);
@@ -1875,15 +1875,15 @@ async function derive(password, saltBytes, iterations) {
 }
 async function hashPassword(password) {
   const salt = fromHex(randomToken(16));
-  const h10 = await derive(password, salt, ITER);
-  return `pbkdf2$${ITER}$${toHex(salt)}$${h10}`;
+  const h11 = await derive(password, salt, ITER);
+  return `pbkdf2$${ITER}$${toHex(salt)}$${h11}`;
 }
 async function verifyPassword(password, stored) {
   const [scheme, iter, saltHex, hashHex] = String(stored || "").split("$");
   if (scheme !== "pbkdf2" || !saltHex || !hashHex) return false;
-  const h10 = await derive(password, fromHex(saltHex), Number(iter));
-  let diff = h10.length ^ hashHex.length;
-  for (let i = 0; i < Math.min(h10.length, hashHex.length); i++) diff |= h10.charCodeAt(i) ^ hashHex.charCodeAt(i);
+  const h11 = await derive(password, fromHex(saltHex), Number(iter));
+  let diff = h11.length ^ hashHex.length;
+  for (let i = 0; i < Math.min(h11.length, hashHex.length); i++) diff |= h11.charCodeAt(i) ^ hashHex.charCodeAt(i);
   return diff === 0;
 }
 var publicUser = (u) => u ? {
@@ -1936,12 +1936,12 @@ var num = (v) => {
 var kyivDay = (d = /* @__PURE__ */ new Date()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(d);
 var parseTpl = (t) => t ? { ...t, options: JSON.parse(t.options || "{}") } : null;
 var hash = (s5) => {
-  let h10 = 2166136261;
+  let h11 = 2166136261;
   for (let i = 0; i < s5.length; i++) {
-    h10 ^= s5.charCodeAt(i);
-    h10 = Math.imul(h10, 16777619) >>> 0;
+    h11 ^= s5.charCodeAt(i);
+    h11 = Math.imul(h11, 16777619) >>> 0;
   }
-  return h10.toString(16);
+  return h11.toString(16);
 };
 function likeVariants(q) {
   const raw2 = String(q || "").trim();
@@ -1951,7 +1951,7 @@ function likeVariants(q) {
   return [.../* @__PURE__ */ new Set([raw2, low3, cap, first, raw2.toUpperCase()])].map((v) => `%${v}%`);
 }
 
-// node_modules/hono/dist/utils/cookie.js
+// ../../../node_modules/hono/dist/utils/cookie.js
 var validCookieNameRegEx = /^[\w!#$%&'*.^`|~+-]+$/;
 var relaxedCookieNameRegEx = /^[!#-:<>-[\]-~]+$/;
 var validCookieValueRegEx = /^[ !#-:<-[\]-~]*$/;
@@ -2028,7 +2028,7 @@ var serialize = (name, value, opt) => {
   return _serialize(name, value, opt);
 };
 
-// node_modules/hono/dist/helper/cookie/index.js
+// ../../../node_modules/hono/dist/helper/cookie/index.js
 var getCookie = (c, key2, prefix) => {
   const cookie = c.req.raw.headers.get("Cookie");
   if (typeof key2 === "string") {
@@ -3155,8 +3155,8 @@ async function getProducts(fetchFn, { subdomain, key: key2 }, ids) {
   const cached = {};
   const unique = [];
   for (const id of all) {
-    const h10 = productCache.get(`${subdomain}|${id}`);
-    if (h10 && Date.now() - h10.at < PRODUCT_TTL) cached[id] = h10.value;
+    const h11 = productCache.get(`${subdomain}|${id}`);
+    if (h11 && Date.now() - h11.at < PRODUCT_TTL) cached[id] = h11.value;
     else unique.push(id);
   }
   if (!unique.length) return cached;
@@ -3817,7 +3817,8 @@ function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {
     if (rzs) await opened({ otype: "rzs", text: "\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0420\u043E\u0437\u0435\u0442\u043A\u0438", ref: rzs.order_num, refId: rzs.id });
     if (rzs) return c.json({ ...inv, rzs, versionsCount: 0 }, 200, tm.headers());
     const epr = await services.epr?.orderInfo?.({ ids: [orderId, inv.crmOrder?.orderId, inv.crmOrder?.shortId, inv.crmCode], ttn: inv.order?.delivery?.ttn || inv.crmOrder?.delivery?.ttn }).catch(() => null);
-    if (epr) inv.epr = epr;
+    if (epr) await opened({ otype: "epr", text: "\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443", ref: `EPC-${epr.num}`, refId: epr.id });
+    if (epr) return c.json({ ...inv, epr, versionsCount: 0 }, 200, tm.headers());
     if (!await trackChanges(orderId, inv, userName(c)) && orderId !== "demo") await opened({ text: "\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u043E \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0443", crm: inv.order?.orderId || orderId, fop: inv.fop?.short_name });
     const n = await db.get(`SELECT COUNT(*) AS n FROM versions WHERE order_id = ?`, [orderId]);
     tm.mark("versions");
@@ -6550,7 +6551,7 @@ function mountTg(app, { db, fetchFn, services = {} }) {
       const u = await db.get(`SELECT * FROM users WHERE tg_chat_id = ? AND active = 1`, [String(cq.from?.id || "")]);
       let note = "";
       try {
-        note = await services.b2b?.tgCallback?.(cq, u || null, base2) || "";
+        note = await (String(cq.data || "").startsWith("ed:") ? services.epr : services.b2b)?.tgCallback?.(cq, u || null, base2) || "";
       } catch (e) {
         note = String(e.message || e).slice(0, 150);
       }
@@ -6575,7 +6576,8 @@ function mountTg(app, { db, fetchFn, services = {} }) {
       }
       if (msg.document || msg.photo) {
         try {
-          await services.b2b?.tgGroupMessage?.(msg, base2);
+          const r = await services.epr?.tgFile?.(msg, base2) || {};
+          if (!r.done) await services.b2b?.tgGroupMessage?.(msg, base2, r.pre);
         } catch (e) {
           console.error("tg group file", e);
         }
@@ -7248,7 +7250,7 @@ function bytesOf(tokS) {
   return out;
 }
 var MAX_PDF = 6 * 1024 * 1024;
-async function pdfText(bytes) {
+async function pdfText(bytes, { tight = false } = {}) {
   try {
     if (!bytes?.length || bytes.length > MAX_PDF || latin1(bytes.subarray(0, 5)) !== "%PDF-") return "";
     const objs = objects(bytes);
@@ -7296,7 +7298,7 @@ async function pdfText(bytes) {
         if (m[1]) cmap = fontCmap.get(resName.get(m[1])) || null;
         else if (m[3] !== void 0) {
           if (Math.abs(Number(m[3])) > 0.5) flush();
-          else line += " ";
+          else if (!tight) line += " ";
         } else if (m[5] !== void 0) {
           const y = Number(m[5]);
           if (lastY !== null && Math.abs(y - lastY) > 2) flush();
@@ -7358,6 +7360,41 @@ function parseBasDoc(text2) {
     seller: supLines.length ? supLines[0].replace(/,.*$/, "").slice(0, 200) : "",
     seller_code: supCode ? supCode[1] : "",
     items
+  };
+}
+function parseEpcOrder(text2) {
+  const t = String(text2 || "").replace(/[\u00a0\u202f]/g, " ");
+  const head = /Замовлення\s*№\s*([0-9A-Za-zА-Яа-я-]{4,40})\s*від:?\s*(\d{2})\.(\d{2})\.(\d{4})/u.exec(t);
+  if (!head || !/Місце доставки/i.test(t)) return null;
+  const del = /Дата поставки:?\s*(\d{2})\.(\d{2})\.(\d{4})/i.exec(t);
+  const gln = /(?:^|\n)(\d{13})\n(\d{13})\n(\d{13})(?=\n)/.exec(t);
+  const val = (re) => {
+    const m = re.exec(t);
+    return m ? Number(m[1].replace(/\s/g, "").replace(",", ".")) : null;
+  };
+  const M = "\\d[\\d ]*,\\d{2,3}";
+  const row = new RegExp(`(?:^|\\n)(\\d{1,3})\\n(?:(\\d{8,14})\\n)?((?:[^\\n]+\\n){1,8}?)(?:(\\d{4,12})\\n)?(?:(\\d{4,12})\\n)?(${M})\\n(${M})\\n\\d{1,2}%\\n(\\d+(?:[.,]\\d+)?)\\n([^\\d\\n]{1,12})\\n(?:\\d{1,2}%?\\n)?(${M})\\n(${M})(?=\\n|$)`, "g");
+  const lines = [...t.matchAll(row)].map((m) => ({
+    n: Number(m[1]),
+    barcode: m[2] || "",
+    name: m[3].replace(/\s+/g, " ").trim(),
+    buyer_code: m[4] || "",
+    supplier_code: m[5] || "",
+    price_net: money(m[6]),
+    price: money(m[7]),
+    qty: Number(m[8].replace(",", ".")),
+    sum: money(m[11])
+  }));
+  return {
+    num: head[1],
+    num_date: `${head[4]}-${head[3]}-${head[2]}`,
+    delivery_date: del ? `${del[3]}-${del[2]}-${del[1]}` : "",
+    gln: gln?.[3] || "",
+    seller: /«([^»]{2,120})»/.exec(t)?.[1] || "",
+    place: /(?:^|\n)(Епі\.[^\n]*)/u.exec(t)?.[1].trim() || "",
+    count: val(/Кількість позицій\s*(\d+)/i),
+    total: val(/Сумм?а з ПДВ\s*(\d[\d ]*[.,]\d+)/i),
+    lines
   };
 }
 function parseNpLabel(text2) {
@@ -9068,7 +9105,7 @@ var crmTone = (name) => {
 var RESTOCK_ID = "58";
 var isRestockStatus = (id, name) => String(id) === RESTOCK_ID || /(поверн|возвра)\S*\s+на\s+склад/i.test(String(name || ""));
 function mountB2bRestock(app, { db, orders, hooks = {} }) {
-  const { orderOf, supplyLeft, log, tgAdmins, tgPartner, tgGroup, link, h: h10 } = orders;
+  const { orderOf, supplyLeft, log, tgAdmins, tgPartner, tgGroup, link, h: h11 } = orders;
   const userName9 = (c) => {
     const u = c.get("user");
     return String(u?.name || u?.login || "");
@@ -9084,8 +9121,8 @@ function mountB2bRestock(app, { db, orders, hooks = {} }) {
       const r = await db.run(`UPDATE b2b_orders SET restock_state = 'wait', restock_seen_at = ?, updated_at = ? WHERE id = ? AND COALESCE(restock_state, '') = ''`, [now, now, o.id]);
       if (!r.changes) continue;
       await log(o.id, null, "\u043F\u043E\u0441\u0438\u043B\u043A\u0430 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0430\u0441\u044C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 (LP-CRM: \xAB\u041F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u043D\u0430 \u0441\u043A\u043B\u0430\u0434\xBB) \u2014 \u0447\u0435\u043A\u0430\u0454 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438, \u0449\u043E\u0431 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0442\u043E\u0432\u0430\u0440 \u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E");
-      await tgAdmins(`\u{1F4E6} <b>\u041F\u043E\u0441\u0438\u043B\u043A\u0430 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0430\u0441\u044C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434</b> \xB7 ${orderNo(o.id)} \xB7 ${h10(o.partner)}
-\u041A\u043B\u0456\u0454\u043D\u0442: ${h10(o.client_name || "\u2014")}${o.crm_id ? ` \xB7 LP-CRM \u2116 ${h10(o.crm_id)}` : ""}
+      await tgAdmins(`\u{1F4E6} <b>\u041F\u043E\u0441\u0438\u043B\u043A\u0430 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0430\u0441\u044C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434</b> \xB7 ${orderNo(o.id)} \xB7 ${h11(o.partner)}
+\u041A\u043B\u0456\u0454\u043D\u0442: ${h11(o.client_name || "\u2014")}${o.crm_id ? ` \xB7 LP-CRM \u2116 ${h11(o.crm_id)}` : ""}
 \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0442\u043E\u0432\u0430\u0440 \u0456 \u043F\u043E\u0432\u0435\u0440\u043D\u0456\u0442\u044C \u0439\u043E\u0433\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.supply_id)}, \u0449\u043E\u0431 \u043F\u0430\u0440\u0442\u043D\u0435\u0440 \u043C\u0456\u0433 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u0438\u0442\u0438 \u0439\u043E\u0433\u043E \u0437\u043D\u043E\u0432\u0443.
 \u0421\u0430\u0439\u0442: B2B \u2192 \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0456\u0432 \u2192 \xAB\u041F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0438\u0441\u044C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434\xBB.`);
     }
@@ -9101,7 +9138,7 @@ function mountB2bRestock(app, { db, orders, hooks = {} }) {
     return o;
   }
   const itemsOf = (id) => db.all(`SELECT id, product_id, name, article, qty, COALESCE(restocked, 0) AS restocked FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [id]);
-  const lines = (rows) => rows.map((i) => `\u2022 ${h10(i.name)}${i.article ? ` (${h10(i.article)})` : ""} \xD7 ${i.n}`).join("\n");
+  const lines = (rows) => rows.map((i) => `\u2022 ${h11(i.name)}${i.article ? ` (${h11(i.article)})` : ""} \xD7 ${i.n}`).join("\n");
   app.post("/api/b2b/clients/:id/restock", async (c) => {
     const o = await clientOrder(c);
     if (o.restock_state === "done") throw fail(400, "\u0422\u043E\u0432\u0430\u0440 \u0443\u0436\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E.");
@@ -9140,10 +9177,10 @@ function mountB2bRestock(app, { db, orders, hooks = {} }) {
     const txt = done.map((x) => `${x.name} \xD7 ${x.n}`).join("; ");
     await log(o.id, c.get("user"), `\u0442\u043E\u0432\u0430\u0440 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.supply_id)}: ${txt}${note ? ` \u2014 ${note}` : ""}`);
     await log(o.supply_id, c.get("user"), `\u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0437 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} (${o.client_name || "\u043A\u043B\u0456\u0454\u043D\u0442"}) \u043F\u0456\u0441\u043B\u044F \u0432\u0456\u0434\u043C\u043E\u0432\u0438: ${txt} \u2014 \u0437\u043D\u043E\u0432\u0443 \u043C\u043E\u0436\u043D\u0430 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u0438\u0442\u0438`);
-    const msg = `\u21A9\uFE0F <b>\u0422\u043E\u0432\u0430\u0440 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0432\u0441\u044F \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 \u0415\u043A\u043E\u0432\u0435\u043D\u0442</b> \xB7 ${orderNo(o.id)} (${h10(o.client_name || "\u043A\u043B\u0456\u0454\u043D\u0442")})
+    const msg = `\u21A9\uFE0F <b>\u0422\u043E\u0432\u0430\u0440 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0432\u0441\u044F \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 \u0415\u043A\u043E\u0432\u0435\u043D\u0442</b> \xB7 ${orderNo(o.id)} (${h11(o.client_name || "\u043A\u043B\u0456\u0454\u043D\u0442")})
 \u0419\u043E\u0433\u043E \u0437\u043D\u043E\u0432\u0443 \u043C\u043E\u0436\u043D\u0430 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u0438\u0442\u0438 \u0456\u043D\u0448\u043E\u043C\u0443 \u043A\u043B\u0456\u0454\u043D\u0442\u0443 \u0456\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 <b>${orderNo(o.supply_id)}</b>:
 ${lines(done)}${note ? `
-\u{1F4AC} ${h10(note)}` : ""}
+\u{1F4AC} ${h11(note)}` : ""}
 ${link(c, `porders/${o.supply_id}`)}`;
     await tgPartner(o.partner_id, msg);
     await tgGroup(o.partner_id, msg);
@@ -9157,8 +9194,8 @@ ${link(c, `porders/${o.supply_id}`)}`;
     const now = nowIso();
     await db.run(`UPDATE b2b_orders SET restock_state = 'skip', restock_at = ?, restock_by = ?, restock_note = ?, updated_at = ? WHERE id = ? AND restock_state = 'wait'`, [now, userName9(c), note, now, o.id]);
     await log(o.id, c.get("user"), `\u0442\u043E\u0432\u0430\u0440 \u043D\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E: ${note}`);
-    const msg = `\u{1F4E6} \u041F\u043E\u0441\u0438\u043B\u043A\u0430 ${orderNo(o.id)} (${h10(o.client_name || "\u043A\u043B\u0456\u0454\u043D\u0442")}) \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0430\u0441\u044C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 \u0415\u043A\u043E\u0432\u0435\u043D\u0442, \u0430\u043B\u0435 \u0442\u043E\u0432\u0430\u0440 <b>\u043D\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E</b> \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.supply_id)}.
-\u{1F4AC} ${h10(note)}`;
+    const msg = `\u{1F4E6} \u041F\u043E\u0441\u0438\u043B\u043A\u0430 ${orderNo(o.id)} (${h11(o.client_name || "\u043A\u043B\u0456\u0454\u043D\u0442")}) \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0430\u0441\u044C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 \u0415\u043A\u043E\u0432\u0435\u043D\u0442, \u0430\u043B\u0435 \u0442\u043E\u0432\u0430\u0440 <b>\u043D\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E</b> \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.supply_id)}.
+\u{1F4AC} ${h11(note)}`;
     await tgPartner(o.partner_id, msg);
     await tgGroup(o.partner_id, msg);
     return c.json({ ok: true });
@@ -9198,7 +9235,7 @@ var TTN_FIELDS = ["", "additional_2", "additional_3", "additional_4", "delivery_
 var newCode = () => `${Math.round(Date.now() / 100)}${String(Math.floor(1e4 + Math.random() * 9e4))}`;
 function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, hooks = {}, onCron = () => {
 } }) {
-  const { itemsTxt, itemsDiff, labelInfo, labelDup, dupText, getOpen, rebuildOpen, unpaidTotal, limitsOf: limitsOf2, priceItems, totalOf, itemRows, orderOf, orderDetail, publicOrder, supplyLeft, linePrice, aggLines, saveFile, log, tgAdmins, tgPartner, tgGroup, link, uah: uah5, h: h10 } = orders;
+  const { itemsTxt, itemsDiff, labelInfo, labelDup, dupText, getOpen, rebuildOpen, unpaidTotal, limitsOf: limitsOf2, priceItems, totalOf, itemRows, orderOf, orderDetail, publicOrder, supplyLeft, linePrice, aggLines, saveFile, log, tgAdmins, tgPartner, tgGroup, link, uah: uah5, h: h11 } = orders;
   const userName9 = (u) => u?.name || u?.login || "";
   const SELECT = `SELECT o.*, s.status AS supply_status, (SELECT COUNT(*) FROM b2b_files f WHERE f.order_id = o.id) AS files,
     (SELECT COUNT(*) FROM b2b_files f WHERE f.order_id = o.id AND f.kind = 'label') AS labels
@@ -9366,7 +9403,7 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       await log(r.id, null, `\u0441\u0442\u0430\u0442\u0443\u0441 \u0443 LP-CRM: \xAB${was}\xBB \u2192 \xAB${now2}\xBB`).catch(() => 0);
       const tone = crmTone(now2);
       if (tone === "ok" || tone === "bad") {
-        await tgPartner(r.partner_id, `${tone === "ok" ? "\u2705" : "\u21A9\uFE0F"} \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(r.id)} (${h10(r.client_name || "")})${r.crm_id ? ` \xB7 LP-CRM \u2116 ${h10(r.crm_id)}` : ""}: <b>${h10(now2)}</b>`).catch(() => 0);
+        await tgPartner(r.partner_id, `${tone === "ok" ? "\u2705" : "\u21A9\uFE0F"} \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(r.id)} (${h11(r.client_name || "")})${r.crm_id ? ` \xB7 LP-CRM \u2116 ${h11(r.crm_id)}` : ""}: <b>${h11(now2)}</b>`).catch(() => 0);
       }
     }
     for (const [id, num10] of linked) await hooks.crmLinked?.(id, num10).catch(() => 0);
@@ -9545,8 +9582,8 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       const who = userName9(c.get("user")) || "\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440";
       const total = (await db.get(`SELECT total FROM b2b_orders WHERE id = ?`, [o.id])).total;
       await log(o.id, c.get("user"), `\u0446\u0456\u043D\u0438 \u0437\u043C\u0456\u043D\u0438\u0432 ${who}: ${list.join("; ")} \u2014 \u0440\u0430\u0437\u043E\u043C ${uah5(total)}`.slice(0, 1800));
-      await tgPartner(o.partner_id, `\u270F\uFE0F <b>\u0426\u0456\u043D\u0438 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} \u0437\u043C\u0456\u043D\u0438\u0432 ${h10(who)}</b> (${h10(o.client_name)})
-${list.slice(0, 20).map(h10).join("\n")}
+      await tgPartner(o.partner_id, `\u270F\uFE0F <b>\u0426\u0456\u043D\u0438 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} \u0437\u043C\u0456\u043D\u0438\u0432 ${h11(who)}</b> (${h11(o.client_name)})
+${list.slice(0, 20).map(h11).join("\n")}
 <b>\u0420\u0430\u0437\u043E\u043C: ${uah5(total)}</b>
 ${link(c, `pclients/${o.id}`)}`);
     }
@@ -9601,7 +9638,7 @@ ${link(c, `pclients/${o.id}`)}`);
     if (["paid", "done"].includes(st) || !o.supply_id && o.paid_at) return;
     if (s5?.pay_terms === "postpay" && !overdueDays(s5)) return;
     const p = await db.get(`SELECT name FROM b2b_partners WHERE id = ?`, [o.partner_id]);
-    await tgAdmins(`\u26A0\uFE0F <b>\u0412\u0456\u0434\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u0431\u0435\u0437 \u043E\u043F\u043B\u0430\u0442\u0438</b>: ${orderNo(o.id)} (${h10(o.client_name)}, ${uah5(o.total)}) \xAB${h10(p?.name || "")}\xBB \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u0432 CRM, \u0430 ${!o.supply_id ? "\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0431\u0435\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 \u043D\u0435 \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u0435" : st === "open" ? `\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(o.supply_id)} \u0449\u0435 \u0431\u0435\u0437 \u0440\u0430\u0445\u0443\u043D\u043A\u0443` : `\u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(o.supply_id)} \u043D\u0435 \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u0430 (${ORDER_STATUS[st] || st})`}.
+    await tgAdmins(`\u26A0\uFE0F <b>\u0412\u0456\u0434\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u0431\u0435\u0437 \u043E\u043F\u043B\u0430\u0442\u0438</b>: ${orderNo(o.id)} (${h11(o.client_name)}, ${uah5(o.total)}) \xAB${h11(p?.name || "")}\xBB \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u0432 CRM, \u0430 ${!o.supply_id ? "\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0431\u0435\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 \u043D\u0435 \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u0435" : st === "open" ? `\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(o.supply_id)} \u0449\u0435 \u0431\u0435\u0437 \u0440\u0430\u0445\u0443\u043D\u043A\u0443` : `\u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(o.supply_id)} \u043D\u0435 \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u0430 (${ORDER_STATUS[st] || st})`}.
 ${link(c, `b2bclients/${o.id}`)}`);
   }
   function senderOf(c, siteSetting) {
@@ -9657,18 +9694,18 @@ ${link(c, `b2bclients/${o.id}`)}`);
       WHERE o.supply_id = ? AND o.kind = 'client' AND o.status = 'crm'`, [supplyId]);
     for (const o of rows) {
       const { comment } = await crmComment2(o, o.partner);
-      await tgAdmins(`\u{1F4B0} <b>\u041E\u043F\u043B\u0430\u0442\u0443 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043E</b>, \u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0436\u0435 \u0432 LP-CRM: <b>${orderNo(o.id)}</b>${o.crm_id ? ` \xB7 CRM \u2116 <b>${h10(o.crm_id)}</b>` : ""} (${h10(o.client_name)})
+      await tgAdmins(`\u{1F4B0} <b>\u041E\u043F\u043B\u0430\u0442\u0443 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043E</b>, \u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0436\u0435 \u0432 LP-CRM: <b>${orderNo(o.id)}</b>${o.crm_id ? ` \xB7 CRM \u2116 <b>${h11(o.crm_id)}</b>` : ""} (${h11(o.client_name)})
 \u041F\u043E\u0441\u0442\u0430\u0432\u0442\u0435 \u0432 CRM \u0432\u0438\u0434 \u043E\u043F\u043B\u0430\u0442\u0438 \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB \u0456 \u0437\u0430\u043C\u0456\u043D\u0456\u0442\u044C \u043A\u043E\u043C\u0435\u043D\u0442\u0430\u0440 \u043D\u0430:
-<pre>${h10(comment)}</pre>${base2 ? `
+<pre>${h11(comment)}</pre>${base2 ? `
 ${link(base2, `b2bclients/${o.id}`)}` : ""}`);
     }
   };
   const tgNew = async (c, p, id, f, it, verb = "\u041D\u043E\u0432\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430") => {
-    const lines = it.items.slice(0, 60).map((i) => `${h10(i.name)} \u2014 ${i.qty} \u0448\u0442 \u2014 ${uah5(i.price)}`).join("\n");
-    const text2 = `${f.urgent ? "\u{1F525} <b>\u0422\u0415\u0420\u041C\u0406\u041D\u041E\u0412\u041E</b>\n" : ""}\u{1F4E6} <b>${verb} ${orderNo(id)}</b> \u0432\u0456\u0434 \xAB${h10(p.name)}\xBB
+    const lines = it.items.slice(0, 60).map((i) => `${h11(i.name)} \u2014 ${i.qty} \u0448\u0442 \u2014 ${uah5(i.price)}`).join("\n");
+    const text2 = `${f.urgent ? "\u{1F525} <b>\u0422\u0415\u0420\u041C\u0406\u041D\u041E\u0412\u041E</b>\n" : ""}\u{1F4E6} <b>${verb} ${orderNo(id)}</b> \u0432\u0456\u0434 \xAB${h11(p.name)}\xBB
 
-<b>\u041A\u043B\u0456\u0454\u043D\u0442:</b> ${h10(f.client_name)}, ${h10(f.client_phone)}${f.ttn ? `
-<b>\u0422\u0422\u041D:</b> ${h10(f.ttn)}` : ""}
+<b>\u041A\u043B\u0456\u0454\u043D\u0442:</b> ${h11(f.client_name)}, ${h11(f.client_phone)}${f.ttn ? `
+<b>\u0422\u0422\u041D:</b> ${h11(f.ttn)}` : ""}
 ${it.supplyId ? `\u0406\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(it.supplyId)}` : it.draftId ? `\u0411\u0435\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 \u2014 \u0443 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(it.draftId)}` : `\u{1F534} <b>\u0411\u0435\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456</b> \u2014 \u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(it.openId)}`}
 
 <b>\u0422\u043E\u0432\u0430\u0440\u0438:</b>
@@ -9688,7 +9725,7 @@ ${link(c, `b2bclients/${id}`)}`);
     const claim = await db.run(`UPDATE b2b_orders SET group_done = 1 WHERE id = ? AND COALESCE(group_done, 0) = 0`, [s5.id]);
     if (!claim.changes) return;
     const items = await db.all(`SELECT order_id, name, qty FROM b2b_order_items WHERE order_id IN (SELECT value FROM json_each(?)) ORDER BY id`, [JSON.stringify(rows.map((r) => r.id))]);
-    const lines = rows.map((r) => `\u2022 CRM \u2116 <b>${h10(r.crm_id)}</b> \xB7 ${h10(r.client_name)} \u2014 ${items.filter((i) => i.order_id === r.id).map((i) => `${h10(i.name)} \xD7 ${i.qty}`).join(", ")}`);
+    const lines = rows.map((r) => `\u2022 CRM \u2116 <b>${h11(r.crm_id)}</b> \xB7 ${h11(r.client_name)} \u2014 ${items.filter((i) => i.order_id === r.id).map((i) => `${h11(i.name)} \xD7 ${i.qty}`).join(", ")}`);
     await tgGroup(s5.partner_id, `\u2705 <b>\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(s5.id)}: \u0443\u0441\u0456 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0437\u044F\u0442\u043E \u0432 \u0440\u043E\u0431\u043E\u0442\u0443 \u0441\u043A\u043B\u0430\u0434\u043E\u043C</b>
 
 ${lines.slice(0, 60).join("\n")}${lines.length > 60 ? `
@@ -9867,9 +9904,9 @@ ${link(base2, `porders/${s5.id}`)}` : ""}`);
     await db.run(`UPDATE b2b_orders SET urgent = ?, updated_at = ? WHERE id = ?`, [on, nowIso(), o.id]);
     await log(o.id, c.get("user"), on ? "\u{1F525} \u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \xAB\u0422\u0435\u0440\u043C\u0456\u043D\u043E\u0432\u043E\xBB" : "\u0437\u043D\u044F\u0442\u043E \u043F\u043E\u0437\u043D\u0430\u0447\u043A\u0443 \xAB\u0422\u0435\u0440\u043C\u0456\u043D\u043E\u0432\u043E\xBB");
     if (on && by === "partner") {
-      await tgAdmins(`\u{1F525} <b>\u0422\u0415\u0420\u041C\u0406\u041D\u041E\u0412\u041E: ${orderNo(o.id)}</b> \u0432\u0456\u0434 \xAB${h10(partnerName)}\xBB
-${h10(o.client_name)}, ${h10(o.client_phone)}` + (o.status === "crm" ? `
-\u0423\u0436\u0435 \u0432 LP-CRM${o.crm_id ? ` \u2116 <b>${h10(o.crm_id)}</b>` : ""} \u2014 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u0442\u0435 \u0441\u043A\u043B\u0430\u0434.` : "\n\u0429\u0435 \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u0435 \u0432 LP-CRM.") + `
+      await tgAdmins(`\u{1F525} <b>\u0422\u0415\u0420\u041C\u0406\u041D\u041E\u0412\u041E: ${orderNo(o.id)}</b> \u0432\u0456\u0434 \xAB${h11(partnerName)}\xBB
+${h11(o.client_name)}, ${h11(o.client_phone)}` + (o.status === "crm" ? `
+\u0423\u0436\u0435 \u0432 LP-CRM${o.crm_id ? ` \u2116 <b>${h11(o.crm_id)}</b>` : ""} \u2014 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u0442\u0435 \u0441\u043A\u043B\u0430\u0434.` : "\n\u0429\u0435 \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u0435 \u0432 LP-CRM.") + `
 
 ${link(c, `b2bclients/${o.id}`)}`);
     }
@@ -10052,19 +10089,19 @@ ${x.items.map((i) => `   ${i.name} \xD7 ${i.qty} \u2014 ${uah5(i.price)}`).join(
       if (wasCrm) {
         const text2 = `\u267B\uFE0F <b>\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} \u0437\u043C\u0456\u043D\u0438\u0432 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440</b>
 
-\u274C \u0421\u0442\u0430\u0440\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432 LP-CRM \u2116 <b>${h10(oldCrm)}</b> \u0430\u043D\u0443\u043B\u044C\u043E\u0432\u0430\u043D\u043E (\u0443\u0442\u0438\u043B\u0456\u0437\u043E\u0432\u0430\u043D\u043E):
-<pre>${h10(brief(before))}</pre>
+\u274C \u0421\u0442\u0430\u0440\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432 LP-CRM \u2116 <b>${h11(oldCrm)}</b> \u0430\u043D\u0443\u043B\u044C\u043E\u0432\u0430\u043D\u043E (\u0443\u0442\u0438\u043B\u0456\u0437\u043E\u0432\u0430\u043D\u043E):
+<pre>${h11(brief(before))}</pre>
 \u2705 \u0411\u0443\u0434\u0435 \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u0435 \u043D\u043E\u0432\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0437 \u043D\u043E\u0432\u043E\u044E \u0456\u043D\u0444\u043E\u0440\u043C\u0430\u0446\u0456\u0454\u044E:
-<pre>${h10(brief(after))}</pre>
+<pre>${h11(brief(after))}</pre>
 \u041F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0456\u0442\u044C \u0437\u043C\u0456\u043D\u0438 \u0432 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456 \u2014 \u043F\u0456\u0441\u043B\u044F \u0446\u044C\u043E\u0433\u043E \u043D\u043E\u0432\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043F\u0456\u0434\u0435 \u0432 \u0440\u043E\u0431\u043E\u0442\u0443.`;
         await tgPartner(o.partner_id, `${text2}
 ${url}`);
         await tgGroup(o.partner_id, text2);
-        await tgAdmins(`\u267B\uFE0F ${orderNo(o.id)} \u0437\u043C\u0456\u043D\u0435\u043D\u043E: <b>\u0441\u043A\u0430\u0441\u0443\u0439\u0442\u0435 \u0432 LP-CRM \u0441\u0442\u0430\u0440\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u2116 ${h10(oldCrm)}</b>. \u041F\u0456\u0441\u043B\u044F \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u043E\u043C \u043F\u0435\u0440\u0435\u0434\u0430\u0439\u0442\u0435 \u043D\u043E\u0432\u0435 (\xAB\u0414\u043E\u0434\u0430\u0442\u0438 \u0432 CRM\xBB).
+        await tgAdmins(`\u267B\uFE0F ${orderNo(o.id)} \u0437\u043C\u0456\u043D\u0435\u043D\u043E: <b>\u0441\u043A\u0430\u0441\u0443\u0439\u0442\u0435 \u0432 LP-CRM \u0441\u0442\u0430\u0440\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u2116 ${h11(oldCrm)}</b>. \u041F\u0456\u0441\u043B\u044F \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u043E\u043C \u043F\u0435\u0440\u0435\u0434\u0430\u0439\u0442\u0435 \u043D\u043E\u0432\u0435 (\xAB\u0414\u043E\u0434\u0430\u0442\u0438 \u0432 CRM\xBB).
 ${link(c, `b2bclients/${o.id}`)}`);
       } else {
-        await tgPartner(o.partner_id, `\u270F\uFE0F <b>\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} \u0437\u043C\u0456\u043D\u0438\u0432 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440</b> (${h10(f.client_name)})
-${changes.slice(0, 15).map(h10).join("\n")}
+        await tgPartner(o.partner_id, `\u270F\uFE0F <b>\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} \u0437\u043C\u0456\u043D\u0438\u0432 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440</b> (${h11(f.client_name)})
+${changes.slice(0, 15).map(h11).join("\n")}
 
 \u041F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0456\u0442\u044C \u0430\u0431\u043E \u0432\u0456\u0434\u0445\u0438\u043B\u0456\u0442\u044C \u0437\u043C\u0456\u043D\u0438 \u0432 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456.
 ${url}`);
@@ -10082,7 +10119,7 @@ ${url}`);
     const { p, o } = await pendingOrder(c);
     await db.run(`UPDATE b2b_orders SET pending = '', updated_at = ? WHERE id = ?`, [nowIso(), o.id]);
     await log(o.id, c.get("user"), "\u043F\u0430\u0440\u0442\u043D\u0435\u0440 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432 \u0437\u043C\u0456\u043D\u0438 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0430");
-    await tgAdmins(`\u2705 \xAB${h10(p.name)}\xBB \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432 \u0437\u043C\u0456\u043D\u0438 \u0432 ${orderNo(o.id)} (${h10(o.client_name)})${o.status === "new" ? " \u2014 \u043C\u043E\u0436\u043D\u0430 \u043F\u0435\u0440\u0435\u0434\u0430\u0432\u0430\u0442\u0438 \u0432 CRM" : ""}.
+    await tgAdmins(`\u2705 \xAB${h11(p.name)}\xBB \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432 \u0437\u043C\u0456\u043D\u0438 \u0432 ${orderNo(o.id)} (${h11(o.client_name)})${o.status === "new" ? " \u2014 \u043C\u043E\u0436\u043D\u0430 \u043F\u0435\u0440\u0435\u0434\u0430\u0432\u0430\u0442\u0438 \u0432 CRM" : ""}.
 ${link(c, `b2bclients/${o.id}`)}`);
     return c.json({ ok: true });
   });
@@ -10111,7 +10148,7 @@ ${link(c, `b2bclients/${o.id}`)}`);
     if (s5?.status === "open") await rebuildOpen(s5.id);
     if (curSupply && curSupply !== bf.supply_id) await rebuildOpen(curSupply);
     await log(o.id, c.get("user"), "\u043F\u0430\u0440\u0442\u043D\u0435\u0440 \u0432\u0456\u0434\u0445\u0438\u043B\u0438\u0432 \u0437\u043C\u0456\u043D\u0438 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0430 \u2014 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u044F\u043A \u0431\u0443\u043B\u043E");
-    await tgAdmins(`\u21A9\uFE0F \xAB${h10(p.name)}\xBB <b>\u0432\u0456\u0434\u0445\u0438\u043B\u0438\u0432</b> \u0437\u043C\u0456\u043D\u0438 \u0432 ${orderNo(o.id)} (${h10(bf.client_name)}) \u2014 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u044F\u043A \u0431\u0443\u043B\u043E.${pend.crm_old ? ` \u0421\u0442\u0430\u0440\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432 LP-CRM \u2116 ${h10(pend.crm_old)} \u0437\u043D\u043E\u0432\u0443 \u0447\u0438\u043D\u043D\u0435 \u2014 \u044F\u043A\u0449\u043E \u0432\u0438 \u0439\u043E\u0433\u043E \u0432\u0436\u0435 \u0441\u043A\u0430\u0441\u0443\u0432\u0430\u043B\u0438, \u0432\u0456\u0434\u043D\u043E\u0432\u0456\u0442\u044C.` : ""}
+    await tgAdmins(`\u21A9\uFE0F \xAB${h11(p.name)}\xBB <b>\u0432\u0456\u0434\u0445\u0438\u043B\u0438\u0432</b> \u0437\u043C\u0456\u043D\u0438 \u0432 ${orderNo(o.id)} (${h11(bf.client_name)}) \u2014 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u044F\u043A \u0431\u0443\u043B\u043E.${pend.crm_old ? ` \u0421\u0442\u0430\u0440\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432 LP-CRM \u2116 ${h11(pend.crm_old)} \u0437\u043D\u043E\u0432\u0443 \u0447\u0438\u043D\u043D\u0435 \u2014 \u044F\u043A\u0449\u043E \u0432\u0438 \u0439\u043E\u0433\u043E \u0432\u0436\u0435 \u0441\u043A\u0430\u0441\u0443\u0432\u0430\u043B\u0438, \u0432\u0456\u0434\u043D\u043E\u0432\u0456\u0442\u044C.` : ""}
 ${link(c, `b2bclients/${o.id}`)}`);
     return c.json({ ok: true });
   });
@@ -10132,7 +10169,7 @@ ${link(c, `b2bclients/${o.id}`)}`);
     }
     if (o.supply_id) await rebuildOpen(o.supply_id);
     await log(o.id, c.get("user"), `\u043F\u0430\u0440\u0442\u043D\u0435\u0440 \u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430${inDraft ? ` (\u0442\u043E\u0432\u0430\u0440\u0438 \u043F\u0440\u0438\u0431\u0440\u0430\u043D\u043E \u0437 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0438 ${orderNo(s5.id)})` : ""}`);
-    await tgAdmins(`\u274C <b>\u0421\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)}</b> (\xAB${h10(p.name)}\xBB)
+    await tgAdmins(`\u274C <b>\u0421\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)}</b> (\xAB${h11(p.name)}\xBB)
 ${link(c, `b2bclients/${o.id}`)}`);
     return c.json({ ok: true });
   });
@@ -10293,7 +10330,7 @@ ${link(c, `b2bclients/${o.id}`)}`);
     await refreshCrm({ ids: [o.id] });
     const crmId = (await db.get(`SELECT crm_id FROM b2b_orders WHERE id = ?`, [o.id]))?.crm_id || "";
     await log(o.id, c.get("user"), `\u0434\u043E\u0434\u0430\u043D\u043E \u0432 LP-CRM${crmId ? `: \u2116 ${crmId}` : ` (\u043A\u043E\u0434 ${code}; \u043D\u043E\u043C\u0435\u0440 \u0437\u2019\u044F\u0432\u0438\u0442\u044C\u0441\u044F \u043F\u0456\u0441\u043B\u044F \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u0442\u0430\u0442\u0443\u0441\u0443)`}`);
-    await tgPartner(o.partner_id, `\u{1F69A} \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h10(o.client_name)}) \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u0432 \u0440\u043E\u0431\u043E\u0442\u0443${crmId ? `, \u2116 \u0443 CRM ${crmId}` : ""}.
+    await tgPartner(o.partner_id, `\u{1F69A} \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h11(o.client_name)}) \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u0432 \u0440\u043E\u0431\u043E\u0442\u0443${crmId ? `, \u2116 \u0443 CRM ${crmId}` : ""}.
 ${link(c, `pclients/${o.id}`)}`);
     await warnUnpaidShipped(c, o);
     await supplyInWork(o.supply_id, c).catch(() => 0);
@@ -10380,7 +10417,7 @@ ${link(c, `pclients/${o.id}`)}`);
 ${link(c, `porders/${s5.id}`)}`);
     } else {
       await log(s5.id, c.get("user"), `\u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u0432 LP-CRM \u043D\u0430 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0443 \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430${crmId ? `: \u2116 ${crmId}` : ` (\u043A\u043E\u0434 ${code})`}`);
-      await tgPartner(s5.partner_id, `\u{1F69A} \u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(s5.id)} \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u043D\u0430 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0443 \u043D\u0430 \u0432\u0430\u0448 \u0441\u043A\u043B\u0430\u0434${crmId ? ` (\u2116 ${crmId})` : ""}: ${h10(ship.name)}, ${h10(ship.address)}.
+      await tgPartner(s5.partner_id, `\u{1F69A} \u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(s5.id)} \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u043D\u0430 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0443 \u043D\u0430 \u0432\u0430\u0448 \u0441\u043A\u043B\u0430\u0434${crmId ? ` (\u2116 ${crmId})` : ""}: ${h11(ship.name)}, ${h11(ship.address)}.
 ${link(c, `porders/${s5.id}`)}`);
     }
     return c.json({ ok: true, crm_id: crmId, code, paid: pay.paid });
@@ -10435,8 +10472,8 @@ ${link(c, `porders/${s5.id}`)}`);
       if (!isCode && num10) await hooks.crmLinked?.(o.id, num10).catch(() => 0);
       if (o.status === "new") await warnUnpaidShipped(c, o);
       const relinked = Boolean(o.crm_id || o.crm_ext);
-      await tgPartner(o.partner_id, relinked ? `\u{1F501} \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h10(o.client_name)}): \u043D\u043E\u043C\u0435\u0440 \u0443 CRM \u0437\u043C\u0456\u043D\u0435\u043D\u043E${num10 ? ` \u043D\u0430 ${num10}` : ""}.
-${link(c, `pclients/${o.id}`)}` : `\u{1F69A} \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h10(o.client_name)}) \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u0432 \u0440\u043E\u0431\u043E\u0442\u0443${num10 ? `, \u2116 \u0443 CRM ${num10}` : ""}.
+      await tgPartner(o.partner_id, relinked ? `\u{1F501} \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h11(o.client_name)}): \u043D\u043E\u043C\u0435\u0440 \u0443 CRM \u0437\u043C\u0456\u043D\u0435\u043D\u043E${num10 ? ` \u043D\u0430 ${num10}` : ""}.
+${link(c, `pclients/${o.id}`)}` : `\u{1F69A} \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h11(o.client_name)}) \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u0432 \u0440\u043E\u0431\u043E\u0442\u0443${num10 ? `, \u2116 \u0443 CRM ${num10}` : ""}.
 ${link(c, `pclients/${o.id}`)}`);
       await supplyInWork(o.supply_id, c).catch(() => 0);
     }
@@ -10461,8 +10498,8 @@ ${link(c, `pclients/${o.id}`)}`);
     if (paid) await db.run(`UPDATE b2b_orders SET paid_amount = total, paid_at = ?, paid_by = ?, paid_note = ?, updated_at = ? WHERE id = ?`, [now, userName9(u), note, now, o.id]);
     else await db.run(`UPDATE b2b_orders SET paid_amount = 0, paid_at = '', paid_by = '', paid_note = '', updated_at = ? WHERE id = ?`, [now, o.id]);
     await log(o.id, u, paid ? `\u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB \u0432\u0440\u0443\u0447\u043D\u0443: ${note}` : "\u0437\u043D\u044F\u0442\u043E \u043F\u043E\u0437\u043D\u0430\u0447\u043A\u0443 \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB");
-    if (paid) await tgPartner(o.partner_id, `\u2705 <b>\u041E\u043F\u043B\u0430\u0442\u0443 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E</b>: \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h10(o.client_name)}) \u2014 ${uah5(o.total)}
-\u{1F4AC} ${h10(note)}`);
+    if (paid) await tgPartner(o.partner_id, `\u2705 <b>\u041E\u043F\u043B\u0430\u0442\u0443 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E</b>: \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h11(o.client_name)}) \u2014 ${uah5(o.total)}
+\u{1F4AC} ${h11(note)}`);
     return c.json({ ok: true });
   });
   app.post("/api/b2b/clients/:id/cancel", async (c) => {
@@ -10478,8 +10515,8 @@ ${link(c, `pclients/${o.id}`)}`);
     }
     if (o.supply_id) await rebuildOpen(o.supply_id);
     await log(o.id, c.get("user"), `\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430${s5?.status === "draft" ? ` (\u0442\u043E\u0432\u0430\u0440\u0438 \u043F\u0440\u0438\u0431\u0440\u0430\u043D\u043E \u0437 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0438 ${orderNo(s5.id)})` : ""}${note ? `: ${note}` : ""}`);
-    await tgPartner(o.partner_id, `\u274C \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h10(o.client_name)}) \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u043E\u043C.${note ? `
-\u{1F4AC} ${h10(note)}` : ""}`);
+    await tgPartner(o.partner_id, `\u274C \u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h11(o.client_name)}) \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u043E\u043C.${note ? `
+\u{1F4AC} ${h11(note)}` : ""}`);
     return c.json({ ok: true, inCrm: !!o.crm_id });
   });
   return { refreshCrm };
@@ -11017,7 +11054,7 @@ function mountB2bTgDocs(app, { db, services, orders, hooks }) {
   const notify = () => services.notify;
   const tgApi = (method, body) => notify()?.api(method, body);
   const set = (key2, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, value]);
-  const isPdf3 = (bytes) => bytes?.[0] === 37 && bytes[1] === 80 && bytes[2] === 68 && bytes[3] === 70;
+  const isPdf4 = (bytes) => bytes?.[0] === 37 && bytes[1] === 80 && bytes[2] === 68 && bytes[3] === 70;
   app.get("/api/b2b/labels-group", async (c) => {
     need(c, "b2b.admin");
     const s5 = await loadSettings(db);
@@ -11052,7 +11089,7 @@ function mountB2bTgDocs(app, { db, services, orders, hooks }) {
   async function afterLabel(o, f, _user, { fileId = "", replaced = false } = {}) {
     const warnings = [];
     let np = null;
-    if (f.bytes && isPdf3(f.bytes)) np = parseNpLabel(await pdfText(f.bytes));
+    if (f.bytes && isPdf4(f.bytes)) np = parseNpLabel(await pdfText(f.bytes));
     if (np?.ttn) {
       if (!o.ttn) {
         await db.run(`UPDATE b2b_orders SET ttn = ?, updated_at = ? WHERE id = ?`, [np.ttn, nowIso(), o.id]);
@@ -11060,7 +11097,7 @@ function mountB2bTgDocs(app, { db, services, orders, hooks }) {
         o = { ...o, ttn: np.ttn };
       } else if (np.ttn !== o.ttn) warnings.push(`\u0422\u0422\u041D \u0443 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u0456 ${np.ttn} \u043D\u0435 \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F \u0456\u0437 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F\u043C (${o.ttn})`);
       if (np.phone && o.client_phone && np.phone !== o.client_phone) warnings.push(`\u0442\u0435\u043B\u0435\u0444\u043E\u043D \u043E\u0434\u0435\u0440\u0436\u0443\u0432\u0430\u0447\u0430 ${phoneFmt(np.phone)} \u2260 \u0442\u0435\u043B\u0435\u0444\u043E\u043D \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${phoneFmt(o.client_phone)}`);
-    } else if (f.bytes && isPdf3(f.bytes)) warnings.push("\u0443 \u0444\u0430\u0439\u043B\u0456 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u043D\u043E\u043C\u0435\u0440\u0430 \u0422\u0422\u041D \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435, \u0449\u043E \u0446\u0435 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F");
+    } else if (f.bytes && isPdf4(f.bytes)) warnings.push("\u0443 \u0444\u0430\u0439\u043B\u0456 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u043D\u043E\u043C\u0435\u0440\u0430 \u0422\u0422\u041D \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435, \u0449\u043E \u0446\u0435 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F");
     const chat = await labelsChat();
     if (chat) {
       const extra = `${replaced ? " \xB7 <b>\u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043E</b>" : ""}${np?.rozetka ? ` \xB7 \u0420\u043E\u0437\u0435\u0442\u043A\u0430 ${h5(np.rozetka)}` : ""}${warnings.length ? `
@@ -11325,7 +11362,7 @@ ${[...checks, ...itemLines.slice(0, 20), ...more].join("\n")}${!kind ? "\n\n<b>\
       return true;
     }
     const bytes = await notify().download(file.id);
-    const doc = isPdf3(bytes) ? parseBasDoc(await pdfText(bytes)) : null;
+    const doc = isPdf4(bytes) ? parseBasDoc(await pdfText(bytes)) : null;
     const hints = hintsOf(`${msg.caption || ""} ${file.name}`);
     const replyId = Number(/B2B-(\d+)/.exec(String(msg.reply_to_message?.text || msg.reply_to_message?.caption || ""))?.[1]) || null;
     const kind = doc?.kind || hints.kind || "";
@@ -11646,7 +11683,7 @@ ${h5(firstLine2(o.entity))}
     const dup = await db.get(`SELECT id FROM b2b_orders WHERE id != ? AND ${doc.kind === "invoice" ? "invoice_no" : "waybill_no"} = ? AND status != 'cancelled' LIMIT 1`, [o.id, doc.number]);
     return !dup;
   }
-  async function tgFinFile(msg, base2) {
+  async function tgFinFile(msg, base2, pre = null) {
     const chat = String(msg.chat.id);
     const d0 = msg.document;
     if (!d0 || !(/pdf/i.test(d0.mime_type || "") || /\.pdf$/i.test(d0.file_name || ""))) return;
@@ -11659,8 +11696,8 @@ ${h5(firstLine2(o.entity))}
       if (replyId) await say("\u0424\u0430\u0439\u043B \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 (\u0434\u043E 5 \u041C\u0411).");
       return;
     }
-    const bytes = await notify().download(d0.file_id);
-    const doc = parseBasDoc(await pdfText(bytes));
+    const bytes = pre?.bytes || await notify().download(d0.file_id);
+    const doc = parseBasDoc(pre?.text ?? await pdfText(bytes));
     if (!doc) {
       if (replyId) await say("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u0438 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u0447\u0438 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0443 \u0437 \u0446\u044C\u043E\u0433\u043E PDF. \u041D\u0430\u0434\u0456\u0448\u043B\u0456\u0442\u044C \u0439\u043E\u0433\u043E \u043E\u0441\u043E\u0431\u0438\u0441\u0442\u043E \u0431\u043E\u0442\u0443 \u0430\u0431\u043E \u0434\u043E\u0434\u0430\u0439\u0442\u0435 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456.");
       return;
@@ -11705,8 +11742,8 @@ ${h5(firstLine2(o.entity))}
     }
     await show(d, { fresh: true });
   }
-  async function tgGroupMessage(msg, base2) {
-    if (String(msg.chat.id) === await finChat()) return tgFinFile(msg, base2);
+  async function tgGroupMessage(msg, base2, pre = null) {
+    if (String(msg.chat.id) === await finChat()) return tgFinFile(msg, base2, pre);
     const s5 = await loadSettings(db);
     if (msg.reply_to_message?.from?.is_bot && msg.reply_to_message.from.username === s5.tg_bot) return tgGroupFile(msg, base2);
   }
@@ -11724,7 +11761,7 @@ ${h5(firstLine2(o.entity))}
   hooks.finNumbers = finNumbers;
   hooks.finPaid = finPaid;
   const linkSpecialGroup = async (code, chat, title) => await linkLabelsGroup(code, chat, title) || linkFinGroup(code, chat, title);
-  return { tgPrivate, tgCallback, tgGroupMessage, linkSpecialGroup };
+  return { tgPrivate, tgCallback, tgGroupMessage, linkSpecialGroup, finChat };
 }
 
 // src/modules/b2b/odbpay.js
@@ -11746,7 +11783,7 @@ var foreignInvoice = (purpose, invoiceNo) => {
   return nos.length > 0 && !nos.includes(digitsOf(invoiceNo));
 };
 function mountB2bPay(app, { db, services, orders, hooks }) {
-  const { log, tgAdmins, tgPartner, link, uah: uah5, h: h10 } = orders;
+  const { log, tgAdmins, tgPartner, link, uah: uah5, h: h11 } = orders;
   const candidatesFor = (codes) => db.all(
     `SELECT o.id, o.partner_id, o.total, o.paid_amount, o.invoice_no, o.status, e.code FROM b2b_orders o JOIN b2b_entities e ON e.id = o.entity_id
      WHERE o.kind = 'supply' AND o.status IN ('pay_wait', 'partial') AND e.code IN (SELECT value FROM json_each(?)) ORDER BY o.id`,
@@ -11770,7 +11807,7 @@ function mountB2bPay(app, { db, services, orders, hooks }) {
 ${link(base2, hash3)}` : "";
     if (status === "paid") {
       await log(o.id, user, `\u043E\u043F\u043B\u0430\u0447\u0435\u043D\u043E: ${uah5(sum)}${user ? "" : " \u2014 Opendatabot"}`);
-      await tgPartner(o.partner_id, `\u2705 <b>\u041E\u043F\u043B\u0430\u0442\u0443 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043E</b>: \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(o.id)}${o.invoice_no ? `, \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u2116 ${h10(o.invoice_no)}` : ""} \u2014 ${uah5(o.total)}${url(`porders/${o.id}`)}`);
+      await tgPartner(o.partner_id, `\u2705 <b>\u041E\u043F\u043B\u0430\u0442\u0443 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043E</b>: \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(o.id)}${o.invoice_no ? `, \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u2116 ${h11(o.invoice_no)}` : ""} \u2014 ${uah5(o.total)}${url(`porders/${o.id}`)}`);
       await tgAdmins(`\u2705 <b>\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E</b>${who}: \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(o.id)} \u2014 ${uah5(sum)}${url(`b2borders/${o.id}`)}`);
       if (o.status !== "paid") {
         await hooks.finPaid?.(o.id).catch(() => 0);
@@ -11816,8 +11853,8 @@ ${link(base2, hash3)}` : "";
         hit.paid_amount = round2(hit.paid_amount + t.amount);
         await recalc(hit.id, base2);
       } else {
-        const why = shared2.has(t.payer_code) ? `\u043A\u043E\u0434 \u043F\u043B\u0430\u0442\u043D\u0438\u043A\u0430 ${h10(t.payer_code)} \u0454 \u0432 \u044E\u0440\u043E\u0441\u043E\u0431\u0430\u0445 \u043A\u0456\u043B\u044C\u043A\u043E\u0445 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0456\u0432` : pool.length > 1 ? `\u043F\u0456\u0434\u0445\u043E\u0434\u0438\u0442\u044C \u043A\u0456\u043B\u044C\u043A\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u0435\u043B\u044C: ${pool.map((o) => `${orderNo(o.id)} (\u0437\u0430\u043B\u0438\u0448\u043E\u043A ${uah5(due(o))})`).join(", ")}` : `\u0441\u0443\u043C\u0430 \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u0437\u0430\u043B\u0438\u0448\u043E\u043A ${uah5(due(pool[0]))} \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(pool[0].id)}`;
-        await tgAdmins(`\u{1F4B3} <b>\u041F\u043B\u0430\u0442\u0456\u0436 \u0437\u0430 B2B \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435</b>: ${uah5(t.amount)} \u0432\u0456\u0434 ${h10(t.payer_name || t.payer_code)}
+        const why = shared2.has(t.payer_code) ? `\u043A\u043E\u0434 \u043F\u043B\u0430\u0442\u043D\u0438\u043A\u0430 ${h11(t.payer_code)} \u0454 \u0432 \u044E\u0440\u043E\u0441\u043E\u0431\u0430\u0445 \u043A\u0456\u043B\u044C\u043A\u043E\u0445 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0456\u0432` : pool.length > 1 ? `\u043F\u0456\u0434\u0445\u043E\u0434\u0438\u0442\u044C \u043A\u0456\u043B\u044C\u043A\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u0435\u043B\u044C: ${pool.map((o) => `${orderNo(o.id)} (\u0437\u0430\u043B\u0438\u0448\u043E\u043A ${uah5(due(o))})`).join(", ")}` : `\u0441\u0443\u043C\u0430 \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u0437\u0430\u043B\u0438\u0448\u043E\u043A ${uah5(due(pool[0]))} \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(pool[0].id)}`;
+        await tgAdmins(`\u{1F4B3} <b>\u041F\u043B\u0430\u0442\u0456\u0436 \u0437\u0430 B2B \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435</b>: ${uah5(t.amount)} \u0432\u0456\u0434 ${h11(t.payer_name || t.payer_code)}
 ${why}.
 \u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u0432\u0440\u0443\u0447\u043D\u0443 \u043D\u0430 \u0457\u0457 \u0441\u0442\u043E\u0440\u0456\u043D\u0446\u0456 \u0430\u0431\u043E \u0432 \xAB\u041F\u043B\u0430\u0442\u0435\u0436\u0430\u0445\xBB.${base2 ? `
 ${link(base2, `b2borders/${pool[0].id}`)}` : ""}`);
@@ -11931,7 +11968,7 @@ var INVOICED = ["pay_wait", "partial", "paid", "done"];
 var userName5 = (u) => u?.name || u?.login || "";
 var firstLine = (s5) => String(s5 || "").split("\n")[0];
 function mountB2bEdits(app, { db, orders, hooks, myPartner, partnerPrice: partnerPrice2 }) {
-  const { orderOf, supplyLeft, itemRows, totalOf, log, tgPartner, tgGroup, link, uah: uah5, h: h10, rebuildOpen, getOpen, entityText } = orders;
+  const { orderOf, supplyLeft, itemRows, totalOf, log, tgPartner, tgGroup, link, uah: uah5, h: h11, rebuildOpen, getOpen, entityText } = orders;
   const partnerCatalog = async (partnerId, delivery = "np") => {
     const p = await db.get(`SELECT * FROM b2b_partners WHERE id = ?`, [partnerId]);
     const rows = await withGrace(db, p, await db.all(
@@ -12105,13 +12142,13 @@ function mountB2bEdits(app, { db, orders, hooks, myPartner, partnerPrice: partne
     await log(o.id, u, `\u0437\u043C\u0456\u043D\u0438\u0432 ${who}: ${changes.join("; ")} \u2014 \u0440\u0430\u0437\u043E\u043C ${uah5(total)}${invoiced ? ` \xB7 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u2116 ${redo} \u0442\u0440\u0435\u0431\u0430 \u043F\u0435\u0440\u0435\u0440\u043E\u0431\u0438\u0442\u0438` : ""}${status !== o.status ? ` \xB7 \u0441\u0442\u0430\u0442\u0443\u0441: ${status === "partial" ? "\xAB\u0427\u0430\u0441\u0442\u043A\u043E\u0432\u043E \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB" : "\xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB"}` : ""}`.slice(0, 1800));
     if (["draft", "open"].includes(o.status)) await priceToClients(o, u, cur, items);
     if (o.status === "open") await rebuildOpen(o.id);
-    const lines = changes.slice(0, 20).map(h10).join("\n");
+    const lines = changes.slice(0, 20).map(h11).join("\n");
     const what = o.status === "draft" ? "\u0427\u0435\u0440\u043D\u0435\u0442\u043A\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456" : o.status === "open" ? "\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E" : "\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E";
-    const text2 = `\u270F\uFE0F <b>${what} ${orderNo(o.id)} \u0437\u043C\u0456\u043D\u0438\u0432 ${h10(who)}</b>
+    const text2 = `\u270F\uFE0F <b>${what} ${orderNo(o.id)} \u0437\u043C\u0456\u043D\u0438\u0432 ${h11(who)}</b>
 ${lines}
 <b>\u0420\u0430\u0437\u043E\u043C: ${uah5(total)}</b>${invoiced ? `
 
-\u{1F501} \u0420\u0430\u0445\u0443\u043D\u043E\u043A \u2116 ${h10(o.invoice_no)}${o.waybill_no ? ` \u0456 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0443 \u2116 ${h10(o.waybill_no)}` : ""} \u0431\u0443\u0434\u0435 \u043F\u0435\u0440\u0435\u0440\u043E\u0431\u043B\u0435\u043D\u043E \u2014 \u043D\u043E\u0432\u0456 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0438 \u043D\u0430\u0434\u0456\u0439\u0434\u0443\u0442\u044C \u0441\u044E\u0434\u0438.${paid > 0 ? ` \u041E\u043F\u043B\u0430\u0442\u0430 ${uah5(paid)} \u0437\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u0430${status === "partial" ? `, \u0434\u043E \u0434\u043E\u043F\u043B\u0430\u0442\u0438 ${uah5(total - paid)}` : ""}.` : ""}` : ""}`;
+\u{1F501} \u0420\u0430\u0445\u0443\u043D\u043E\u043A \u2116 ${h11(o.invoice_no)}${o.waybill_no ? ` \u0456 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0443 \u2116 ${h11(o.waybill_no)}` : ""} \u0431\u0443\u0434\u0435 \u043F\u0435\u0440\u0435\u0440\u043E\u0431\u043B\u0435\u043D\u043E \u2014 \u043D\u043E\u0432\u0456 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0438 \u043D\u0430\u0434\u0456\u0439\u0434\u0443\u0442\u044C \u0441\u044E\u0434\u0438.${paid > 0 ? ` \u041E\u043F\u043B\u0430\u0442\u0430 ${uah5(paid)} \u0437\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u0430${status === "partial" ? `, \u0434\u043E \u0434\u043E\u043F\u043B\u0430\u0442\u0438 ${uah5(total - paid)}` : ""}.` : ""}` : ""}`;
     await tgPartner(o.partner_id, `${text2}
 ${link(c, `porders/${o.id}`)}`);
     await tgGroup(o.partner_id, text2);
@@ -12173,7 +12210,7 @@ ${link(c, `porders/${o.id}`)}`);
     if (inDraft) await hooks.draftAdjust?.(o.supply_id, draftItems.map((i) => ({ ...i, qty: -i.qty })));
     if (o.kind === "client" && o.supply_id) await rebuildOpen(o.supply_id);
     if (o.status !== "draft") {
-      await tgPartner(o.partner_id, `\u{1F5D1} ${o.kind === "client" ? `\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} (${h10(o.client_name)})` : `\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.id)}`} \u0432\u0438\u0434\u0430\u043B\u0438\u0432 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u2014 \u0439\u043E\u0433\u043E \u0432\u0438\u0434\u043D\u043E \u0432 \xAB\u041A\u043E\u0448\u0438\u043A\u0443\xBB.`);
+      await tgPartner(o.partner_id, `\u{1F5D1} ${o.kind === "client" ? `\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} (${h11(o.client_name)})` : `\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.id)}`} \u0432\u0438\u0434\u0430\u043B\u0438\u0432 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u2014 \u0439\u043E\u0433\u043E \u0432\u0438\u0434\u043D\u043E \u0432 \xAB\u041A\u043E\u0448\u0438\u043A\u0443\xBB.`);
     }
     await logAudit(db, { user: c.get("user"), kind: "b2b", refId: o.partner_id, action: `\u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E \u0432 \u043A\u043E\u0448\u0438\u043A ${o.kind === "client" ? "\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430" : "\u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E"} ${orderNo(o.id)} \u043D\u0430 ${uah5(o.total)}${o.crm_id ? ` (\u0443 LP-CRM \u2116 ${o.crm_id} \u2014 \u043D\u0435 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E)` : ""}` }).catch(() => 0);
     return c.json({ ok: true, inCrm: o.crm_id || "" });
@@ -12253,7 +12290,7 @@ ${link(c, `porders/${o.id}`)}`);
     ]);
     if (openId) await rebuildOpen(openId);
     if (restoreToDraft) await hooks.draftAdjust?.(restoreToDraft, (d.items || []).map((i) => ({ ...i, article: i.article || "" })));
-    await tgPartner(o.partner_id, `\u21A9\uFE0F ${o.kind === "client" ? `\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} (${h10(o.client_name)})` : `\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.id)}`} \u0432\u0456\u0434\u043D\u043E\u0432\u043B\u0435\u043D\u043E \u0437 \u043A\u043E\u0448\u0438\u043A\u0430.`);
+    await tgPartner(o.partner_id, `\u21A9\uFE0F ${o.kind === "client" ? `\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} (${h11(o.client_name)})` : `\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.id)}`} \u0432\u0456\u0434\u043D\u043E\u0432\u043B\u0435\u043D\u043E \u0437 \u043A\u043E\u0448\u0438\u043A\u0430.`);
     return c.json({ ok: true, id: o.id, kind: o.kind });
   });
 }
@@ -12265,7 +12302,7 @@ var INVOICED2 = `kind = 'supply' AND invoice_no != '' AND status NOT IN ('cancel
 var CLIENT_INVOICED = `kind = 'client' AND supply_id IS NULL AND (invoice_no != '' OR waybill_no != '') AND status != 'cancelled'`;
 var shortOrg = (s5) => String(s5 || "").replace(/ТОВАРИСТВО\s+З\s+ОБМЕЖЕНОЮ\s+ВІДПОВІДАЛЬНІСТЮ/i, "\u0422\u041E\u0412").replace(/ФІЗИЧНА\s+ОСОБА\s*[-–—]\s*ПІДПРИЄМЕЦЬ/i, "\u0424\u041E\u041F").replace(/ПРИВАТНЕ\s+ПІДПРИЄМСТВО/i, "\u041F\u041F").replace(/\s+/g, " ").trim();
 function mountB2bHome(app, { db, myPartner, orders, services = {} }) {
-  const h10 = (x) => String(x ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const h11 = (x) => String(x ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   async function attention() {
     const [st, checks, overdue, clientsNew, delReq, redo, restock] = await Promise.all([
       db.all(`SELECT status, COUNT(*) AS n FROM b2b_orders WHERE kind = 'supply' AND status IN ('invoice_wait') GROUP BY status`),
@@ -12442,7 +12479,7 @@ function mountB2bHome(app, { db, myPartner, orders, services = {} }) {
     if (!send4) throw fail(400, "Telegram-\u0431\u043E\u0442\u0430 \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E (\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 Telegram).");
     let sent = 0;
     for (let i = 0; i < chats.length; i += 5) {
-      sent += await send4({ chatIds: chats.slice(i, i + 5) }, { bytes, name, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }, `\u{1F4D1} <b>${h10(caption || name)}</b>
+      sent += await send4({ chatIds: chats.slice(i, i + 5) }, { bytes, name, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }, `\u{1F4D1} <b>${h11(caption || name)}</b>
 \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435, \u043F\u0456\u0434\u043F\u0438\u0448\u0456\u0442\u044C \u0456 \u043F\u043E\u0432\u0435\u0440\u043D\u0456\u0442\u044C \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0443 \u0415\u043A\u043E\u0432\u0435\u043D\u0442.`).catch(() => 0);
     }
     if (!sent) throw fail(502, "Telegram \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u0432 \u0444\u0430\u0439\u043B \u2014 \u0441\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437.");
@@ -12745,7 +12782,7 @@ var DEFECT_STATE = {
 var claimNo = (id) => `\u041E-${id}`;
 var OPEN = ["new", "review", "approved"];
 function mountB2bClaims(app, { db, services = {}, myPartner, orders, repair = null }) {
-  const { orderOf, itemRows, storeFile, sendFile, groupOf: groupOf2, log, tgAdmins, tgPartner, tgGroup, link, uah: uah5, h: h10, entityText } = orders;
+  const { orderOf, itemRows, storeFile, sendFile, groupOf: groupOf2, log, tgAdmins, tgPartner, tgGroup, link, uah: uah5, h: h11, entityText } = orders;
   const userName9 = (u) => u?.name || u?.login || "";
   const J6 = (v, d) => {
     try {
@@ -12773,23 +12810,23 @@ function mountB2bClaims(app, { db, services = {}, myPartner, orders, repair = nu
     exch_number: r.exch_supply_id ? orderNo(r.exch_supply_id) : ""
   });
   const clog = (id, u, action) => db.run(`INSERT INTO b2b_claim_log (claim_id, at, user_name, action) VALUES (?, ?, ?, ?)`, [id, nowIso(), userName9(u), String(action).slice(0, 2e3)]);
-  const itemsLine = (list) => list.map((i) => `\u2022 ${h10(i.name)}${i.article ? ` (${h10(i.article)})` : ""} \xD7 ${i.qty}`).join("\n");
+  const itemsLine = (list) => list.map((i) => `\u2022 ${h11(i.name)}${i.article ? ` (${h11(i.article)})` : ""} \xD7 ${i.qty}`).join("\n");
   async function claimText(r, title) {
     const c = pub(r);
     const p = await db.get(`SELECT name FROM b2b_partners WHERE id = ?`, [r.partner_id]);
     return `${title}
-<b>\u0417\u0430\u044F\u0432\u043A\u0430 ${claimNo(r.id)}</b> \xB7 ${h10(p?.name || "")} \xB7 <b>${h10(c.status_name)}</b>
-${r.order_kind === "client" ? "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430" : "\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F"} ${c.order_number}${r.client_name ? ` \xB7 ${h10(r.client_name)}${r.client_phone ? `, +${h10(r.client_phone)}` : ""}` : ""}${r.ttn ? ` \xB7 \u0422\u0422\u041D ${h10(r.ttn)}` : ""}
+<b>\u0417\u0430\u044F\u0432\u043A\u0430 ${claimNo(r.id)}</b> \xB7 ${h11(p?.name || "")} \xB7 <b>${h11(c.status_name)}</b>
+${r.order_kind === "client" ? "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430" : "\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F"} ${c.order_number}${r.client_name ? ` \xB7 ${h11(r.client_name)}${r.client_phone ? `, +${h11(r.client_phone)}` : ""}` : ""}${r.ttn ? ` \xB7 \u0422\u0422\u041D ${h11(r.ttn)}` : ""}
 <b>\u0422\u043E\u0432\u0430\u0440:</b>
 ${itemsLine(c.items)}
-<b>\u041F\u0440\u0438\u0447\u0438\u043D\u0430:</b> ${h10(c.reason_name)}${r.descr ? `
-<b>\u041E\u043F\u0438\u0441:</b> ${h10(r.descr)}` : ""}
-<b>\u041F\u0430\u0440\u0442\u043D\u0435\u0440 \u0445\u043E\u0447\u0435:</b> ${h10(c.want_name)}${c.want_items.length ? `
+<b>\u041F\u0440\u0438\u0447\u0438\u043D\u0430:</b> ${h11(c.reason_name)}${r.descr ? `
+<b>\u041E\u043F\u0438\u0441:</b> ${h11(r.descr)}` : ""}
+<b>\u041F\u0430\u0440\u0442\u043D\u0435\u0440 \u0445\u043E\u0447\u0435:</b> ${h11(c.want_name)}${c.want_items.length ? `
 ${itemsLine(c.want_items)}` : ""}${r.deliver_to ? `
 <b>\u0417\u0430\u043C\u0456\u043D\u0443 \u043E\u0442\u0440\u0438\u043C\u0443\u0454:</b> ${r.deliver_to === "partner" ? "\u043F\u0430\u0440\u0442\u043D\u0435\u0440 (\u0443\u0436\u0435 \u0437\u0430\u043C\u0456\u043D\u0438\u0432 \u043A\u043B\u0456\u0454\u043D\u0442\u0443 \u0437\u0456 \u0441\u0432\u043E\u0433\u043E \u0441\u043A\u043B\u0430\u0434\u0443)" : "\u043A\u043B\u0456\u0454\u043D\u0442"}` : ""}${r.return_mode ? `
-<b>\u0411\u0440\u0430\u043A:</b> ${h10(c.return_name)}${r.return_ttn ? ` \xB7 \u0422\u0422\u041D \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F ${h10(r.return_ttn)}` : ""}` : ""}${r.defect ? `
-<b>\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430:</b> ${h10(c.defect_name)}${r.defect_note ? ` \u2014 ${h10(r.defect_note)}` : ""}` : ""}${r.decision_note ? `
-<b>\u0420\u0456\u0448\u0435\u043D\u043D\u044F \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0430:</b> ${h10(r.decision_note)}` : ""}${r.refund_amount ? `
+<b>\u0411\u0440\u0430\u043A:</b> ${h11(c.return_name)}${r.return_ttn ? ` \xB7 \u0422\u0422\u041D \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F ${h11(r.return_ttn)}` : ""}` : ""}${r.defect ? `
+<b>\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430:</b> ${h11(c.defect_name)}${r.defect_note ? ` \u2014 ${h11(r.defect_note)}` : ""}` : ""}${r.decision_note ? `
+<b>\u0420\u0456\u0448\u0435\u043D\u043D\u044F \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0430:</b> ${h11(r.decision_note)}` : ""}${r.refund_amount ? `
 <b>\u0414\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F:</b> ${uah5(r.refund_amount)}` : ""}${r.exch_supply_id ? `
 <b>\u041E\u0431\u043C\u0456\u043D\u043D\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F:</b> ${orderNo(r.exch_supply_id)} (0 \u0433\u0440\u043D)` : ""}${r.files ? `
 \u{1F4F7} \u0424\u043E\u0442\u043E/\u0432\u0456\u0434\u0435\u043E: ${r.files}` : ""}`;
@@ -12909,7 +12946,7 @@ ${link(c, `b2bclaims/${r.id}`)}`);
   async function comment(c, cl, text2, who) {
     const t = String(text2 || "").trim().slice(0, 1e3);
     if (t.length < 2) throw fail(400, "\u041D\u0430\u043F\u0438\u0448\u0456\u0442\u044C \u043A\u043E\u043C\u0435\u043D\u0442\u0430\u0440.");
-    await notify(c, cl, `\u{1F4AC} <b>\u041A\u043E\u043C\u0435\u043D\u0442\u0430\u0440 ${who}</b>: ${h10(t)}`, { history: `\u043A\u043E\u043C\u0435\u043D\u0442\u0430\u0440: ${t}` });
+    await notify(c, cl, `\u{1F4AC} <b>\u041A\u043E\u043C\u0435\u043D\u0442\u0430\u0440 ${who}</b>: ${h11(t)}`, { history: `\u043A\u043E\u043C\u0435\u043D\u0442\u0430\u0440: ${t}` });
     return { ok: true };
   }
   app.get("/api/b2b/p/claims", async (c) => {
@@ -12964,7 +13001,7 @@ ${link(c, `b2bclaims/${r.id}`)}`);
     const ttn = String((await c.req.json()).ttn || "").replace(/\s/g, "").slice(0, 30);
     if (!/^[0-9A-Za-z-]{6,30}$/.test(ttn)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u043D\u043E\u043C\u0435\u0440 \u0422\u0422\u041D.");
     await db.run(`UPDATE b2b_claims SET return_ttn = ?, updated_at = ? WHERE id = ?`, [ttn, nowIso(), cl.id]);
-    await notify(c, { ...cl }, `\u{1F4E6} <b>\u0411\u0440\u0430\u043A \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E \u043D\u0430 \u0441\u043A\u043B\u0430\u0434</b>, \u0422\u0422\u041D ${h10(ttn)}`, { history: `\u0422\u0422\u041D \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0431\u0440\u0430\u043A\u0443: ${ttn}` });
+    await notify(c, { ...cl }, `\u{1F4E6} <b>\u0411\u0440\u0430\u043A \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E \u043D\u0430 \u0441\u043A\u043B\u0430\u0434</b>, \u0422\u0422\u041D ${h11(ttn)}`, { history: `\u0422\u0422\u041D \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0431\u0440\u0430\u043A\u0443: ${ttn}` });
     return c.json({ ok: true });
   });
   app.post("/api/b2b/p/claims/:id/cancel", async (c) => {
@@ -13133,7 +13170,7 @@ ${delivery === "pickup" ? "\u{1F697} \u0421\u0430\u043C\u043E\u0432\u0438\u0432\
 // src/modules/b2b/repair.js
 var KEYS = ["b2b_repair_chat", "b2b_repair_title", "b2b_repair_code"];
 function mountB2bRepair(app, { db, services = {}, myPartner, orders }) {
-  const { orderOf, log, tgAdmins, tgPartner, link, h: h10 } = orders;
+  const { orderOf, log, tgAdmins, tgPartner, link, h: h11 } = orders;
   const set = (key2, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, value]);
   const repairChat = async () => (await db.get(`SELECT value FROM settings WHERE key = 'b2b_repair_chat'`))?.value || "";
   const tgRepair = async (text2) => {
@@ -13191,16 +13228,16 @@ function mountB2bRepair(app, { db, services = {}, myPartner, orders }) {
   async function returnText(c, o, partnerName) {
     const items = await itemsOf(o.id);
     const s5 = await loadSettings(db);
-    const to = o.return_to === "warranty" ? `\u043D\u043E\u043C\u0435\u0440 \u0433\u0430\u0440\u0430\u043D\u0442\u0456\u0439\u043D\u043E\u0433\u043E \u0432\u0456\u0434\u0434\u0456\u043B\u0443${s5.b2b_warranty_phone ? ` (${h10(s5.b2b_warranty_phone)})` : ""}` : "\u044E\u0440\u043E\u0441\u043E\u0431\u0443 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430";
-    return `\u21A9\uFE0F <b>\u041F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \xB7 ${orderNo(o.id)} \xB7 ${h10(partnerName)}</b>
-\u0422\u0422\u041D \u0434\u043E \u043D\u0430\u0441: <b>${h10(o.return_ttn)}</b>
+    const to = o.return_to === "warranty" ? `\u043D\u043E\u043C\u0435\u0440 \u0433\u0430\u0440\u0430\u043D\u0442\u0456\u0439\u043D\u043E\u0433\u043E \u0432\u0456\u0434\u0434\u0456\u043B\u0443${s5.b2b_warranty_phone ? ` (${h11(s5.b2b_warranty_phone)})` : ""}` : "\u044E\u0440\u043E\u0441\u043E\u0431\u0443 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430";
+    return `\u21A9\uFE0F <b>\u041F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \xB7 ${orderNo(o.id)} \xB7 ${h11(partnerName)}</b>
+\u0422\u0422\u041D \u0434\u043E \u043D\u0430\u0441: <b>${h11(o.return_ttn)}</b>
 \u0407\u0434\u0435 \u043D\u0430: ${to}
-LP-CRM: ${o.crm_id ? `\u2116 <b>${h10(o.crm_id)}</b>` : "\u0449\u0435 \u0431\u0435\u0437 \u043D\u043E\u043C\u0435\u0440\u0430"}
-\u041A\u043B\u0456\u0454\u043D\u0442: ${h10(o.client_name || "\u2014")}${o.client_phone ? `, +${h10(o.client_phone)}` : ""}${o.ttn ? `
-\u0422\u0422\u041D \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0438 \u043A\u043B\u0456\u0454\u043D\u0442\u0443: ${h10(o.ttn)}` : ""}
+LP-CRM: ${o.crm_id ? `\u2116 <b>${h11(o.crm_id)}</b>` : "\u0449\u0435 \u0431\u0435\u0437 \u043D\u043E\u043C\u0435\u0440\u0430"}
+\u041A\u043B\u0456\u0454\u043D\u0442: ${h11(o.client_name || "\u2014")}${o.client_phone ? `, +${h11(o.client_phone)}` : ""}${o.ttn ? `
+\u0422\u0422\u041D \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0438 \u043A\u043B\u0456\u0454\u043D\u0442\u0443: ${h11(o.ttn)}` : ""}
 \u0422\u043E\u0432\u0430\u0440:
-${items.map((i) => `\u2022 ${h10(i.name)}${i.article ? ` (${h10(i.article)})` : ""} \xD7 ${i.qty}`).join("\n")}
-<b>\u041A\u043E\u043C\u0435\u043D\u0442\u0430\u0440 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430:</b> ${h10(o.return_note)}
+${items.map((i) => `\u2022 ${h11(i.name)}${i.article ? ` (${h11(i.article)})` : ""} \xD7 ${i.qty}`).join("\n")}
+<b>\u041A\u043E\u043C\u0435\u043D\u0442\u0430\u0440 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430:</b> ${h11(o.return_note)}
 ${link(c, `b2bclients/${o.id}`)}`;
   }
   app.get("/api/b2b/p/return-info", async (c) => {
@@ -13240,8 +13277,8 @@ ${link(c, `b2bclients/${o.id}`)}`;
     if (o.kind !== "client" || o.status !== "returned") throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043D\u0435 \u0432 \u0441\u0442\u0430\u0442\u0443\u0441\u0456 \xAB\u041F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E\xBB.");
     await db.run(`UPDATE b2b_orders SET status = 'crm', updated_at = ? WHERE id = ? AND status = 'returned'`, [nowIso(), o.id]);
     await log(o.id, c.get("user"), `\u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E (\u0422\u0422\u041D ${o.return_ttn}) \u2014 \u0437\u043D\u043E\u0432\u0443 \xAB\u041F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u0432 CRM\xBB`);
-    await tgPartner(o.partner_id, `\u21A9\uFE0F \u041F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h10(o.client_name)}) \u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0432 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u2014 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0437\u043D\u043E\u0432\u0443 \u0432 \u0440\u043E\u0431\u043E\u0442\u0456.`);
-    await tgRepair(`\u21A9\uFE0F \u041F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F ${orderNo(o.id)} (\u0422\u0422\u041D ${h10(o.return_ttn)}) \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u043E\u043C.`);
+    await tgPartner(o.partner_id, `\u21A9\uFE0F \u041F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h11(o.client_name)}) \u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0432 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u2014 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0437\u043D\u043E\u0432\u0443 \u0432 \u0440\u043E\u0431\u043E\u0442\u0456.`);
+    await tgRepair(`\u21A9\uFE0F \u041F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F ${orderNo(o.id)} (\u0422\u0422\u041D ${h11(o.return_ttn)}) \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u043E\u043C.`);
     return c.json({ ok: true });
   });
   return { tgRepair, fileRepair, linkRepairGroup, groupMoved, groupLeft };
@@ -14447,8 +14484,8 @@ async function npMarkingPdf(fetchFn, apiKey, ttn) {
   const res = await fetchFn(`${NP_PRINT}/orders[]/${encodeURIComponent(ttn)}/type/pdf/apiKey/${encodeURIComponent(apiKey)}`);
   if (!res.ok) return null;
   const buf = new Uint8Array(await res.arrayBuffer());
-  const isPdf3 = buf.length > 4 && buf[0] === 37 && buf[1] === 80 && buf[2] === 68 && buf[3] === 70;
-  return isPdf3 ? buf : null;
+  const isPdf4 = buf.length > 4 && buf[0] === 37 && buf[1] === 80 && buf[2] === 68 && buf[3] === 70;
+  return isPdf4 ? buf : null;
 }
 function npDateIso(v) {
   const s5 = String(v || "").trim();
@@ -15019,8 +15056,8 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
   const promoStatus = (p, t) => p.draft ? "draft" : p.stopped_at ? "stopped" : p.date_to < t ? "past" : p.date_from > t ? "planned" : "active";
   const kyivStartIso = (d) => {
     const probe = /* @__PURE__ */ new Date(`${d}T12:00:00Z`);
-    const h10 = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", hourCycle: "h23" }).format(probe));
-    return new Date(Date.parse(`${d}T00:00:00Z`) - (h10 - 12) * 36e5).toISOString();
+    const h11 = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", hourCycle: "h23" }).format(probe));
+    return new Date(Date.parse(`${d}T00:00:00Z`) - (h11 - 12) * 36e5).toISOString();
   };
   async function covered(items) {
     if (!items.length) return [];
@@ -16228,7 +16265,7 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
     await repair.groupLeft(chat);
     return db.run(`UPDATE b2b_partners SET tg_group = '', tg_group_title = '' WHERE tg_group = ?`, [chat]);
   };
-  return { attention, search: home.search, autopause: crm.autopause, crmOrderInfo: orders.crmOrderInfo, partnerPrice, tgGroupLink, tgGroupMoved, tgGroupLeft, tgPrivate: tgdocs.tgPrivate, tgCallback: tgdocs.tgCallback, tgGroupMessage: tgdocs.tgGroupMessage, onPayments: pay.onPayments, payInfo: pay.payInfo };
+  return { attention, search: home.search, autopause: crm.autopause, crmOrderInfo: orders.crmOrderInfo, partnerPrice, tgGroupLink, tgGroupMoved, tgGroupLeft, tgPrivate: tgdocs.tgPrivate, tgCallback: tgdocs.tgCallback, tgGroupMessage: tgdocs.tgGroupMessage, finChat: tgdocs.finChat, onPayments: pay.onPayments, payInfo: pay.payInfo };
 }
 
 // src/integrations/rozetka.js
@@ -17621,7 +17658,7 @@ function split(raw2) {
 }
 function threadsOf(rows) {
   const head = (rows[0] || []).map(norm2);
-  const col = Object.fromEntries(Object.entries(HEAD).map(([k, t]) => [k, head.findIndex((h10) => h10 === norm2(t) || h10.startsWith(norm2(t)))]));
+  const col = Object.fromEntries(Object.entries(HEAD).map(([k, t]) => [k, head.findIndex((h11) => h11 === norm2(t) || h11.startsWith(norm2(t)))]));
   if (NEED.some((k) => col[k] < 0)) throw fail(400, "\u0426\u0435 \u043D\u0435 \u0444\u0430\u0439\u043B \u043A\u043E\u043C\u0435\u043D\u0442\u0430\u0440\u0456\u0432 \u0420\u043E\u0437\u0435\u0442\u043A\u0438. \u0423 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456 \u043F\u043E\u0441\u0442\u0430\u0447\u0430\u043B\u044C\u043D\u0438\u043A\u0430 \u0432\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 \xAB\u041A\u043E\u043C\u0435\u043D\u0442\u0430\u0440\u0456 \u2192 \u041A\u043E\u043C\u0435\u043D\u0442\u0430\u0440\u0456 \u0434\u043E \u0442\u043E\u0432\u0430\u0440\u0456\u0432\xBB \u0456 \u0432\u0438\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 Excel \u0437\u0432\u0456\u0434\u0442\u0438.");
   const map = /* @__PURE__ */ new Map();
   let skipped = 0;
@@ -17936,7 +17973,7 @@ var COLS = {
 function parseRzsProductsCsv(text2) {
   const rows = csvRows(text2);
   if (!rows.length) throw Object.assign(new Error("\u0424\u0430\u0439\u043B \u043F\u043E\u0440\u043E\u0436\u043D\u0456\u0439."), { status: 400 });
-  const head = rows[0].map((h10) => String(h10).trim().toLowerCase());
+  const head = rows[0].map((h11) => String(h11).trim().toLowerCase());
   const idx = Object.fromEntries(Object.entries(COLS).map(([k, names]) => [k, names.map((n) => head.indexOf(n)).find((i) => i >= 0) ?? -1]));
   if (idx.code < 0) throw Object.assign(new Error("\u0423 \u0444\u0430\u0439\u043B\u0456 \u043D\u0435\u043C\u0430\u0454 \u043A\u043E\u043B\u043E\u043D\u043A\u0438 \xAB\u0410\u0440\u0442\u0438\u043A\u0443\u043B \u0442\u043E\u0432\u0430\u0440\u0443\xBB \u2014 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0432\u0438\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u0437 \u041A\u0430\u0431\u0456\u043D\u0435\u0442\u0443 \u043F\u043E\u0441\u0442\u0430\u0447\u0430\u043B\u044C\u043D\u0438\u043A\u0430 \u0420\u043E\u0437\u0435\u0442\u043A\u0438 (CSV)."), { status: 400 });
   const get = (r, k) => idx[k] >= 0 ? String(r[idx[k]] ?? "").trim() : "";
@@ -22213,8 +22250,8 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     };
   }
   function kyivMinutes(iso) {
-    const [h10, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)).split(":").map(Number);
-    return h10 % 24 * 60 + m;
+    const [h11, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)).split(":").map(Number);
+    return h11 % 24 * 60 + m;
   }
   async function yestRows(acc, kind, ids) {
     if (!ids.length) return /* @__PURE__ */ new Map();
@@ -23193,7 +23230,7 @@ function csvRows2(text2) {
   }
   return rows.map((r) => r.map((x) => x.trim()));
 }
-var key = (h10) => String(h10 || "").toLowerCase().replace(/['’ʼ`]/g, "").replace(/\s+/g, " ").trim();
+var key = (h11) => String(h11 || "").toLowerCase().replace(/['’ʼ`]/g, "").replace(/\s+/g, " ").trim();
 function parseEpcAdsCsv(text2) {
   if (!String(text2 || "").trim()) throw fail(400, "\u0424\u0430\u0439\u043B \u043F\u043E\u0440\u043E\u0436\u043D\u0456\u0439.");
   if (String(text2).length > MAX_TEXT2) throw fail(400, "\u0424\u0430\u0439\u043B \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 (\u043F\u043E\u043D\u0430\u0434 2 \u041C\u0411). \u0412\u0438\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0443 \u043E\u0434\u043D\u0456\u0454\u0457 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457.");
@@ -23206,7 +23243,7 @@ function parseEpcAdsCsv(text2) {
     for (let i = at + 2; i < rows.length; i++) {
       const r = rows[i];
       if (!r.length || r.every((x) => x === "")) break;
-      out.push(Object.fromEntries(head.map((h10, j) => [h10, r[j] ?? ""])));
+      out.push(Object.fromEntries(head.map((h11, j) => [h11, r[j] ?? ""])));
     }
     return out;
   };
@@ -24065,9 +24102,9 @@ var plain2 = (v) => String(v ?? "").replace(/<br\s*\/?>\s*\n?/gi, "\n").replace(
 var at19 = (v) => String(v || "").slice(0, 19).replace("T", " ");
 var maxAt = (list) => list.reduce((a, x) => x > a ? x : a, "");
 var hash2 = (s5) => {
-  let h10 = 5381;
-  for (let i = 0; i < s5.length; i++) h10 = (h10 * 33 ^ s5.charCodeAt(i)) >>> 0;
-  return h10.toString(36);
+  let h11 = 5381;
+  for (let i = 0; i < s5.length; i++) h11 = (h11 * 33 ^ s5.charCodeAt(i)) >>> 0;
+  return h11.toString(36);
 };
 var parse4 = (v, d) => {
   try {
@@ -25299,39 +25336,39 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
     if (!shops.length) return { skipped: "\u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0456\u0432 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u043D\u0435\u043C\u0430\u0454" };
     const all = await getSetting(EPC_HIST_KEY, {});
     const todo = shops.filter((a) => {
-      const h10 = all[a.id];
-      return !h10?.done && !(h10?.error && Date.now() - Date.parse(h10.error_at) < EPC_HIST_RETRY_MS);
+      const h11 = all[a.id];
+      return !h11?.done && !(h11?.error && Date.now() - Date.parse(h11.error_at) < EPC_HIST_RETRY_MS);
     });
     if (!todo.length) return { skipped: shops.every((a) => all[a.id]?.done) ? "\u0441\u0442\u0430\u0440\u0456 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u0432\u0436\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E" : "\u043F\u0456\u0441\u043B\u044F \u043F\u043E\u043C\u0438\u043B\u043A\u0438 \u2014 \u043F\u043E\u0432\u0442\u043E\u0440 \u0437\u0430 \u0433\u043E\u0434\u0438\u043D\u0443" };
     const out = { shops: 0, saved: 0, done: 0, errors: 0 };
     const budget = await histBudget();
     let spent = 0;
     for (const acc of todo) {
-      const h10 = { from: borderOf(KEEP_DAYS_BY_MP.epc), cursor: "", saved: 0, ...all[acc.id], done: false, error: "", error_at: "" };
+      const h11 = { from: borderOf(KEEP_DAYS_BY_MP.epc), cursor: "", saved: 0, ...all[acc.id], done: false, error: "", error_at: "" };
       let stop = null;
       try {
-        for (let p = 0; p < HIST_PAGES_PER_RUN && !h10.done && budget.used + spent < HIST_DAY_CAP; p++) {
-          const page = await fetchPage("epc", acc, `${h10.from}T00:00:00Z`, h10.cursor);
-          const rows = page.rows.filter((r) => r.created_at >= h10.from).map((r) => ({ ...r, goods: [] }));
+        for (let p = 0; p < HIST_PAGES_PER_RUN && !h11.done && budget.used + spent < HIST_DAY_CAP; p++) {
+          const page = await fetchPage("epc", acc, `${h11.from}T00:00:00Z`, h11.cursor);
+          const rows = page.rows.filter((r) => r.created_at >= h11.from).map((r) => ({ ...r, goods: [] }));
           await saveRows("epc", acc.id, rows);
-          h10.saved += rows.length;
+          h11.saved += rows.length;
           out.saved += rows.length;
           spent += rows.length;
-          h10.cursor = page.next;
-          if (!h10.cursor) {
-            h10.done = true;
+          h11.cursor = page.next;
+          if (!h11.cursor) {
+            h11.done = true;
             out.done++;
           }
         }
       } catch (e) {
         if (e.pending) stop = e;
         else {
-          Object.assign(h10, { cursor: "", saved: 0, error: String(e.message || e).slice(0, 300), error_at: nowIso() });
+          Object.assign(h11, { cursor: "", saved: 0, error: String(e.message || e).slice(0, 300), error_at: nowIso() });
           out.errors++;
         }
       }
       out.shops++;
-      all[acc.id] = h10;
+      all[acc.id] = h11;
       await putSetting2(EPC_HIST_KEY, all);
       if (stop) break;
     }
@@ -26539,15 +26576,15 @@ function evaluate(o, ctx) {
   else if (!r && o.webSeen) add("bad", "\u0412\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E, \u0430 \u0447\u0435\u043A\u0430 \u043D\u0435\u043C\u0430\u0454: \u0443 LP-CRM \u0434\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0447\u0435\u043A \u043D\u0435 \u043F\u0440\u0438\u0432\u2019\u044F\u0437\u0430\u043D\u0438\u0439, \u0456 \u0432 Checkbox \u0441\u0445\u043E\u0436\u043E\u0433\u043E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
   else if (!r && ctx.canReceipt === false) add("info", `\u0427\u0435\u043A \u043D\u0435 \u0437\u0432\u0456\u0440\u044F\u0454\u043C\u043E: \u0434\u043E \u043A\u0430\u0441\u0438 \xAB${fopName(ctx.expectedFop)}\xBB \u043D\u0435\u043C\u0430\u0454 \u0434\u043E\u0441\u0442\u0443\u043F\u0443 \u2014 \u0432\u043D\u0435\u0441\u0456\u0442\u044C \u043F\u0430\u0440\u043E\u043B\u044C \u043A\u0430\u0441\u0438\u0440\u0430 \u0432 \xAB\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430 \u2192 \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u041A\u0430\u0441\u0438 Checkbox\xBB.`);
   else if (!r && ctx.similar) {
-    const h10 = ctx.similar;
+    const h11 = ctx.similar;
     let when = "";
     try {
-      when = new Date(h10.at).toLocaleString("uk-UA", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      when = new Date(h11.at).toLocaleString("uk-UA", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
     } catch {
-      when = String(h10.at || "").slice(0, 16);
+      when = String(h11.at || "").slice(0, 16);
     }
-    const labels = (h10.pays || []).map((p) => p.label).filter(Boolean).join(", ");
-    add("bad", `\u0427\u0435\u043A \u043D\u0430 \u043A\u0430\u0441\u0456 \u0432\u0456\u0434\u0434\u0456\u043B\u0443 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E. \u0421\u0445\u043E\u0436\u0438\u0439 \u0447\u0435\u043A: ${fopName(h10.fop_id)}, ${fmt(h10.total)}${labels ? `, \xAB${labels}\xBB` : ""}, ${when} \u2014 \u044F\u043A\u0449\u043E \u0446\u0435 \u0447\u0435\u043A \u0446\u044C\u043E\u0433\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F, \u0439\u043E\u0433\u043E \u043F\u0440\u043E\u0431\u0438\u0442\u043E \u043D\u0435 \u043D\u0430 \u0442\u0456\u0439 \u043A\u0430\u0441\u0456 \u0439 \u043D\u0435 \u0442\u0438\u043C \u0441\u043F\u043E\u0441\u043E\u0431\u043E\u043C \u043E\u043F\u043B\u0430\u0442\u0438.`);
+    const labels = (h11.pays || []).map((p) => p.label).filter(Boolean).join(", ");
+    add("bad", `\u0427\u0435\u043A \u043D\u0430 \u043A\u0430\u0441\u0456 \u0432\u0456\u0434\u0434\u0456\u043B\u0443 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E. \u0421\u0445\u043E\u0436\u0438\u0439 \u0447\u0435\u043A: ${fopName(h11.fop_id)}, ${fmt(h11.total)}${labels ? `, \xAB${labels}\xBB` : ""}, ${when} \u2014 \u044F\u043A\u0449\u043E \u0446\u0435 \u0447\u0435\u043A \u0446\u044C\u043E\u0433\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F, \u0439\u043E\u0433\u043E \u043F\u0440\u043E\u0431\u0438\u0442\u043E \u043D\u0435 \u043D\u0430 \u0442\u0456\u0439 \u043A\u0430\u0441\u0456 \u0439 \u043D\u0435 \u0442\u0438\u043C \u0441\u043F\u043E\u0441\u043E\u0431\u043E\u043C \u043E\u043F\u043B\u0430\u0442\u0438.`);
   } else if (!r) add("bad", "\u0412\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E, \u0430 \u0447\u0435\u043A \u0443 Checkbox \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
   else {
     const how = r.byRef ? " (\u043F\u0440\u0438\u0432\u2019\u044F\u0437\u0430\u043D\u0438\u0439 \u0443 LP-CRM)" : r.bySum ? " (\u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u043B\u0438\u0448\u0435 \u0437\u0430 \u0441\u0443\u043C\u043E\u044E \u2014 \u043C\u043E\u0436\u043B\u0438\u0432\u043E, \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E \u0432\u0440\u0443\u0447\u043D\u0443)" : r.byGoods ? "" : " (\u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0437\u0430 \u2116 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F)";
@@ -26870,9 +26907,9 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
     };
     for (const f of fops) {
       for (let d = today3; d >= from; d = addDays10(d, -1)) {
-        const h11 = have.get(`${f.dbId}|${d}`);
-        if (h11?.done) continue;
-        if (h11 && d >= addDays10(today3, -1) && Date.now() - Date.parse(h11.at || 0) < EVERY_MS - 3e4) continue;
+        const h12 = have.get(`${f.dbId}|${d}`);
+        if (h12?.done) continue;
+        if (h12 && d >= addDays10(today3, -1) && Date.now() - Date.parse(h12.at || 0) < EVERY_MS - 3e4) continue;
         const fromIso = new Date(Date.parse(`${d}T00:00:00Z`) - 3 * 36e5).toISOString();
         const toIso = new Date(Date.parse(`${d}T00:00:00Z`) + 27 * 36e5).toISOString();
         let offset = 0;
@@ -27452,7 +27489,7 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
     await checked(c, code, `${{ ok: "\u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \xAB\u0423\u0441\u0435 \u0434\u043E\u0431\u0440\u0435\xBB", skip: "\u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \xAB\u041D\u0435 \u0437\u0432\u0430\u0436\u0430\u0442\u0438\xBB", "": "\u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u0440\u0456\u0448\u0435\u043D\u043D\u044F \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438" }[mark]}${b.note ? `: ${String(b.note).slice(0, 300)}` : ""}`);
     return c.json({ ok: true });
   });
-  const h10 = (x) => String(x ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const h11 = (x) => String(x ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   app.post("/api/checks/orders/:code/send", async (c) => {
     need(c, "users");
     const s5 = await loadSettings(db);
@@ -27467,14 +27504,14 @@ function mountChecks(app, { db, fetchFn, onCron, services = {} }) {
     const probs = r.items.filter((i) => i.level === "bad" || i.level === "warn");
     const site = new URL(c.req.url).origin;
     const text2 = [
-      `\u26A0\uFE0F <b>\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430: \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u2116 ${h10(r.id || r.code)}</b> \u0432\u0456\u0434 ${h10(r.day.split("-").reverse().join("."))}`,
-      `${h10(r.buyer || "")}${r.channel || r.office ? ` \xB7 ${h10(r.channel || r.office)}` : ""}`,
-      `\u0421\u0443\u043C\u0430 ${h10(r.total)} \u0433\u0440\u043D \xB7 ${h10(r.payment)}${r.ttn ? ` \xB7 \u0422\u0422\u041D ${h10(r.ttn)}` : ""}${r.user ? ` \xB7 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 ${h10(r.user)}` : ""}`,
+      `\u26A0\uFE0F <b>\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430: \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u2116 ${h11(r.id || r.code)}</b> \u0432\u0456\u0434 ${h11(r.day.split("-").reverse().join("."))}`,
+      `${h11(r.buyer || "")}${r.channel || r.office ? ` \xB7 ${h11(r.channel || r.office)}` : ""}`,
+      `\u0421\u0443\u043C\u0430 ${h11(r.total)} \u0433\u0440\u043D \xB7 ${h11(r.payment)}${r.ttn ? ` \xB7 \u0422\u0422\u041D ${h11(r.ttn)}` : ""}${r.user ? ` \xB7 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 ${h11(r.user)}` : ""}`,
       "",
-      ...(probs.length ? probs : r.items.filter((i) => i.level !== "ok")).slice(0, 8).map((i) => `${i.level === "bad" ? "\u274C" : "\u2757"} ${h10(i.text)}`),
+      ...(probs.length ? probs : r.items.filter((i) => i.level !== "ok")).slice(0, 8).map((i) => `${i.level === "bad" ? "\u274C" : "\u2757"} ${h11(i.text)}`),
       "",
-      `\u041D\u0430\u0434\u0456\u0441\u043B\u0430\u0432: ${h10(userName(c))}`,
-      /^https:/.test(site) ? `<a href="${h10(site)}/#/checks">\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \xAB\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0443\xBB</a>` : ""
+      `\u041D\u0430\u0434\u0456\u0441\u043B\u0430\u0432: ${h11(userName(c))}`,
+      /^https:/.test(site) ? `<a href="${h11(site)}/#/checks">\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \xAB\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0443\xBB</a>` : ""
     ].filter((x, i, a) => x !== "" || a[i - 1] !== "").join("\n");
     const sent = await services.notify?.sendText?.({ chatIds: [s5.chk_tg_chat] }, text2).catch(() => 0);
     if (!sent) throw fail(502, "Telegram \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u0432 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435, \u0449\u043E \u0431\u043E\u0442 \u0454 \u0432 \u0433\u0440\u0443\u043F\u0456 \xAB\u041C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\xBB.");
@@ -28075,7 +28112,7 @@ function mountActivity(app, { db, onCleanup = () => {
   const isDay4 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
   const dayStart = (day3) => {
     const t = Date.parse(`${day3}T00:00:00Z`);
-    for (const h10 of [2, 3]) if (kyivDay(new Date(t - h10 * 36e5)) === day3 && kyivDay(new Date(t - h10 * 36e5 - 1)) !== day3) return new Date(t - h10 * 36e5).toISOString();
+    for (const h11 of [2, 3]) if (kyivDay(new Date(t - h11 * 36e5)) === day3 && kyivDay(new Date(t - h11 * 36e5 - 1)) !== day3) return new Date(t - h11 * 36e5).toISOString();
     return new Date(t - 2 * 36e5).toISOString();
   };
   const nextDay3 = (day3) => new Date(Date.parse(`${day3}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
@@ -28606,13 +28643,477 @@ function mountNpTtn(app, { db, fetchFn, services = {} }) {
   return { create, remove, byId };
 }
 
+// src/modules/epr/docs.js
+var DOC = { order: "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443", invoice: "\u0420\u0430\u0445\u0443\u043D\u043E\u043A", waybill: "\u041D\u0430\u043A\u043B\u0430\u0434\u043D\u0430" };
+var NEED2 = ["invoice", "waybill"];
+var PART4 = 600 * 1024;
+var MAX_FILE3 = 5 * 1024 * 1024;
+var KEEP_DAYS7 = 400;
+var REMIND_MS = 5 * 6e4;
+var h10 = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+var nf6 = new Intl.NumberFormat("uk-UA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+var m24 = (n) => nf6.format(Number(n) || 0);
+var ua = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d.split("-").reverse().join(".") : d || "";
+var parse7 = (v, d) => {
+  try {
+    return v ? JSON.parse(v) : d;
+  } catch {
+    return d;
+  }
+};
+var eq = (a, b) => Math.abs(Number(a) - Number(b)) < 0.01;
+var isPdf3 = (b) => b?.[0] === 37 && b[1] === 80 && b[2] === 68 && b[3] === 70;
+var toB643 = (bytes) => {
+  let r = "";
+  for (let i = 0; i < bytes.length; i += 32768) r += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(r);
+};
+var fromB643 = (v) => Uint8Array.from(atob(v), (ch) => ch.charCodeAt(0));
+function pdfOf(f) {
+  const data = String(f?.data || "").replace(/^data:[^,]*,/, "");
+  if (!data) throw fail(400, "\u0414\u043E\u0434\u0430\u0439\u0442\u0435 PDF-\u0444\u0430\u0439\u043B.");
+  if (data.length > MAX_FILE3 * 1.4) throw fail(400, "\u0424\u0430\u0439\u043B \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 (\u0434\u043E 5 \u041C\u0411).");
+  let bytes;
+  try {
+    bytes = fromB643(data);
+  } catch {
+    throw fail(400, "\u0424\u0430\u0439\u043B \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u0438\u0439 \u2014 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0439\u043E\u0433\u043E \u0449\u0435 \u0440\u0430\u0437.");
+  }
+  if (!isPdf3(bytes)) throw fail(400, "\u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u0444\u0430\u0439\u043B PDF.");
+  return { bytes, name: String(f.name || "document.pdf").replace(/[\\/:*?"<>|\r\n]+/g, "_").slice(0, 150) };
+}
+function mountEprDocs(app, { db, services, onCleanup, orderOf, note, createOrder, pointsOf: pointsOf2, epc }) {
+  const tg = (method, body) => services.notify?.api(method, body);
+  const finChat = async () => await services.b2b?.finChat?.() || "";
+  const by = (u) => ({ get: (k) => k === "user" ? u : void 0 });
+  const whoTg = (f) => ({ name: `${[f?.first_name, f?.last_name].filter(Boolean).join(" ") || f?.username || "Telegram"} (Telegram)` });
+  const FCOLS = "id, order_id, kind, number, doc_date, total, name, size, created_by, created_at, printed_at, printed_by";
+  const filesOf = (id) => db.all(`SELECT ${FCOLS} FROM epr_files WHERE order_id = ? ORDER BY id`, [id]);
+  async function store(c, o, kind, { bytes, name }, doc = {}, how = "") {
+    if (bytes.length > MAX_FILE3) throw fail(400, "\u0424\u0430\u0439\u043B \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 (\u0434\u043E 5 \u041C\u0411).");
+    const old = await db.all(`SELECT id FROM epr_files WHERE order_id = ? AND kind = ?`, [o.id, kind]);
+    const parts = Math.ceil(bytes.length / PART4);
+    const who = String(c.get("user")?.name || c.get("user")?.login || "").slice(0, 80);
+    const r = await db.run(
+      `INSERT INTO epr_files (order_id, kind, number, doc_date, total, name, size, parts, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [o.id, kind, String(doc?.number || "").slice(0, 40), doc?.date || "", doc?.total ?? null, name, bytes.length, parts, who, nowIso()]
+    );
+    const st = [];
+    for (let n = 0; n < parts; n++) st.push([`INSERT INTO epr_file_parts (file_id, n, data) VALUES (?, ?, ?)`, [r.lastId, n, toB643(bytes.subarray(n * PART4, (n + 1) * PART4))]]);
+    for (const f of old) st.push([`DELETE FROM epr_file_parts WHERE file_id = ?`, [f.id]], [`DELETE FROM epr_files WHERE id = ?`, [f.id]]);
+    await db.batch(st);
+    await note(c, await orderOf(o.id), "file", `${old.length ? "\u0437\u0430\u043C\u0456\u043D\u0435\u043D\u043E" : "\u0434\u043E\u0434\u0430\u043D\u043E"} \u0444\u0430\u0439\u043B: ${DOC[kind]}${doc?.number ? ` \u2116 ${doc.number}` : ""} \xAB${name}\xBB${how}`);
+    return r.lastId;
+  }
+  async function bytesOf2(id) {
+    const f = await db.get(`SELECT * FROM epr_files WHERE id = ?`, [Number(id)]);
+    if (!f) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u2014 \u043C\u043E\u0436\u043B\u0438\u0432\u043E, \u0439\u043E\u0433\u043E \u0437\u0430\u043C\u0456\u043D\u0438\u043B\u0438. \u041E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
+    const list = (await db.all(`SELECT data FROM epr_file_parts WHERE file_id = ? ORDER BY n`, [f.id])).map((p) => fromB643(p.data));
+    const out = new Uint8Array(list.reduce((t, x) => t + x.length, 0));
+    let at = 0;
+    for (const x of list) {
+      out.set(x, at);
+      at += x.length;
+    }
+    return { f, bytes: out };
+  }
+  onCleanup?.(async () => {
+    const border = new Date(Date.now() - KEEP_DAYS7 * 864e5).toISOString();
+    await db.batch([
+      [`DELETE FROM epr_file_parts WHERE file_id IN (SELECT id FROM epr_files WHERE created_at < ?)`, [border]],
+      [`DELETE FROM epr_files WHERE created_at < ?`, [border]],
+      [`DELETE FROM epr_tg WHERE created_at < ?`, [new Date(Date.now() - 14 * 864e5).toISOString()]]
+    ]);
+  });
+  async function matchLines(lines) {
+    const cat = services.catalog;
+    const brands = String(await cat?.brands?.() || "").toLowerCase().split(/[,\s]+/).filter(Boolean);
+    const saved = new Map((await db.all(`SELECT barcode, product_id FROM epr_barcodes WHERE barcode IN (SELECT value FROM json_each(?))`, [JSON.stringify(lines.map((l) => l.barcode).filter(Boolean))])).map((x) => [x.barcode, x.product_id]));
+    const words = (l) => String(l.name).split(/\s+/).filter((w) => /[a-z]/i.test(w) && /\d/.test(w)).map((w) => cat?.normSku?.(w, brands.join(","))).filter((w) => w && w.length >= 5);
+    const [mem, codes, skus] = await Promise.all([
+      cat?.byIds?.([...saved.values()]) ?? [],
+      cat?.byCode?.(lines.map((l) => l.barcode.slice(-5)).filter((x) => x.length === 5)) ?? [],
+      cat?.bySkun?.(lines.flatMap(words)) ?? []
+    ]);
+    const tok = (v) => new Set([...modelTokens(v)].filter((w) => !brands.includes(w)));
+    return lines.map((l) => {
+      const out = (p, how) => ({ ...l, how, product: p ? { id: String(p.id), name: p.name, sku: p.sku || p.code || "" } : null });
+      const m = mem.find((p) => String(p.id) === String(saved.get(l.barcode)));
+      if (m) return out(m, "saved");
+      const mine = tok(l.name);
+      const like = (p) => [...tok(`${p.name} ${p.sku || ""}`)].some((w2) => mine.has(w2));
+      const byC = codes.filter((p) => l.barcode && p.code === l.barcode.slice(-5));
+      const good = byC.find(like);
+      if (good) return out(good, "barcode");
+      const w = words(l);
+      const byS = skus.filter((p) => w.includes(p.skun));
+      if (byS.length && new Set(byS.map((p) => p.skun)).size === 1) return out(byS[0], "sku");
+      return byC[0] ? out(byC[0], "check") : out(null, "");
+    });
+  }
+  async function readOrder(bytes) {
+    const p = parseEpcOrder(await pdfText(bytes, { tight: true }));
+    if (!p) return null;
+    const accs = await db.all(`SELECT * FROM epr_accounts WHERE active = 1 ORDER BY name`);
+    const named = accs.filter((a) => p.seller && sameName(a.name.replace(/-/g, " "), p.seller.replace(/-/g, " ")));
+    const acc = accs.length === 1 ? accs[0] : named.length === 1 ? named[0] : null;
+    const point = acc && p.gln ? pointsOf2(acc).find((x) => x.gln === p.gln) || null : null;
+    const lines = await matchLines(p.lines);
+    const sum = Math.round(lines.reduce((t, l) => t + l.price * l.qty, 0) * 100) / 100;
+    const dup = await db.get(`SELECT id, status FROM epr_orders WHERE num = ?`, [p.num]);
+    return {
+      ...p,
+      lines,
+      sum,
+      account_id: acc?.id || null,
+      point,
+      dup: dup || null,
+      sum_ok: p.total != null && eq(sum, p.total),
+      count_ok: lines.length > 0 && (p.count == null || p.count === lines.length)
+    };
+  }
+  const sure = (r) => Boolean(r.account_id && r.point && r.sum_ok && r.count_ok && !r.dup && r.lines.every((l) => l.product && l.how !== "check"));
+  const itemsOf = (r) => r.lines.map((l) => ({ product_id: l.product.id, name: l.product.name, sku: l.product.sku, qty: l.qty, price: l.price, barcode: l.barcode }));
+  app.post("/api/epr/pdf", async (c) => {
+    need(c, "retail.edit");
+    const f = pdfOf(await c.req.json().catch(() => ({})));
+    const r = await readOrder(f.bytes);
+    if (!r) throw fail(400, "\u0426\u0435 \u043D\u0435 \u0441\u0445\u043E\u0436\u0435 \u043D\u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 (\u0430\u0431\u043E PDF \u2014 \u0441\u043A\u0430\u043D \u0431\u0435\u0437 \u0442\u0435\u043A\u0441\u0442\u0443). \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0444\u0430\u0439\u043B \u0430\u0431\u043E \u0437\u0430\u043F\u043E\u0432\u043D\u0456\u0442\u044C \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0440\u0443\u0447\u043D\u0443.");
+    return c.json(r);
+  });
+  app.get("/api/epr/tg/:id{[0-9]+}", async (c) => {
+    need(c, "retail.edit");
+    const d = await db.get(`SELECT * FROM epr_tg WHERE id = ? AND act = 'new'`, [Number(c.req.param("id"))]);
+    if (!d) throw fail(404, "\u041F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u043E \u2014 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 PDF \u043D\u0430 \u043F\u043E\u0440\u0442\u0430\u043B\u0456.");
+    const bytes = await services.notify.download(d.file_id);
+    const r = await readOrder(bytes);
+    if (!r) throw fail(400, "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u0438 \u0446\u0435\u0439 PDF \u2014 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0439\u043E\u0433\u043E \u043D\u0430 \u043F\u043E\u0440\u0442\u0430\u043B\u0456.");
+    return c.json({ ...r, tg_id: d.id, pdf: { name: d.name, data: toB643(bytes) } });
+  });
+  function requestText(o, max = 3500) {
+    const items = parse7(o.products, []);
+    const top = `\u{1F9FE} <b>\u0421\u0444\u043E\u0440\u043C\u0443\u0439\u0442\u0435 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u0456 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0443</b>
+\u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440 \u2116 <b>${h10(o.num)}</b> \u0432\u0456\u0434 ${ua(o.num_date)}${o.delivery_date ? ` \xB7 \u043F\u043E\u0441\u0442\u0430\u0432\u043A\u0430 ${ua(o.delivery_date)}` : ""}
+\u041D\u0430: ${h10(epc.orgName)}, \u0404\u0414\u0420\u041F\u041E\u0423 ${epc.edrpou}
+
+`;
+    const end = `
+<b>\u0420\u0430\u0437\u043E\u043C: ${m24(o.total)} \u0433\u0440\u043D</b> \u0437 \u041F\u0414\u0412
+
+\u21A9\uFE0F \u041D\u0430\u0434\u0456\u0448\u043B\u0456\u0442\u044C \u043E\u0431\u0438\u0434\u0432\u0430 PDF <b>\u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0434\u044E \u043D\u0430 \u0446\u0435 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F</b>`;
+    let body = "";
+    let n = 0;
+    for (const p of items) {
+      const line = `${h10(String(p.name || `ID ${p.product_id}`).slice(0, 160))} \u2014 ${p.qty} \u0448\u0442 \xD7 ${m24(p.price)}
+`;
+      if ((top + body + line + end).length > max - 40) break;
+      body += line;
+      n++;
+    }
+    return `${top}${body}${n < items.length ? `\u2026\u0456 \u0449\u0435 ${items.length - n} \u043F\u043E\u0437. (\u0443\u0441\u0456 \u2014 \u0443 PDF)
+` : ""}${end}`;
+  }
+  const setFin = (id, msg) => db.run(`UPDATE epr_orders SET fin_msg = ?, fin_at = ?, fin_done = 0, updated_at = ? WHERE id = ?`, [msg, nowIso(), nowIso(), id]);
+  const missing = async (id) => {
+    const have = new Set((await filesOf(id)).map((f) => f.kind));
+    return NEED2.filter((k) => !have.has(k));
+  };
+  async function request(c, id) {
+    const o = await orderOf(id);
+    if (o.status === "cancelled") throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u0435.");
+    if (parse7(o.products, []).length === 0) throw fail(400, "\u0421\u043F\u0435\u0440\u0448\u0443 \u0434\u043E\u0434\u0430\u0439\u0442\u0435 \u0442\u043E\u0432\u0430\u0440\u0438 \u0439 \u0446\u0456\u043D\u0438 \u2014 \u0432\u043E\u043D\u0438 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0456 \u0434\u043B\u044F \u0440\u0430\u0445\u0443\u043D\u043A\u0443.");
+    const chat = await finChat();
+    if (!chat) throw fail(400, "\u0413\u0440\u0443\u043F\u0443 \xAB\u0424\u0456\u043D\u0430\u043D\u0441\u043E\u0432\u0456 \u043F\u0438\u0442\u0430\u043D\u043D\u044F\xBB \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E. \u0410\u0434\u043C\u0456\u043D\u0456\u0441\u0442\u0440\u0430\u0442\u043E\u0440 \u0440\u043E\u0431\u0438\u0442\u044C \u0446\u0435 \u0432 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445 B2B.");
+    const left = await missing(o.id);
+    if (!left.length) throw fail(400, "\u0420\u0430\u0445\u0443\u043D\u043E\u043A \u0456 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0430 \u0432\u0436\u0435 \u0454.");
+    if (o.fin_at && Date.now() - Date.parse(o.fin_at) < REMIND_MS) throw fail(409, "\u0417\u0430\u043F\u0438\u0442 \u0449\u043E\u0439\u043D\u043E \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u043E \u2014 \u043D\u0430\u0433\u0430\u0434\u0430\u0442\u0438 \u043C\u043E\u0436\u043D\u0430 \u0437\u0430 5 \u0445\u0432\u0438\u043B\u0438\u043D.");
+    if (o.fin_msg) {
+      const m = await tg("sendMessage", {
+        chat_id: chat,
+        parse_mode: "HTML",
+        reply_to_message_id: o.fin_msg,
+        allow_sending_without_reply: true,
+        text: `\u23F0 \u041D\u0430\u0433\u0430\u0434\u0443\u0432\u0430\u043D\u043D\u044F: \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440 \u2116 <b>${h10(o.num)}</b>, ${m24(o.total)} \u0433\u0440\u043D
+\u0427\u0435\u043A\u0430\u0454\u043C\u043E: <b>${left.map((k) => DOC[k].toLowerCase()).join(" \u0456 ")}</b>
+
+\u21A9\uFE0F \u041D\u0430\u0434\u0456\u0448\u043B\u0456\u0442\u044C PDF \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0434\u044E \u043D\u0430 \u0446\u0435 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F`
+      }).catch(() => null);
+      if (!m?.message_id) throw fail(502, "Telegram \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u0432 \u043D\u0430\u0433\u0430\u0434\u0443\u0432\u0430\u043D\u043D\u044F. \u0421\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437 \u0437\u0430 \u0445\u0432\u0438\u043B\u0438\u043D\u0443.");
+      await db.run(`UPDATE epr_orders SET fin_at = ? WHERE id = ?`, [nowIso(), o.id]);
+      await note(c, o, "invoice", `\u043D\u0430\u0433\u0430\u0434\u0430\u043D\u043E \u0443 \xAB\u0424\u0456\u043D\u0430\u043D\u0441\u043E\u0432\u0438\u0445 \u043F\u0438\u0442\u0430\u043D\u043D\u044F\u0445\xBB: ${left.map((k) => DOC[k].toLowerCase()).join(", ")}`);
+      return;
+    }
+    const pdf = (await filesOf(o.id)).find((f) => f.kind === "order");
+    let msg = 0;
+    if (pdf) {
+      const { bytes } = await bytesOf2(pdf.id);
+      if (await services.notify.sendFile({ chatIds: [chat] }, { bytes, name: pdf.name, mime: "application/pdf" }, requestText(o, 980))) msg = services.notify.lastFileMessage()?.id || 0;
+    } else msg = (await tg("sendMessage", { chat_id: chat, text: requestText(o), parse_mode: "HTML" }).catch(() => null))?.message_id || 0;
+    if (!msg) throw fail(502, "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438 \u0432 \xAB\u0424\u0456\u043D\u0430\u043D\u0441\u043E\u0432\u0456 \u043F\u0438\u0442\u0430\u043D\u043D\u044F\xBB. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435, \u0447\u0438 \u0431\u043E\u0442 \u0454 \u0432 \u0433\u0440\u0443\u043F\u0456, \u0456 \u0441\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437.");
+    await setFin(o.id, msg);
+    await note(c, o, "invoice", "\u043D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u043E \u0437\u0430\u043F\u0438\u0442 \u043D\u0430 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u0456 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0443 \u0443 \xAB\u0424\u0456\u043D\u0430\u043D\u0441\u043E\u0432\u0456 \u043F\u0438\u0442\u0430\u043D\u043D\u044F\xBB");
+  }
+  app.post("/api/epr/orders/:id{[0-9]+}/fin-request", async (c) => {
+    if (!can(c.get("user"), "retail.edit") && !can(c.get("user"), "docs.edit")) need(c, "retail.edit");
+    await request(c, c.req.param("id"));
+    return c.json({ ok: true });
+  });
+  async function cancelled(o) {
+    const chat = o.fin_msg ? await finChat() : "";
+    if (chat) await tg("sendMessage", { chat_id: chat, parse_mode: "HTML", reply_to_message_id: o.fin_msg, allow_sending_without_reply: true, text: `\u2716\uFE0F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440 \u2116 <b>${h10(o.num)}</b> \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u2014 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u0456 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0430 \u043D\u0435 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0456.` }).catch(() => 0);
+  }
+  async function problems(o, doc) {
+    const out = [];
+    if (!doc) return ["\u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u0438 \u0442\u0435\u043A\u0441\u0442 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0430"];
+    if (o.status === "cancelled") out.push("\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u0435");
+    if (!doc.buyer || !sameName(epc.orgName, doc.buyer)) out.push(`\u043F\u043E\u043A\u0443\u043F\u0435\u0446\u044C: <b>${h10(doc.buyer || "\u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E")}</b>, \u043C\u0430\u0454 \u0431\u0443\u0442\u0438 ${h10(epc.orgName)}`);
+    if (doc.total == null || !eq(doc.total, o.total)) out.push(`\u0441\u0443\u043C\u0430: \u0443 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0456 <b>${doc.total == null ? "\u2014" : m24(doc.total)}</b>, \u0443 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 <b>${m24(o.total)}</b>`);
+    const left = parse7(o.products, []).map((p) => ({ ...p }));
+    if (!doc.items?.length) out.push("\u0442\u043E\u0432\u0430\u0440\u0438 \u0432 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0456 \u043D\u0435 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u043E");
+    else {
+      for (const d of doc.items) {
+        const same2 = left.filter((p) => Number(p.qty) === Number(d.qty) && (eq(p.price, d.price) || Math.abs(p.price / 1.2 - d.price) < 0.011));
+        const t = modelTokens(d.name);
+        const hit = same2.find((p) => [...modelTokens(p.name)].some((w) => t.has(w))) || same2[0];
+        if (hit) left.splice(left.indexOf(hit), 1);
+        else out.push(`${h10(d.name.slice(0, 70))} \u2014 ${d.qty} \u0448\u0442 \xD7 ${m24(d.price)}: \u0442\u0430\u043A\u043E\u0433\u043E \u0440\u044F\u0434\u043A\u0430 \u043D\u0435\u043C\u0430\u0454 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456`);
+      }
+      for (const p of left) out.push(`${h10(String(p.name).slice(0, 70))} \u2014 ${p.qty} \u0448\u0442 \xD7 ${m24(p.price)}: \u043D\u0435\u043C\u0430\u0454 \u0432 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0456`);
+    }
+    if (doc.number) {
+      const dup = await db.get(`SELECT o.num FROM epr_files f JOIN epr_orders o ON o.id = f.order_id WHERE f.kind = ? AND f.number = ? AND f.order_id != ? AND substr(f.doc_date, 1, 4) = ? LIMIT 1`, [doc.kind, doc.number, o.id, String(doc.date || "").slice(0, 4)]);
+      if (dup) out.push(`${DOC[doc.kind].toLowerCase()} \u2116 ${h10(doc.number)} \u0443\u0436\u0435 \u0454 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 \u2116 ${h10(dup.num)}`);
+    }
+    const has = await db.get(`SELECT number FROM epr_files WHERE order_id = ? AND kind = ? LIMIT 1`, [o.id, doc.kind]);
+    if (has) out.push(`\u0443 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 \u0432\u0436\u0435 \u0454 ${DOC[doc.kind].toLowerCase()}${has.number ? ` \u2116 ${h10(has.number)}` : ""} \u2014 \u0431\u0443\u0434\u0435 \u0437\u0430\u043C\u0456\u043D\u0435\u043D\u043E`);
+    return out;
+  }
+  async function finish(id) {
+    const o = await orderOf(id);
+    if (!o.fin_msg || (await missing(id)).length) return;
+    const claim = await db.run(`UPDATE epr_orders SET fin_done = 1 WHERE id = ? AND COALESCE(fin_done, 0) = 0`, [id]);
+    const chat = claim.changes ? await finChat() : "";
+    if (!chat) return;
+    const f = await filesOf(id);
+    const no = (k) => {
+      const x = f.find((y) => y.kind === k);
+      return x?.number ? ` \u2116 ${h10(x.number)}` : "";
+    };
+    await tg("sendMessage", { chat_id: chat, parse_mode: "HTML", text: `\u2705 <b>\u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440 \u2116 ${h10(o.num)}:</b> \u0440\u0430\u0445\u0443\u043D\u043E\u043A${no("invoice")} \u0456 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0443${no("waybill")} \u0434\u043E\u0434\u0430\u043D\u043E${o.crm_id ? ` \xB7 LP-CRM \u2116 ${h10(o.crm_id)}` : ""}.` }).catch(() => 0);
+  }
+  app.post("/api/epr/orders/:id{[0-9]+}/files", async (c) => {
+    need(c, "retail.edit");
+    const o = await orderOf(c.req.param("id"));
+    const b = await c.req.json().catch(() => ({}));
+    if (!NEED2.includes(b.kind)) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C: \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u0447\u0438 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0430.");
+    const f = pdfOf(b);
+    const doc = parseBasDoc(await pdfText(f.bytes));
+    if (doc && doc.kind !== b.kind) throw fail(400, `\u0426\u0435 ${DOC[doc.kind].toLowerCase()}, \u0430 \u0432\u0438 \u0434\u043E\u0434\u0430\u0454\u0442\u0435 \u0457\u0457 \u044F\u043A \xAB${DOC[b.kind].toLowerCase()}\xBB. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0444\u0430\u0439\u043B.`);
+    const bad2 = (await problems(o, doc)).filter((x) => !/буде замінено$/.test(x)).map((x) => x.replace(/<[^>]+>/g, ""));
+    await store(c, o, b.kind, f, doc || {}, bad2.length ? ` \u2014 \u0440\u043E\u0437\u0431\u0456\u0436\u043D\u043E\u0441\u0442\u0456: ${bad2.join("; ").slice(0, 300)}` : "");
+    await finish(o.id);
+    return c.json({ ok: true, problems: bad2 });
+  });
+  const canSee = (c) => {
+    if (!can(c.get("user"), "docs.view")) need(c, "retail.view");
+  };
+  app.get("/api/epr/files/:id{[0-9]+}", async (c) => {
+    canSee(c);
+    const { f, bytes } = await bytesOf2(c.req.param("id"));
+    return new Response(bytes, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`, "Cache-Control": "private, no-store" } });
+  });
+  app.post("/api/epr/files/:id{[0-9]+}/printed", async (c) => {
+    canSee(c);
+    const f = await db.get(`SELECT ${FCOLS} FROM epr_files WHERE id = ?`, [Number(c.req.param("id"))]);
+    if (!f) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
+    const who = String(c.get("user")?.name || c.get("user")?.login || "").slice(0, 80);
+    await db.run(`UPDATE epr_files SET printed_at = ?, printed_by = ? WHERE id = ?`, [nowIso(), who, f.id]);
+    const o = await orderOf(f.order_id);
+    const what = { order: "\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443", invoice: "\u0440\u0430\u0445\u0443\u043D\u043E\u043A", waybill: "\u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0443" }[f.kind];
+    await services.activity?.log(c, { area: "nakl", act: "print", text: `\u043D\u0430\u0434\u0440\u0443\u043A\u043E\u0432\u0430\u043D\u043E ${what}${f.number ? ` \u2116 ${f.number}` : ""}`, otype: "epr", ref: `EPC-${o.num}`, refId: o.id, crm: o.crm_id, ttn: o.ttn, party: `\u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440 \xB7 ${o.customer || o.num}`, total: o.total });
+    return c.json({ ok: true });
+  });
+  const btn = (d, text2, act, arg = "") => ({ text: text2, callback_data: `ed:${d}:${act}${arg !== "" ? `:${arg}` : ""}` });
+  const say = (chat, reply, text2, keyboard) => tg("sendMessage", { chat_id: chat, text: text2, parse_mode: "HTML", disable_web_page_preview: true, reply_to_message_id: reply, allow_sending_without_reply: true, ...keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {} }).catch(() => null);
+  async function ask(chat, msg, act, extra) {
+    const f = msg.document;
+    const r = await db.run(
+      `INSERT INTO epr_tg (chat_id, act, file_id, name, doc, order_id, reply_to, tg_name, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+      [chat, act, f.file_id, String(f.file_name || "document.pdf").slice(0, 150), extra.doc ? JSON.stringify(extra.doc) : "", extra.order || null, msg.message_id, whoTg(msg.from).name, nowIso()]
+    );
+    return r.lastId;
+  }
+  async function proposeOrder(chat, msg, r, base2) {
+    if (r.dup) {
+      await say(chat, msg.message_id, `\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u2116 <b>${h10(r.num)}</b> \u0443\u0436\u0435 \u0454 \u043D\u0430 \u043F\u043E\u0440\u0442\u0430\u043B\u0456${r.dup.status === "cancelled" ? " (\u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u0435)" : ""}.`, [[{ text: "\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u043D\u0430 \u043F\u043E\u0440\u0442\u0430\u043B\u0456", url: `${base2}/#/eprorders/${r.dup.id}` }]]);
+      return;
+    }
+    const id = await ask(chat, msg, "new", {});
+    const ok = sure(r);
+    const found = r.lines.filter((l) => l.product && l.how !== "check").length;
+    const warn = [
+      !r.account_id && "\u043D\u0435 \u0432\u0438\u0437\u043D\u0430\u0447\u0435\u043D\u043E \u0434\u043E\u0433\u043E\u0432\u0456\u0440 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443",
+      !r.point && `\u0442\u043E\u0447\u043A\u0438 \u0437 GLN ${h10(r.gln || "\u2014")} \u043D\u0435\u043C\u0430\u0454 \u0432 \u0441\u043F\u0438\u0441\u043A\u0443`,
+      found < r.lines.length && `\u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0442\u043E\u0432\u0430\u0440\u0456\u0432: ${r.lines.length - found}`,
+      !r.count_ok && "\u043F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u043E \u043D\u0435 \u0432\u0441\u0456 \u0440\u044F\u0434\u043A\u0438",
+      !r.sum_ok && "\u0441\u0443\u043C\u0430 \u0440\u044F\u0434\u043A\u0456\u0432 \u043D\u0435 \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F \u0437 \u043F\u0456\u0434\u0441\u0443\u043C\u043A\u043E\u043C"
+    ].filter(Boolean);
+    const m = await say(
+      chat,
+      msg.message_id,
+      `\u{1F4E5} <b>\u041D\u043E\u0432\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u2116 ${h10(r.num)}</b> \u0432\u0456\u0434 ${ua(r.num_date)}
+\u0422\u043E\u0447\u043A\u0430: ${h10(r.point ? [r.point.name, r.point.city?.name].filter(Boolean).join(", ") : r.place || "\u2014")}
+\u0422\u043E\u0432\u0430\u0440\u0438: \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E ${found} \u0437 ${r.lines.length}
+\u0421\u0443\u043C\u0430: ${m24(r.total)} \u0433\u0440\u043D${r.sum_ok ? ", \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F" : ""}${warn.length ? `
+
+\u26A0\uFE0F ${warn.join("; ")}.
+\u0421\u0442\u0432\u043E\u0440\u0456\u0442\u044C \u043D\u0430 \u043F\u043E\u0440\u0442\u0430\u043B\u0456 \u2014 \u0444\u0430\u0439\u043B \u0443\u0436\u0435 \u043F\u0456\u0434\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043E.` : ""}`,
+      [...ok ? [[btn(id, "\u2705 \u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0456 \u0437\u0430\u043F\u0440\u043E\u0441\u0438\u0442\u0438 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0438", "new")]] : [], [{ text: "\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u043D\u0430 \u043F\u043E\u0440\u0442\u0430\u043B\u0456", url: `${base2}/#/eprorders/new/${id}` }], [btn(id, "\u041D\u0435 \u0441\u0442\u0432\u043E\u0440\u044E\u0432\u0430\u0442\u0438", "no")]]
+    );
+    await db.run(`UPDATE epr_tg SET msg_id = ? WHERE id = ?`, [m?.message_id || 0, id]);
+  }
+  async function asRequest(d, o, c) {
+    const text2 = requestText(o);
+    let msg = d.msg_id;
+    if (!msg || !await tg("editMessageText", { chat_id: d.chat_id, message_id: msg, text: text2, parse_mode: "HTML" }).catch(() => null)) msg = (await say(d.chat_id, d.reply_to, text2))?.message_id || 0;
+    if (!msg) throw fail(502, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E, \u0430\u043B\u0435 \u0437\u0430\u043F\u0438\u0442 \u0443 \u0433\u0440\u0443\u043F\u0443 \u043D\u0435 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u043E \u2014 \u043D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C \xAB\u0417\u0430\u043F\u0440\u043E\u0441\u0438\u0442\u0438 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0438\xBB \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456.");
+    await setFin(o.id, msg);
+    await note(c, await orderOf(o.id), "invoice", "\u0437\u0430\u043F\u0438\u0442 \u043D\u0430 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u0456 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0443 \u2014 \u0443 \xAB\u0424\u0456\u043D\u0430\u043D\u0441\u043E\u0432\u0438\u0445 \u043F\u0438\u0442\u0430\u043D\u043D\u044F\u0445\xBB");
+  }
+  async function fromTg(c, tgId, o, wantRequest) {
+    const d = await db.get(`SELECT * FROM epr_tg WHERE id = ? AND act = 'new' AND state = 'pending'`, [Number(tgId)]);
+    if (!d) return false;
+    await db.run(`UPDATE epr_tg SET state = 'done', order_id = ? WHERE id = ?`, [o.id, d.id]);
+    if (wantRequest) await asRequest(d, o, c);
+    else if (d.msg_id) await tg("editMessageText", { chat_id: d.chat_id, message_id: d.msg_id, parse_mode: "HTML", text: `\u2705 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440 \u2116 <b>${h10(o.num)}</b> \u2014 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E \u043D\u0430 \u043F\u043E\u0440\u0442\u0430\u043B\u0456.` }).catch(() => 0);
+    return true;
+  }
+  async function attach(c, o, d, kind, doc, bytes) {
+    await store(c, o, kind, { bytes, name: d.name }, doc || {}, " (\u0433\u0440\u0443\u043F\u0430 \xAB\u0424\u0456\u043D\u0430\u043D\u0441\u043E\u0432\u0456 \u043F\u0438\u0442\u0430\u043D\u043D\u044F\xBB)");
+    if (d.reply_to) await tg("setMessageReaction", { chat_id: d.chat_id, message_id: d.reply_to, reaction: [{ type: "emoji", emoji: "\u{1F44C}" }] }).catch(() => 0);
+    if (d.msg_id) await tg("deleteMessage", { chat_id: d.chat_id, message_id: d.msg_id }).catch(() => 0);
+    await finish(o.id);
+  }
+  async function tgFile(msg, base2) {
+    const chat = String(msg.chat.id);
+    const f = msg.document;
+    if (!f || !(/pdf/i.test(f.mime_type || "") || /\.pdf$/i.test(f.file_name || "")) || chat !== await finChat()) return {};
+    const rm = msg.reply_to_message;
+    const said = rm?.from?.is_bot ? String(rm.text || rm.caption || "") : "";
+    if (/B2B-\d/.test(said)) return {};
+    const no = /Епіцентр(?:у)? №\s*([0-9A-Za-zА-Яа-я-]+)/u.exec(said)?.[1];
+    const o = rm?.from?.is_bot ? no && await db.get(`SELECT * FROM epr_orders WHERE num = ?`, [no]) || await db.get(`SELECT * FROM epr_orders WHERE fin_msg = ? ORDER BY id DESC LIMIT 1`, [rm.message_id]) : null;
+    if ((f.file_size || 0) > (o ? MAX_FILE3 : 1024 * 1024)) {
+      if (o) await say(chat, msg.message_id, "\u0424\u0430\u0439\u043B \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 (\u0434\u043E 5 \u041C\u0411).");
+      return o ? { done: true } : {};
+    }
+    const bytes = await services.notify.download(f.file_id);
+    if (!o) {
+      const r = await readOrder(bytes);
+      if (r) {
+        await proposeOrder(chat, msg, r, base2);
+        return { done: true };
+      }
+    }
+    const text2 = await pdfText(bytes);
+    const doc = parseBasDoc(text2);
+    if (o) {
+      const bad2 = await problems(o, doc);
+      if (doc && !bad2.length) {
+        await attach(by(whoTg(msg.from)), o, { chat_id: chat, reply_to: msg.message_id, name: String(f.file_name || "document.pdf").slice(0, 150) }, doc.kind, doc, bytes);
+        return { done: true };
+      }
+      const id = await ask(chat, msg, "doc", { doc, order: o.id });
+      const m = await say(
+        chat,
+        msg.message_id,
+        `\u26A0\uFE0F <b>${doc ? `${DOC[doc.kind]} \u2116 ${h10(doc.number)}` : "\u0414\u043E\u043A\u0443\u043C\u0435\u043D\u0442"} \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435</b>
+\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440 \u2116 ${h10(o.num)}
+${bad2.map((x) => `\u2022 ${x}`).join("\n")}`,
+        [...doc ? [[btn(id, "\u041F\u0440\u0438\u043A\u0440\u0456\u043F\u0438\u0442\u0438 \u0432\u0441\u0435 \u043E\u0434\u043D\u043E", "ok")]] : [[btn(id, "\u0426\u0435 \u0440\u0430\u0445\u0443\u043D\u043E\u043A", "ok", "invoice"), btn(id, "\u0426\u0435 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0430", "ok", "waybill")]], [btn(id, "\u041D\u0435 \u0442\u043E\u0439 \u0444\u0430\u0439\u043B", "no")]]
+      );
+      await db.run(`UPDATE epr_tg SET msg_id = ? WHERE id = ?`, [m?.message_id || 0, id]);
+      return { done: true };
+    }
+    if (doc && doc.buyer && sameName(epc.orgName, doc.buyer)) {
+      const wait = await db.all(
+        `SELECT * FROM epr_orders o WHERE status != 'cancelled' AND created_at > ? AND ABS(total - ?) < 0.01 AND NOT EXISTS (SELECT 1 FROM epr_files f WHERE f.order_id = o.id AND f.kind = ?) ORDER BY id DESC LIMIT 10`,
+        [new Date(Date.now() - 60 * 864e5).toISOString(), doc.total ?? -1, doc.kind]
+      );
+      const fit = [];
+      for (const x of wait) if (!(await problems(x, doc)).length) fit.push(x);
+      if (fit.length) {
+        const id = await ask(chat, msg, "doc", { doc });
+        const m = await say(
+          chat,
+          msg.message_id,
+          `${DOC[doc.kind]} \u2116 <b>${h10(doc.number)}</b> \u043D\u0430 ${m24(doc.total)} \u0433\u0440\u043D \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F \u0456\u0437 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F\u043C \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443. \u041F\u0440\u0438\u043A\u0440\u0456\u043F\u0438\u0442\u0438?`,
+          [...fit.slice(0, 6).map((x) => [btn(id, `\u2705 \u0414\u043E \u2116 ${x.num} \u0432\u0456\u0434 ${ua(x.num_date)}`, "to", x.id)]), [btn(id, "\u041D\u0435 \u043F\u0440\u0438\u043A\u0440\u0456\u043F\u043B\u044E\u0432\u0430\u0442\u0438", "no")]]
+        );
+        await db.run(`UPDATE epr_tg SET msg_id = ? WHERE id = ?`, [m?.message_id || 0, id]);
+        return { done: true };
+      }
+    }
+    return { pre: { bytes, text: text2 } };
+  }
+  async function tgCallback(cq, user) {
+    const m = /^ed:(\d+):(\w+)(?::(\w+))?$/.exec(String(cq.data || ""));
+    const d = m && await db.get(`SELECT * FROM epr_tg WHERE id = ?`, [Number(m[1])]);
+    if (!d || d.chat_id !== String(cq.message?.chat?.id)) return "\u0417\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0430 \u043A\u043D\u043E\u043F\u043A\u0430.";
+    const staff = !!user && can(user, "retail.edit");
+    if (!staff && !["creator", "administrator"].includes((await tg("getChatMember", { chat_id: d.chat_id, user_id: cq.from?.id }).catch(() => null))?.status)) return "\u041B\u0438\u0448\u0435 \u0434\u043B\u044F \u0430\u0434\u043C\u0456\u043D\u0456\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u0456\u0432.";
+    const c = by(staff ? user : whoTg(cq.from));
+    const claim = await db.run(`UPDATE epr_tg SET state = 'busy' WHERE id = ? AND state = 'pending'`, [d.id]);
+    if (!claim.changes) return "\u0423\u0436\u0435 \u043E\u0431\u0440\u043E\u0431\u043B\u0435\u043D\u043E.";
+    const end = (state) => db.run(`UPDATE epr_tg SET state = ? WHERE id = ?`, [state, d.id]);
+    try {
+      if (m[2] === "no") {
+        await end("no");
+        if (d.msg_id) await tg("deleteMessage", { chat_id: d.chat_id, message_id: d.msg_id }).catch(() => 0);
+        return "\u0413\u0430\u0440\u0430\u0437\u0434";
+      }
+      const bytes = await services.notify.download(d.file_id);
+      if (d.act === "new" && m[2] === "new") {
+        const r = await readOrder(bytes);
+        if (!r || !sure(r)) {
+          await end("pending");
+          return r?.dup ? "\u0426\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0436\u0435 \u0454 \u043D\u0430 \u043F\u043E\u0440\u0442\u0430\u043B\u0456." : "\u0414\u0430\u043D\u0456 \u0437\u043C\u0456\u043D\u0438\u043B\u0438\u0441\u044F \u2014 \u0441\u0442\u0432\u043E\u0440\u0456\u0442\u044C \u043D\u0430 \u043F\u043E\u0440\u0442\u0430\u043B\u0456.";
+        }
+        const o = await createOrder(c, { account_id: r.account_id, num: r.num, num_date: r.num_date, delivery_date: r.delivery_date, gln: r.gln, point_id: r.point.id, products: itemsOf(r) }, " \u0437 PDF \u0443 \xAB\u0424\u0456\u043D\u0430\u043D\u0441\u043E\u0432\u0438\u0445 \u043F\u0438\u0442\u0430\u043D\u043D\u044F\u0445\xBB");
+        await end("done");
+        await store(c, o, "order", { bytes, name: d.name }, { number: r.num, date: r.num_date, total: r.total });
+        await asRequest(d, await orderOf(o.id), c);
+        return "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E";
+      }
+      if (d.act === "doc" && ["ok", "to"].includes(m[2])) {
+        const doc = parse7(d.doc, null);
+        const o = await orderOf(m[2] === "to" ? m[3] : d.order_id);
+        const kind = doc?.kind || m[3];
+        if (!NEED2.includes(kind)) {
+          await end("pending");
+          return "\u041E\u0431\u0435\u0440\u0456\u0442\u044C: \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u0447\u0438 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0430.";
+        }
+        await attach(c, o, d, kind, doc, bytes);
+        await end("done");
+        return "\u041F\u0440\u0438\u043A\u0440\u0456\u043F\u043B\u0435\u043D\u043E";
+      }
+      await end("pending");
+      return "";
+    } catch (e) {
+      await db.run(`UPDATE epr_tg SET state = 'pending' WHERE id = ? AND state = 'busy'`, [d.id]);
+      throw e;
+    }
+  }
+  return { filesOf, store, request, cancelled, finish, fromTg, tgFile, tgCallback };
+}
+
 // src/modules/epr/index.js
 var s4 = (v, n = 200) => String(v ?? "").trim().slice(0, n);
 var num8 = (v) => {
   const x = Number(String(v ?? "").replace(/\s/g, "").replace(",", "."));
   return Number.isFinite(x) ? Math.round(x * 100) / 100 : 0;
 };
-var parse7 = (v, d) => {
+var parse8 = (v, d) => {
   try {
     return v ? JSON.parse(v) : d;
   } catch {
@@ -28649,7 +29150,7 @@ function pointOf(p) {
     phone: phoneNorm(x.phone)
   };
 }
-var pointsOf = (a) => parse7(a?.points, []).map((p, i) => ({ ...pointOf({ ...p, id: p.id || `p${i}` }) }));
+var pointsOf = (a) => parse8(a?.points, []).map((p, i) => ({ ...pointOf({ ...p, id: p.id || `p${i}` }) }));
 var pointAddr = (p) => [p.city?.name, p.type === "warehouse" ? p.warehouse?.name : [p.street?.name, p.house, p.flat && `\u043E\u0444. ${p.flat}`].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 var pointWho = (p) => [p.last, p.first, p.middle].filter(Boolean).join(" ");
 function pointDiff(a, b) {
@@ -28679,7 +29180,7 @@ var pubAcc = (a) => ({
   id: a.id,
   name: a.name,
   np_account: a.np_account,
-  tpl: tplOf(parse7(a.tpl, {})),
+  tpl: tplOf(parse8(a.tpl, {})),
   points: pointsOf(a),
   crm_office: a.crm_office,
   crm_site: a.crm_site,
@@ -28702,19 +29203,24 @@ var pubOrder = (o, a) => ({
   customer: o.customer,
   phone: o.phone,
   declared: o.declared,
-  products: parse7(o.products, []),
+  products: parse8(o.products, []),
   total: o.total,
   crm_id: o.crm_id,
   crm_at: o.crm_at,
   doc_printed_at: o.doc_printed_at,
   mark_printed_at: o.mark_printed_at,
-  log: parse7(o.log, []),
+  log: parse8(o.log, []),
   user: o.user_name,
   created_at: o.created_at,
   require_doc: a ? !!a.require_doc : true,
-  np_account: a?.np_account || null
+  np_account: a?.np_account || null,
+  delivery_date: o.delivery_date || "",
+  gln: o.gln || "",
+  point_id: o.point_id || "",
+  fin_at: o.fin_at || "",
+  docs: o.docs ? String(o.docs).split(",") : []
 });
-function mountEpr(app, { db, fetchFn, services = {} }) {
+function mountEpr(app, { db, fetchFn, services = {}, onCleanup }) {
   const who = (c) => s4(c.get("user")?.name || c.get("user")?.login, 80);
   const accOf = async (id) => {
     const a = await db.get(`SELECT * FROM epr_accounts WHERE id = ?`, [Number(id)]);
@@ -28727,7 +29233,7 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
     return o;
   };
   async function note(c, o, act, text2, more = {}) {
-    const log = [...parse7(o.log, []), { at: nowIso(), who: who(c), text: text2 }].slice(-60);
+    const log = [...parse8(o.log, []), { at: nowIso(), who: who(c), text: text2 }].slice(-60);
     await db.run(`UPDATE epr_orders SET log = ?, updated_at = ? WHERE id = ?`, [JSON.stringify(log), nowIso(), o.id]);
     await services.activity?.log(c, { area: "rzs", act, text: text2, otype: "epr", ref: `EPC-${o.num}`, refId: o.id, crm: more.crm ?? o.crm_id, ttn: more.ttn ?? o.ttn, party: `\u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440 \xB7 ${o.customer || o.num}`, total: o.total || o.declared });
   }
@@ -28741,7 +29247,7 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
     const f = {
       name: s4(b.name ?? cur?.name, 100),
       np_account: Number(b.np_account ?? cur?.np_account) || null,
-      tpl: JSON.stringify(tplOf(b.tpl ?? parse7(cur?.tpl, {}))),
+      tpl: JSON.stringify(tplOf(b.tpl ?? parse8(cur?.tpl, {}))),
       points: JSON.stringify((Array.isArray(b.points) ? b.points : pointsOf(cur)).slice(0, 200).map(pointOf).filter((p) => p.city)),
       crm_office: String(b.crm_office ?? cur?.crm_office ?? "").replace(/\D/g, "").slice(0, 10),
       crm_site: s4(b.crm_site ?? cur?.crm_site, 100),
@@ -28805,7 +29311,7 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
   app.get("/api/epr/accounts/:id{[0-9]+}/points-log", async (c) => {
     need(c, "retail.view");
     const rows = await db.all(`SELECT at, user_name, action, changes FROM audit_log WHERE kind = 'epr_point' AND ref_id = ? ORDER BY id DESC LIMIT 50`, [c.req.param("id")]);
-    return c.json({ rows: rows.map((x) => ({ at: x.at, who: x.user_name, text: x.action, addr: parse7(x.changes, [])[0]?.to || "" })) });
+    return c.json({ rows: rows.map((x) => ({ at: x.at, who: x.user_name, text: x.action, addr: parse8(x.changes, [])[0]?.to || "" })) });
   });
   app.post("/api/epr/accounts/:id{[0-9]+}/points", async (c) => {
     needPoints(c);
@@ -28831,7 +29337,8 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
   });
   const FILTERS = {
     nottn: `o.ttn = ''`,
-    noprod: `o.ttn != '' AND o.products = '[]'`,
+    noprod: `o.products = '[]'`,
+    nodocs: `o.fin_at != '' AND (SELECT COUNT(DISTINCT f.kind) FROM epr_files f WHERE f.order_id = o.id AND f.kind != 'order') < 2`,
     nocrm: `o.crm_id = '' AND o.products != '[]'`,
     noprint: `o.ttn != '' AND o.doc_printed_at = '' AND a.require_doc = 1`
   };
@@ -28846,7 +29353,7 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
       w.push(`(o.num LIKE ? OR o.ttn LIKE ? OR o.phone LIKE ? OR o.customer LIKE ? OR o.crm_id = ?)`);
       p.push(`%${q}%`, `%${q}%`, `%${q.replace(/\D/g, "") || q}%`, `%${q}%`, q);
     }
-    const rows = await db.all(`SELECT o.*, a.name AS acc_name, a.require_doc AS acc_doc, a.np_account AS acc_np FROM epr_orders o LEFT JOIN epr_accounts a ON a.id = o.account_id WHERE ${w.join(" AND ")} ORDER BY o.created_at DESC LIMIT 300`, p);
+    const rows = await db.all(`SELECT o.*, a.name AS acc_name, a.require_doc AS acc_doc, a.np_account AS acc_np, (SELECT GROUP_CONCAT(DISTINCT f.kind) FROM epr_files f WHERE f.order_id = o.id) AS docs FROM epr_orders o LEFT JOIN epr_accounts a ON a.id = o.account_id WHERE ${w.join(" AND ")} ORDER BY o.created_at DESC LIMIT 300`, p);
     const counts = await db.get(`SELECT COUNT(*) AS all_n, ${Object.entries(FILTERS).map(([k, x]) => `SUM(CASE WHEN ${x} THEN 1 ELSE 0 END) AS ${k}`).join(", ")}
       FROM epr_orders o LEFT JOIN epr_accounts a ON a.id = o.account_id WHERE o.status != 'cancelled' AND o.created_at >= ?`, [new Date(Date.now() - 60 * 864e5).toISOString()]);
     return c.json({ rows: rows.map((o) => pubOrder(o, { name: o.acc_name, require_doc: o.acc_doc ?? 1, np_account: o.acc_np })), counts });
@@ -28855,11 +29362,23 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
     need(c, "retail.view");
     const o = await orderOf(c.req.param("id"));
     const a = await db.get(`SELECT * FROM epr_accounts WHERE id = ?`, [o.account_id]);
-    return c.json({ ...pubOrder(o, a), acc: a ? pubAcc(a) : null, ttn_row: o.ttn_id ? await services.npttn?.byId?.(o.ttn_id).then((r) => r ? { id: r.id, service: r.service, cost: r.cost, estimated: r.estimated, send_date: r.send_date, account_id: r.account_id, seats: r.seats, weight: r.weight, recipient: r.recipient, deleted_at: r.deleted_at } : null) : null });
+    return c.json({ ...pubOrder(o, a), files: await docs.filesOf(o.id), acc: a ? pubAcc(a) : null, ttn_row: o.ttn_id ? await services.npttn?.byId?.(o.ttn_id).then((r) => r ? { id: r.id, service: r.service, cost: r.cost, estimated: r.estimated, send_date: r.send_date, account_id: r.account_id, seats: r.seats, weight: r.weight, recipient: r.recipient, deleted_at: r.deleted_at } : null) : null });
   });
-  app.post("/api/epr/orders", async (c) => {
-    need(c, "retail.edit");
-    const b = await c.req.json().catch(() => ({}));
+  function productsOf(raw2) {
+    const list = (Array.isArray(raw2) ? raw2 : []).slice(0, 50).map((p) => ({
+      product_id: String(p?.product_id ?? "").replace(/\D/g, "").slice(0, 12),
+      name: s4(p?.name, 200),
+      sku: s4(p?.sku, 60),
+      qty: Math.max(0, Math.round(num8(p?.qty))),
+      price: num8(p?.price),
+      .../^\d{8,14}$/.test(String(p?.barcode || "")) ? { barcode: String(p.barcode) } : {}
+    }));
+    const bad2 = list.findIndex((p) => !p.product_id || !(p.qty > 0) || !(p.price > 0));
+    if (bad2 >= 0) throw fail(400, `\u0420\u044F\u0434\u043E\u043A ${bad2 + 1}: \u043E\u0431\u0435\u0440\u0456\u0442\u044C \u0442\u043E\u0432\u0430\u0440 LP-CRM, \u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u0456 \u0446\u0456\u043D\u0443.`);
+    return { list, total: Math.round(list.reduce((t, p) => t + p.qty * p.price, 0) * 100) / 100 };
+  }
+  const itemsText = (list, total) => `\u0442\u043E\u0432\u0430\u0440\u0438: ${list.map((p) => `${p.name || `ID ${p.product_id}`} \xD7 ${p.qty} \u043F\u043E ${p.price}`).join("; ")} \u2014 \u0440\u0430\u0437\u043E\u043C ${total} \u0433\u0440\u043D`;
+  async function createOrder(c, b, how = "") {
     const a = await accOf(b.account_id);
     if (!a.active) throw fail(400, "\u0426\u0435\u0439 \u0434\u043E\u0433\u043E\u0432\u0456\u0440 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E.");
     const n = s4(b.num, 40).replace(/\s/g, "");
@@ -28868,10 +29387,34 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
     if (!d) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0443 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443.");
     const dup = await db.get(`SELECT id, status FROM epr_orders WHERE num = ?`, [n]);
     if (dup) throw Object.assign(fail(409, `\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u2116 ${n} \u0443\u0436\u0435 \u0434\u043E\u0434\u0430\u043D\u043E${dup.status === "cancelled" ? " (\u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u0435)" : ""}.`), { extra: { id: dup.id } });
-    await db.run(`INSERT INTO epr_orders (account_id, num, num_date, user_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`, [a.id, n, d, who(c), nowIso(), nowIso()]);
-    const o = await db.get(`SELECT * FROM epr_orders WHERE num = ?`, [n]);
-    await note(c, o, "create", `\u0434\u043E\u0434\u0430\u043D\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u2116 ${n} \u0432\u0456\u0434 ${uaDate(d)}`);
-    return c.json(pubOrder(o, a));
+    const { list, total } = productsOf(b.products);
+    const day3 = /^\d{4}-\d{2}-\d{2}$/.test(String(b.delivery_date || "")) ? String(b.delivery_date) : "";
+    const pt = pointsOf(a).find((p) => p.id === s4(b.point_id, 30));
+    const r = await db.run(
+      `INSERT INTO epr_orders (account_id, num, num_date, delivery_date, gln, point_id, products, total, user_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(num) DO NOTHING`,
+      [a.id, n, d, day3, String(b.gln ?? "").replace(/\D/g, "").slice(0, 14), pt?.id || "", JSON.stringify(list), total, who(c), nowIso(), nowIso()]
+    );
+    if (!r.changes) throw fail(409, `\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u2116 ${n} \u0443\u0436\u0435 \u0434\u043E\u0434\u0430\u043D\u043E.`);
+    await note(c, await db.get(`SELECT * FROM epr_orders WHERE num = ?`, [n]), "create", `\u0434\u043E\u0434\u0430\u043D\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u2116 ${n} \u0432\u0456\u0434 ${uaDate(d)}${how}${list.length ? `; ${itemsText(list, total)}` : ""}`);
+    const learn = (Array.isArray(b.products) ? b.products : []).slice(0, 50).filter((p) => p?.remember && /^\d{8,14}$/.test(String(p.barcode || "")));
+    if (learn.length) await db.batch(learn.map((p) => [`INSERT INTO epr_barcodes (barcode, product_id, user_name, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(barcode) DO UPDATE SET product_id = excluded.product_id, user_name = excluded.user_name, updated_at = excluded.updated_at`, [String(p.barcode), Number(String(p.product_id).replace(/\D/g, "")), who(c), nowIso()]]));
+    return db.get(`SELECT * FROM epr_orders WHERE num = ?`, [n]);
+  }
+  const docs = mountEprDocs(app, { db, services, onCleanup, orderOf, note, createOrder, pointsOf, epc: EPC });
+  app.post("/api/epr/orders", async (c) => {
+    need(c, "retail.edit");
+    const b = await c.req.json().catch(() => ({}));
+    const pdf = b.pdf ? pdfOf(b.pdf) : null;
+    const o = await createOrder(c, b, pdf ? " \u0437 PDF" : "");
+    let warning = "";
+    try {
+      if (pdf) await docs.store(c, o, "order", pdf, { number: o.num, date: o.num_date, total: o.total });
+      if (!(b.tg_id && await docs.fromTg(c, b.tg_id, o, !!b.request)) && b.request) await docs.request(c, o.id);
+    } catch (e) {
+      warning = e.message;
+    }
+    const o2 = await orderOf(o.id);
+    return c.json({ ...pubOrder(o2, await accOf(o2.account_id)), warning });
   });
   app.post("/api/epr/orders/:id{[0-9]+}/cancel", async (c) => {
     need(c, "retail.edit");
@@ -28880,6 +29423,7 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
     if (o.ttn) throw fail(400, "\u0421\u043F\u0435\u0440\u0448\u0443 \u0432\u0438\u0434\u0430\u043B\u0456\u0442\u044C \u0422\u0422\u041D (\u043A\u043D\u043E\u043F\u043A\u0430 \xAB\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438 \u0422\u0422\u041D\xBB), \u043F\u043E\u0442\u0456\u043C \u0441\u043A\u0430\u0441\u043E\u0432\u0443\u0439\u0442\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F.");
     await db.run(`UPDATE epr_orders SET status = 'cancelled', updated_at = ? WHERE id = ?`, [nowIso(), o.id]);
     await note(c, o, "cancel", "\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E");
+    await docs.cancelled(o);
     return c.json({ ok: true });
   });
   app.post("/api/epr/orders/:id{[0-9]+}/ttn", async (c) => {
@@ -28928,21 +29472,11 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
     need(c, "retail.edit");
     const o = await orderOf(c.req.param("id"));
     if (o.crm_id) throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0436\u0435 \u0432 LP-CRM \u2014 \u0442\u043E\u0432\u0430\u0440\u0438 \u0437\u043C\u0456\u043D\u044E\u0439\u0442\u0435 \u0442\u0430\u043C.");
-    if (!o.ttn) throw fail(400, "\u0421\u043F\u0435\u0440\u0448\u0443 \u0441\u0442\u0432\u043E\u0440\u0456\u0442\u044C \u0422\u0422\u041D \u2014 \u0437 \u043D\u0435\u0457 \u0431\u0435\u0440\u0443\u0442\u044C\u0441\u044F \u0434\u0430\u043D\u0456 \u043F\u043E\u043A\u0443\u043F\u0446\u044F.");
     const b = await c.req.json().catch(() => ({}));
-    const list = (Array.isArray(b.products) ? b.products : []).slice(0, 50).map((p) => ({
-      product_id: String(p?.product_id ?? "").replace(/\D/g, "").slice(0, 12),
-      name: s4(p?.name, 200),
-      sku: s4(p?.sku, 60),
-      qty: Math.max(0, Math.round(num8(p?.qty))),
-      price: num8(p?.price)
-    }));
+    const { list, total } = productsOf(b.products);
     if (!list.length) throw fail(400, "\u0414\u043E\u0434\u0430\u0439\u0442\u0435 \u0445\u043E\u0447\u0430 \u0431 \u043E\u0434\u0438\u043D \u0442\u043E\u0432\u0430\u0440.");
-    const bad2 = list.findIndex((p) => !p.product_id || !(p.qty > 0) || !(p.price > 0));
-    if (bad2 >= 0) throw fail(400, `\u0420\u044F\u0434\u043E\u043A ${bad2 + 1}: \u043E\u0431\u0435\u0440\u0456\u0442\u044C \u0442\u043E\u0432\u0430\u0440 LP-CRM, \u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u0456 \u0446\u0456\u043D\u0443.`);
-    const total = Math.round(list.reduce((a, p) => a + p.qty * p.price, 0) * 100) / 100;
     await db.run(`UPDATE epr_orders SET products = ?, total = ?, updated_at = ? WHERE id = ?`, [JSON.stringify(list), total, nowIso(), o.id]);
-    await note(c, { ...o, total }, "edit", `\u0442\u043E\u0432\u0430\u0440\u0438: ${list.map((p) => `${p.name || `ID ${p.product_id}`} \xD7 ${p.qty} \u043F\u043E ${p.price}`).join("; ")} \u2014 \u0440\u0430\u0437\u043E\u043C ${total} \u0433\u0440\u043D`);
+    await note(c, { ...o, total }, "edit", itemsText(list, total));
     return c.json({ ok: true, total });
   });
   app.get("/api/epr/products", async (c) => {
@@ -28968,7 +29502,7 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
     if (o.crm_id || o.crm_code) throw fail(400, `\u0423\u0436\u0435 \u0432 LP-CRM${o.crm_id ? `: \u2116 ${o.crm_id}` : ""}.`);
     if (o.status === "cancelled") throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u0435.");
     if (!o.ttn) throw fail(400, "\u0421\u043F\u0435\u0440\u0448\u0443 \u0441\u0442\u0432\u043E\u0440\u0456\u0442\u044C \u0422\u0422\u041D \u2014 \u0437 \u043D\u0435\u0457 \u0431\u0435\u0440\u0443\u0442\u044C\u0441\u044F \u041F\u0406\u0411 \u0456 \u0442\u0435\u043B\u0435\u0444\u043E\u043D \u043F\u043E\u043A\u0443\u043F\u0446\u044F.");
-    const products = parse7(o.products, []);
+    const products = parse8(o.products, []);
     if (!products.length) throw fail(400, "\u0421\u043F\u0435\u0440\u0448\u0443 \u0434\u043E\u0434\u0430\u0439\u0442\u0435 \u0442\u043E\u0432\u0430\u0440\u0438 \u0439 \u0446\u0456\u043D\u0438.");
     const a = await accOf(o.account_id);
     if (!a.crm_office) throw fail(400, "\u0412\u043B\u0430\u0441\u043D\u0438\u043A \u0449\u0435 \u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u0432 ID \u0432\u0456\u0434\u0434\u0456\u043B\u0443 LP-CRM \u0443 \xAB\u0420\u0456\u0442\u0435\u0439\u043B \u2192 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440: \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\xBB.");
@@ -29026,7 +29560,23 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
     if (!o && t.length >= 10) o = await db.get(`SELECT * FROM epr_orders WHERE status != 'cancelled' AND ttn = ? ORDER BY created_at DESC LIMIT 1`, [t]);
     if (!o) return null;
     const a = await db.get(`SELECT name, require_doc, np_account FROM epr_accounts WHERE id = ?`, [o.account_id]);
-    return { id: o.id, num: o.num, num_date: o.num_date, ttn: o.ttn, account: a?.name || "", require_doc: a ? !!a.require_doc : true, np_account: a?.np_account || null, doc_printed_at: o.doc_printed_at, place: o.place, crm_id: o.crm_id };
+    return {
+      id: o.id,
+      num: o.num,
+      num_date: o.num_date,
+      ttn: o.ttn,
+      account: a?.name || "",
+      require_doc: a ? !!a.require_doc : true,
+      np_account: a?.np_account || null,
+      doc_printed_at: o.doc_printed_at,
+      mark_printed_at: o.mark_printed_at,
+      place: o.place,
+      crm_id: o.crm_id,
+      total: o.total,
+      products: parse8(o.products, []),
+      fin_at: o.fin_at || "",
+      files: (await docs.filesOf(o.id)).filter((f) => f.kind !== "order")
+    };
   }
   async function attention(u) {
     if (u && !can(u, "retail.view")) return [];
@@ -29037,7 +29587,7 @@ function mountEpr(app, { db, fetchFn, services = {} }) {
       { key: "epr_nocrm", level: "info", count: r?.nocrm || 0, label: "\u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440: \u0449\u0435 \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u0432 LP-CRM", link: "#/eprorders" }
     ].filter((x) => x.count > 0);
   }
-  return { orderInfo, attention };
+  return { orderInfo, attention, tgFile: docs.tgFile, tgCallback: docs.tgCallback };
 }
 
 // src/app.js
@@ -29112,7 +29662,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "2057e3627fb0" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "b9eef4226ec6" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
@@ -31499,7 +32049,7 @@ var schema21 = {
 // src/modules/epr/schema.js
 var schema22 = {
   name: "epr",
-  version: 1,
+  version: 2,
   tables: [
     // tpl — шаблон ТТН (JSON): відправник (контактна особа, звідки), хто платить, ЄДРПОУ отримувача, опис «Замовлення № {номер} від {дата}».
     // points — склади Епіцентру (JSON): назва, місто, адреса або відділення, контактна особа й телефон.
@@ -31546,9 +32096,54 @@ var schema22 = {
     `CREATE UNIQUE INDEX IF NOT EXISTS epr_orders_num ON epr_orders (num)`,
     `CREATE INDEX IF NOT EXISTS epr_orders_created ON epr_orders (created_at)`,
     `CREATE INDEX IF NOT EXISTS epr_orders_ttn ON epr_orders (ttn)`,
-    `CREATE INDEX IF NOT EXISTS epr_orders_crm ON epr_orders (crm_id)`
+    `CREATE INDEX IF NOT EXISTS epr_orders_crm ON epr_orders (crm_id)`,
+    // Файли замовлення: order — PDF Епіцентру, invoice / waybill — рахунок і накладна бухгалтера (по одному кожного виду).
+    `CREATE TABLE IF NOT EXISTS epr_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    number TEXT DEFAULT '',
+    doc_date TEXT DEFAULT '',
+    total REAL,
+    name TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    parts INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    printed_at TEXT DEFAULT '',
+    printed_by TEXT DEFAULT ''
+  )`,
+    `CREATE INDEX IF NOT EXISTS epr_files_o ON epr_files (order_id, kind)`,
+    `CREATE INDEX IF NOT EXISTS epr_files_at ON epr_files (created_at)`,
+    `CREATE TABLE IF NOT EXISTS epr_file_parts (file_id INTEGER NOT NULL, n INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (file_id, n))`,
+    // Штрихкод Епіцентру → товар LP-CRM, який обрав менеджер (коли портал не впізнав товар сам).
+    `CREATE TABLE IF NOT EXISTS epr_barcodes (barcode TEXT PRIMARY KEY, product_id INTEGER NOT NULL, user_name TEXT DEFAULT '', updated_at TEXT)`,
+    // PDF у групі «Фінансові питання», що чекають кнопки: act new — створити замовлення, doc — прикріпити документ.
+    `CREATE TABLE IF NOT EXISTS epr_tg (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id TEXT NOT NULL,
+    act TEXT NOT NULL,
+    file_id TEXT NOT NULL,
+    name TEXT DEFAULT '',
+    doc TEXT DEFAULT '',
+    order_id INTEGER,
+    reply_to INTEGER,
+    msg_id INTEGER,
+    tg_name TEXT DEFAULT '',
+    state TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL
+  )`,
+    `CREATE INDEX IF NOT EXISTS epr_tg_at ON epr_tg (created_at)`
   ],
-  columns: [],
+  // fin_msg — повідомлення-запит у «Фінансових питаннях», fin_at — коли надіслано (чи нагадано), fin_done — підсумок надіслано.
+  columns: [
+    ["epr_orders", "delivery_date", `TEXT DEFAULT ''`],
+    ["epr_orders", "gln", `TEXT DEFAULT ''`],
+    ["epr_orders", "point_id", `TEXT DEFAULT ''`],
+    ["epr_orders", "fin_msg", "INTEGER"],
+    ["epr_orders", "fin_at", `TEXT DEFAULT ''`],
+    ["epr_orders", "fin_done", "INTEGER DEFAULT 0"]
+  ],
   after: []
 };
 
@@ -31652,7 +32247,7 @@ async function handle(ctx) {
   await ready;
   if (env.OWNER_RESET_PASSWORD && env.OWNER_RESET_PASSWORD.length >= 6) {
     const mark = await db.get(`SELECT value FROM settings WHERE key = 'owner_reset_mark'`);
-    const tag = `${env.OWNER_RESET_PASSWORD.length}:${[...env.OWNER_RESET_PASSWORD].reduce((h10, ch) => Math.imul(h10, 31) + ch.charCodeAt(0) >>> 0, 7)}`;
+    const tag = `${env.OWNER_RESET_PASSWORD.length}:${[...env.OWNER_RESET_PASSWORD].reduce((h11, ch) => Math.imul(h11, 31) + ch.charCodeAt(0) >>> 0, 7)}`;
     if (mark?.value !== tag) {
       await resetOwnerPassword(db, env.OWNER_RESET_PASSWORD);
       await db.run(`INSERT INTO settings (key, value) VALUES ('owner_reset_mark', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [tag]);

@@ -579,7 +579,7 @@ export function mountB2bTgDocs(app, { db, services, orders, hooks }) {
   }
 
   // PDF у групі «Фінансові питання».
-  async function tgFinFile(msg, base) {
+  async function tgFinFile(msg, base, pre = null) {
     const chat = String(msg.chat.id);
     const d0 = msg.document;
     if (!d0 || !(/pdf/i.test(d0.mime_type || '') || /\.pdf$/i.test(d0.file_name || ''))) return; // лише PDF
@@ -590,8 +590,8 @@ export function mountB2bTgDocs(app, { db, services, orders, hooks }) {
     const say = (text) => tgApi('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', reply_to_message_id: replyTo, allow_sending_without_reply: true }).catch(() => 0);
     // без відповіді — лише невеликі файли (обмеження процесорного часу); з відповіддю — до 5 МБ
     if ((d0.file_size || 0) > (replyId ? MAX_FILE : 1024 * 1024)) { if (replyId) await say('Файл завеликий (до 5 МБ).'); return; }
-    const bytes = await notify().download(d0.file_id);
-    const doc = parseBasDoc(await pdfText(bytes));
+    const bytes = pre?.bytes || await notify().download(d0.file_id); // pre — файл уже прочитав модуль epr
+    const doc = parseBasDoc(pre?.text ?? await pdfText(bytes));
     if (!doc) { if (replyId) await say('Не вдалося прочитати рахунок чи накладну з цього PDF. Надішліть його особисто боту або додайте на сайті.'); return; }
     let orderId = replyId;
     let choices = [];
@@ -622,8 +622,8 @@ export function mountB2bTgDocs(app, { db, services, orders, hooks }) {
   }
 
   // Будь-який файл у групі: «Фінансові питання» — документи; група партнера — маркування (лише відповідь боту).
-  async function tgGroupMessage(msg, base) {
-    if (String(msg.chat.id) === await finChat()) return tgFinFile(msg, base);
+  async function tgGroupMessage(msg, base, pre = null) {
+    if (String(msg.chat.id) === await finChat()) return tgFinFile(msg, base, pre);
     const s = await loadSettings(db);
     if (msg.reply_to_message?.from?.is_bot && msg.reply_to_message.from.username === s.tg_bot) return tgGroupFile(msg, base);
   }
@@ -645,6 +645,6 @@ export function mountB2bTgDocs(app, { db, services, orders, hooks }) {
   hooks.finPaid = finPaid;
 
   const linkSpecialGroup = async (code, chat, title) => (await linkLabelsGroup(code, chat, title)) || linkFinGroup(code, chat, title);
-  return { tgPrivate, tgCallback, tgGroupMessage, linkSpecialGroup };
+  return { tgPrivate, tgCallback, tgGroupMessage, linkSpecialGroup, finChat };
 }
 

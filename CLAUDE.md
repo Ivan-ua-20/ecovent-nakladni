@@ -181,6 +181,6 @@ for t in tests/*.test.mjs; do node --no-warnings "$t" || break; done   # усі 
 | «Нова пошта»: створення ТТН менеджерами (право `np.ttn.create`, повна форма, поштомати, список ТТН), друк A4 / маркування з перевіркою забору | `src/modules/npttn/index.js`, сторінки — `public/pages/npttn.js`, `np-print.js` |
 | Рітейл → Розетка: список з етапами, картка `#/rzorders/<id>`, реєстри НП, 72 год маркування | `src/modules/retail/index.js` (`STAGE_SQL` s_* = `stageOf` на сторінці), `public/pages/retail.js` |
 | Рітейл → «Відгуки й питання» (Excel з кабінету постачальника, чернетки ШІ: `/api/rzs/comments/ai/queue`, `/ai/draft`) | `src/modules/retail/comments.js`, сторінка — `public/pages/rzcomments.js` |
-| Рітейл → Епіцентр (замовлення → ТТН за шаблоном договору → покупець з ТТН → товари → LP-CRM; обов'язкова експрес-накладна A4 у «Накладних») | `src/modules/epr/index.js`, сторінка — `public/pages/epr.js` |
+| Рітейл → Епіцентр (замовлення → ТТН за шаблоном договору → покупець з ТТН → товари → LP-CRM; обов'язкова експрес-накладна A4 у «Накладних»); PDF замовлення, запит бухгалтеру й документи з «Фінансових питань» — `docs.js` (кнопки бота `ed:`) | `src/modules/epr/index.js`, `docs.js`, сторінка — `public/pages/epr.js` |
 | Змінні середовища Cloudflare | `README.md` → «Cloudflare Pages» |
 | Опис для користувачів | `README.md` |
