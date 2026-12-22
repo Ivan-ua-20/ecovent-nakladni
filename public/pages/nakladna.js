@@ -2,7 +2,7 @@
 import { renderInvoice, esc, money, dateUa } from '../invoice.js';
 import { exportDocx } from '../docx-export.js';
 import { $, $$, main, MASK, api, setPending, toast, modal, confirmDanger, fmtDateTime, readImage, printHtml, todayKyiv } from '../core/ui.js';
-import { pickupDialog, printNp } from './np-print.js';
+import { pickupDialog, printFiles, printNp } from './np-print.js';
 
 export function createNakladnaPages(ctx) {
   const { can, loadBoot, activeFops, fopById, tplById } = ctx;
@@ -71,7 +71,7 @@ async function loadInvoice(orderId, fresh = false, wide = false) {
     const qs = [fresh ? 'fresh=1' : '', wide ? 'wide=1' : ''].filter(Boolean).join('&');
     current = await api('GET', `/api/invoice/${encodeURIComponent(orderId)}${qs ? `?${qs}` : ''}`);
     current.requestedId = orderId;
-    if (current.b2b) renderB2bView(); else if (current.rzs) renderRzsView(); else renderInvoiceView();
+    if (current.b2b) renderB2bView(); else if (current.rzs) renderRzsView(); else if (current.epr) renderEprView(); else renderInvoiceView();
   } catch (e) {
     current = null;
     if ($('#invActions')) $('#invActions').innerHTML = '';
@@ -195,6 +195,53 @@ function renderRzsView() {
   $('#actRefresh').onclick = () => loadInvoice(current.requestedId, true);
 }
 
+// Рітейл Епіцентру: накладну ФОП не формуємо — рахунок і накладну надсилає бухгалтер; усе А4 друкується одним файлом.
+function renderEprView() {
+  const e = current.epr;
+  const o = current.order;
+  const file = (k) => (e.files || []).find((x) => x.kind === k);
+  const A4 = [['invoice', 'Рахунок'], ['waybill', 'Видаткова накладна']];
+  const lack = A4.filter(([k]) => !file(k)).map(([k]) => ({ invoice: 'рахунок', waybill: 'видаткову накладну' }[k]));
+  const when = (at, who) => (at ? `<span style="color:var(--ok)">✓ надруковано ${esc(fmtDateTime(at))}${who ? `, ${esc(who)}` : ''}</span>` : 'ще не друкували');
+  const row = (t, sub, btn) => `<div class="ep-doc"><div><b>${t}</b><div class="small muted">${sub}</div></div><div>${btn}</div></div>`;
+  $('#invArea').innerHTML = `<div style="max-width:1000px">
+    ${lack.length ? `<div class="alert bad" style="font-size:15px;margin-bottom:12px"><b>Бухгалтер ще не надіслав: ${lack.join(' і ')}.</b> Не закривайте посилку без цих документів.
+      ${can('docs.edit') || can('retail.edit') ? `<div style="margin-top:8px"><button class="btn sm" id="epAsk">${e.fin_at ? 'Нагадати в групі' : 'Запросити документи'}</button></div>` : ''}</div>` : ''}
+    <div class="ep-print"><div class="card"><h3>Папір А4: у посилку</h3>
+      ${A4.map(([k, t]) => { const x = file(k); return row(`${t}${x?.number ? ` № ${esc(x.number)}` : ''}`, x ? when(x.printed_at, x.printed_by) : '<span class="badge bad">ще немає</span>', x ? `<button class="btn" data-ef="${x.id}">Друк</button>` : ''); }).join('')}
+      ${row('Експрес-накладна Нової пошти', `обов’язково · ${when(e.doc_printed_at)}`, '<button class="btn" data-np="doc">Друк</button>')}
+      <button class="btn primary ep-big" id="epAll">🖨 Друкувати все А4 (${3 - lack.length})</button></div>
+    <div class="card"><h3>Наклейка 100×100: на коробку</h3>${row('Маркування Нової пошти', when(e.mark_printed_at), '')}
+      <button class="btn primary ep-big" data-np="mark">🖨 Маркування</button></div></div>
+    <div class="card" style="margin-top:12px"><dl class="kv"><dt>Замовлення LP-CRM</dt><dd>№${esc(e.crm_id || o.orderId)}</dd><dt>Епіцентр</dt><dd><b>${esc(e.num)}</b>${e.num_date ? ` від ${esc(dateUa(e.num_date))}` : ''}</dd>
+      <dt>ТТН</dt><dd><b>${esc(e.ttn)}</b></dd><dt>Куди</dt><dd>${esc(e.place)}</dd></dl>
+      ${e.products?.length ? `<table class="list" style="margin-top:10px"><thead><tr><th>Товар</th><th>К-сть</th></tr></thead><tbody>${e.products.map((p) => `<tr><td>${esc(p.name || `ID ${p.product_id}`)}</td><td><b>${p.qty}</b></td></tr>`).join('')}</tbody></table>` : ''}
+      ${can('retail.view') ? `<div style="margin-top:10px"><a class="btn sm" href="#/eprorders/${e.id}">Відкрити замовлення Епіцентру</a></div>` : ''}</div></div>`;
+  $('#invActions').innerHTML = '<button class="btn" id="actRefresh">Оновити з CRM</button>';
+  const redraw = () => { if (current?.epr === e) renderEprView(); };
+  const done = async (x) => { await api('POST', `/api/epr/files/${x.id}/printed`).catch(() => {}); x.printed_at = new Date().toISOString(); x.printed_by = ''; };
+  const np = async (kind, before = []) => {
+    if (!(await printNp(e.ttn, { kind, account: e.np_account || '', order: e.crm_id || o.orderId || '', before }))) return false;
+    await api('POST', `/api/epr/orders/${e.id}/printed?kind=${kind}`).catch(() => {});
+    e[kind === 'doc' ? 'doc_printed_at' : 'mark_printed_at'] = new Date().toISOString();
+    return true;
+  };
+  $$('[data-ef]').forEach((b) => (b.onclick = async () => { const x = e.files.find((y) => String(y.id) === b.dataset.ef); if (await printFiles([`/api/epr/files/${x.id}`], 'Документ відкрито для друку')) { await done(x); redraw(); } }));
+  $$('[data-np]').forEach((b) => (b.onclick = async () => { b.disabled = true; if (await np(b.dataset.np)) redraw(); else b.disabled = false; }));
+  $('#epAll').onclick = async (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    const own = A4.map(([k]) => file(k)).filter(Boolean);
+    if (await np('doc', own.map((x) => `/api/epr/files/${x.id}`))) { for (const x of own) await done(x); redraw(); } else b.disabled = false;
+  };
+  if ($('#epAsk')) $('#epAsk').onclick = async (ev) => {
+    ev.currentTarget.disabled = true;
+    try { await api('POST', `/api/epr/orders/${e.id}/fin-request`); e.fin_at = new Date().toISOString(); toast('Надіслано у «Фінансові питання»'); } catch (er) { toast(er.message, true); }
+    redraw();
+  };
+  $('#actRefresh').onclick = () => loadInvoice(current.requestedId, true);
+}
+
 function renderInvoiceView() {
   const inv = current;
   const area = $('#invArea');
@@ -208,9 +255,6 @@ function renderInvoiceView() {
   <div class="inv-layout">
     <div class="preview" id="preview">${renderInvoice(inv)}</div>
     <aside class="panel">
-      ${inv.epr ? `<div class="alert bad" id="eprDoc" style="font-size:15px"><b>Епіцентр: обов’язково роздрукуйте експрес-накладну Нової пошти (A4)</b> і покладіть у посилку разом із маркуванням.
-        ТТН ${esc(inv.epr.ttn)}, замовлення Епіцентру № ${esc(inv.epr.num)}${inv.epr.num_date ? ` від ${esc(dateUa(inv.epr.num_date))}` : ''}.
-        <div class="small" style="margin-top:4px">${inv.epr.doc_printed_at ? `Друкувалась: ${esc(fmtDateTime(inv.epr.doc_printed_at))}` : 'Ще не друкувалась.'}</div></div>` : ''}
       <div class="card">
         <h3>Замовлення №${esc(o.orderId)} ${inv.demo ? '<span class="badge info">демо</span>' : ''}</h3>
         <dl class="kv">
@@ -278,7 +322,6 @@ function renderInvoiceView() {
   </div>`;
 
   $('#invActions').innerHTML = `
-    ${inv.epr ? '<button class="btn primary" id="actEprDoc" title="Експрес-накладна Нової пошти A4 — для Епіцентру обов’язково">🖨 Експрес-накладна НП (A4)</button>' : ''}
     <button class="btn primary" id="actPrint">Друк</button>
     <button class="btn" id="actNp" title="Маркування Нової пошти (100×100) або Розетки (ТТН RMP-…)">Маркування</button>
     <button class="btn" id="actWord">Word</button>
@@ -286,13 +329,6 @@ function renderInvoiceView() {
     <button class="btn" id="actEdit">Редагувати</button>
     <button class="btn" id="actRefresh">Оновити з CRM</button>`;
   const id = inv.requestedId;
-  if ($('#actEprDoc')) $('#actEprDoc').onclick = async () => {
-    if (await printNp(inv.epr.ttn, { kind: 'doc', account: inv.epr.np_account || '', order: o.orderId || id })) {
-      await api('POST', `/api/epr/orders/${inv.epr.id}/printed?kind=doc`).catch(() => {});
-      inv.epr.doc_printed_at = new Date().toISOString();
-      const box = $('#eprDoc .small'); if (box) box.textContent = 'Щойно надруковано.';
-    }
-  };
   if (!can('docs.edit')) {
     $$('#fopSelect, #tplSelect, #receiptRef, #receiptSet, #actEdit').forEach((el) => { el.disabled = true; });
     $$('#fopAuto, #tplAuto, #resetEdits').forEach((el) => el.remove());

@@ -118,7 +118,8 @@ function bytesOf(tokS) {
 const MAX_PDF = 6 * 1024 * 1024;
 
 // Текст сторінок рядками (порядок — як у файлі). Помилка розбору — порожній рядок, не виняток.
-export async function pdfText(bytes) {
+// tight — для PDF із Chrome (Skia): там зсув у межах рядка ставить лише кернінг, а пробіли — справжні символи.
+export async function pdfText(bytes, { tight = false } = {}) {
   try {
     if (!bytes?.length || bytes.length > MAX_PDF || latin1(bytes.subarray(0, 5)) !== '%PDF-') return '';
     const objs = objects(bytes);
@@ -157,7 +158,7 @@ export async function pdfText(bytes) {
       let m;
       while ((m = tok.exec(content))) {
         if (m[1]) cmap = fontCmap.get(resName.get(m[1])) || null;
-        else if (m[3] !== undefined) { if (Math.abs(Number(m[3])) > 0.5) flush(); else line += ' '; }
+        else if (m[3] !== undefined) { if (Math.abs(Number(m[3])) > 0.5) flush(); else if (!tight) line += ' '; }
         else if (m[5] !== undefined) { const y = Number(m[5]); if (lastY !== null && Math.abs(y - lastY) > 2) flush(); else line += ' '; lastY = y; }
         else if (m[6] !== undefined) line += decode(m[6]);
         else if (m[7] !== undefined) {
@@ -220,6 +221,28 @@ export function parseBasDoc(text) {
     seller: supLines.length ? supLines[0].replace(/,.*$/, '').slice(0, 200) : '',
     seller_code: supCode ? supCode[1] : '',
     items,
+  };
+}
+
+// Замовлення Епіцентру з електронного документообігу («Замовлення № … від: …», ORDERS_….pdf): номер, дати, GLN місця
+// доставки, рядки (штрихкод, назва, коди, кількість, ціни) і підсумок. Текст — з pdfText(bytes, { tight: true }).
+export function parseEpcOrder(text) {
+  const t = String(text || '').replace(/[\u00a0\u202f]/g, ' ');
+  const head = /Замовлення\s*№\s*([0-9A-Za-zА-Яа-я-]{4,40})\s*від:?\s*(\d{2})\.(\d{2})\.(\d{4})/u.exec(t);
+  if (!head || !/Місце доставки/i.test(t)) return null;
+  const del = /Дата поставки:?\s*(\d{2})\.(\d{2})\.(\d{4})/i.exec(t);
+  const gln = /(?:^|\n)(\d{13})\n(\d{13})\n(\d{13})(?=\n)/.exec(t);
+  const val = (re) => { const m = re.exec(t); return m ? Number(m[1].replace(/\s/g, '').replace(',', '.')) : null; };
+  const M = '\\d[\\d ]*,\\d{2,3}';
+  const row = new RegExp(`(?:^|\\n)(\\d{1,3})\\n(?:(\\d{8,14})\\n)?((?:[^\\n]+\\n){1,8}?)(?:(\\d{4,12})\\n)?(?:(\\d{4,12})\\n)?(${M})\\n(${M})\\n\\d{1,2}%\\n(\\d+(?:[.,]\\d+)?)\\n([^\\d\\n]{1,12})\\n(?:\\d{1,2}%?\\n)?(${M})\\n(${M})(?=\\n|$)`, 'g');
+  const lines = [...t.matchAll(row)].map((m) => ({
+    n: Number(m[1]), barcode: m[2] || '', name: m[3].replace(/\s+/g, ' ').trim(), buyer_code: m[4] || '', supplier_code: m[5] || '',
+    price_net: money(m[6]), price: money(m[7]), qty: Number(m[8].replace(',', '.')), sum: money(m[11]),
+  }));
+  return {
+    num: head[1], num_date: `${head[4]}-${head[3]}-${head[2]}`, delivery_date: del ? `${del[3]}-${del[2]}-${del[1]}` : '',
+    gln: gln?.[3] || '', seller: /«([^»]{2,120})»/.exec(t)?.[1] || '', place: /(?:^|\n)(Епі\.[^\n]*)/u.exec(t)?.[1].trim() || '',
+    count: val(/Кількість позицій\s*(\d+)/i), total: val(/Сумм?а з ПДВ\s*(\d[\d ]*[.,]\d+)/i), lines,
   };
 }
 

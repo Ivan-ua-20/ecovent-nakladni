@@ -185,7 +185,6 @@ assert.equal((await call('POST', '/api/epr/accounts', { name: 'x' }, A)).status,
 const ord = await req('POST', '/api/epr/orders', { account_id: acc.id, num: '29041606089', num_date: '2026-12-18' }, A);
 assert.equal((await call('POST', '/api/epr/orders', { account_id: acc.id, num: '29041606089', num_date: '2026-12-18' }, A)).status, 409, 'номер без повторів');
 assert.match(await errOf(req('POST', `/api/epr/orders/${ord.id}/crm`, null, A)), /ТТН/);
-assert.match(await errOf(req('PUT', `/api/epr/orders/${ord.id}/products`, { products: [{ product_id: '3871', qty: 1, price: 1275 }] }, A)), /ТТН/);
 const EPC = {
   ...ORG, nonce: 'n-3', pay: { payer: 'Sender', method: 'NonCash' }, money: { kind: 'none' },
   cargo: { type: 'Parcel', description: descOf(acc.tpl.desc, ord), declared: 1275, seats: [{ weight: 1, length: 30, width: 20, height: 20 }] },
@@ -227,7 +226,8 @@ const lst = await req('GET', '/api/epr/orders?f=nocrm', null, A);
 assert.equal(lst.rows.length, 0);
 assert.equal((await req('GET', '/api/epr/orders', null, A)).rows.length, 1);
 // головна: замовлення без ТТН
-await req('POST', '/api/epr/orders', { account_id: acc.id, num: '29041606177', num_date: '2026-12-21' }, A);
+const o2 = await req('POST', '/api/epr/orders', { account_id: acc.id, num: '29041606177', num_date: '2026-12-21' }, A);
+assert.equal((await req('PUT', `/api/epr/orders/${o2.id}/products`, { products: [{ product_id: '3871', qty: 1, price: 1275 }] }, A)).total, 1275, 'товари можна додати і до ТТН');
 const home = await req('GET', '/api/home', null, A);
 assert.ok(home.items.some((x) => x.key === 'epr_nottn'));
 // скасування: без ТТН — можна

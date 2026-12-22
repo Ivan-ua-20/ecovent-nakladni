@@ -3,9 +3,9 @@
 import { esc, money } from '../invoice.js';
 import { $, $$, main, api, toast, modal, confirmDanger, fmtDateTime, todayKyiv } from '../core/ui.js';
 import { renderTtnForm, ttnDoneHtml, wireTtnDone } from './npttn.js';
-import { printNp } from './np-print.js';
+import { printNp, printFiles } from './np-print.js';
 
-const FILTERS = { '': 'Усі', nottn: 'Без ТТН', noprod: 'Без товарів', nocrm: 'Не в LP-CRM', noprint: 'Не надруковано A4' };
+const FILTERS = { '': 'Усі', nodocs: 'Чекаємо рахунок / накладну', nottn: 'Без ТТН', noprod: 'Без товарів', nocrm: 'Не в LP-CRM', noprint: 'Не надруковано A4' };
 const ua = (d) => (/^\d{4}-\d{2}-\d{2}/.test(d || '') ? d.slice(0, 10).split('-').reverse().join('.') : d || '');
 export const descOf = (tpl, o) => String(tpl || 'Замовлення № {номер} від {дата}').replace(/\{номер\}/g, o.num).replace(/\{дата\}/g, o.num_date || '').slice(0, 100);
 const EPC = { edrpou: '32490244', orgName: 'ТОВ «ЕПІЦЕНТР К»' }; // отримувач завжди Епіцентр (сервер підставляє те саме)
@@ -16,6 +16,17 @@ const pointWho = (p) => [p.last, p.first, p.middle].filter(Boolean).join(' ');
 // Пошук точки: усі слова запиту — у місті, вулиці, прізвищі, телефоні чи GLN.
 const pointMatch = (p, q) => { const h = `${p.name} ${pointAddr(p)} ${pointWho(p)} ${phone0(p.phone)} ${p.gln || ''}`.toLowerCase(); return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => h.includes(w)); };
 const pointHtml = (p) => `<b>${esc(pointAddr(p))}</b>${p.name ? ` <span class="badge">${esc(p.name)}</span>` : ''}<div class="small muted">${esc(pointWho(p))} · ${esc(phoneFmt(p.phone))}</div>`;
+const HOW = { saved: ['ok', 'як минулого разу'], barcode: ['ok', 'за штрихкодом'], sku: ['ok', 'за артикулом'], check: ['warn', 'перевірте'], manual: ['ok', 'обрано вручну'], '': ['bad', 'оберіть товар'] };
+const MAX_PDF = 5 * 1024 * 1024;
+// Файл із диска → { name, data: base64 } для сервера.
+export const readPdf = (file) => new Promise((resolve, reject) => {
+  if (!file || !(/pdf/i.test(file.type) || /\.pdf$/i.test(file.name))) { reject(new Error('Потрібен файл PDF.')); return; }
+  if (file.size > MAX_PDF) { reject(new Error('Файл завеликий (до 5 МБ).')); return; }
+  const r = new FileReader();
+  r.onload = () => resolve({ name: file.name, data: String(r.result).replace(/^data:[^,]*,/, '') });
+  r.onerror = () => reject(new Error('Не вдалося прочитати файл — спробуйте ще раз.'));
+  r.readAsDataURL(file);
+});
 const nm = (v) => Number(String(v ?? '').replace(/\s/g, '').replace(',', '.')) || 0;
 
 // Підказки з довідника Нової пошти під полем.
@@ -35,25 +46,94 @@ export function createEprPages(ctx) {
   let accs = null;
   const loadAccs = async () => (accs = await api('GET', '/api/epr/accounts'));
 
-  // ---------- додати замовлення ----------
-  async function addOrder() {
+  // ---------- додати замовлення: PDF Епіцентру заповнює все сам, або вручну ----------
+  // tgId — PDF, який кинули в групу «Фінансові питання» (посилання бота).
+  async function addOrder(tgId = '') {
     const list = (await loadAccs()).filter((a) => a.active);
     if (!list.length) { toast(can('api') ? 'Спершу додайте договір у «Епіцентр: налаштування»' : 'Власник ще не налаштував договір Епіцентру', true); return; }
-    const m = modal('Нове замовлення Епіцентру', `<form id="eoF" class="form-stack">
-      <div class="grid2"><label class="f"><span>Номер замовлення Епіцентру *</span><input name="num" required inputmode="numeric" placeholder="29041606089" autocomplete="off"></label>
-        <label class="f"><span>Дата замовлення *</span><input type="date" name="num_date" value="${todayKyiv()}" required></label></div>
-      ${list.length > 1 ? `<label class="f"><span>Договір Епіцентру *</span><select name="account">${list.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label>` : `<input type="hidden" name="account" value="${list[0].id}">`}
-      <div class="small muted">Номер перевіряється на повтор. Покупця візьмемо з ТТН, товари додасте після ТТН.</div></form>`, {
-      footer: `<button class="btn" data-close>Скасувати</button><button class="btn" id="eoSave">Лише зберегти</button>${can('np.ttn.create') ? '<button class="btn primary" id="eoTtn">Зберегти і створити ТТН</button>' : ''}`, focus: '[name=num]',
+    let r = null; // прочитане з PDF
+    let pdf = null;
+    const m = modal('Нове замовлення Епіцентру', `<div id="eoDrop" class="ep-drop"><input type="file" accept="application/pdf,.pdf" id="eoFile" hidden><div id="eoDropT"></div></div>
+      <form id="eoF" class="form-stack" style="margin-top:12px">
+      <div class="grid3"><label class="f"><span>Номер замовлення *</span><input name="num" required inputmode="numeric" placeholder="29041606089" autocomplete="off"></label>
+        <label class="f"><span>Дата замовлення *</span><input type="date" name="num_date" value="${todayKyiv()}" required></label>
+        <label class="f"><span>Дата поставки</span><input type="date" name="delivery_date"></label></div>
+      ${list.length > 1 ? `<label class="f"><span>Договір Епіцентру *</span><select name="account"><option value="">— оберіть —</option>${list.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label>` : `<input type="hidden" name="account" value="${list[0].id}">`}
+      <div id="eoPdf"></div></form>`, {
+      wide: true, footer: `<button class="btn" data-close>Скасувати</button><button class="btn" id="eoSave">Створити</button>${can('np.ttn.create') ? '<button class="btn primary" id="eoTtn">Створити і перейти до ТТН</button>' : ''}`, focus: '[name=num]',
     });
+    const f = $('#eoF', m.el);
+    const box = $('#eoPdf', m.el);
+    const drop = $('#eoDrop', m.el);
+    const dropText = (html) => { $('#eoDropT', m.el).innerHTML = html; const p = $('#eoPick', m.el); if (p) p.onclick = () => $('#eoFile', m.el).click(); };
+    const idle = () => dropText('<b>Перетягніть сюди PDF замовлення</b><div class="small muted" style="margin:4px 0 8px">Номер, точка, товари й ціни заповняться самі. Або впишіть номер і дату нижче.</div><button type="button" class="btn" id="eoPick">Обрати файл</button>');
+    idle();
+    const drawPdf = () => {
+      if (!r) { box.innerHTML = '<div class="small muted">Номер перевіряється на повтор. Товари додасте в замовленні.</div>'; return; }
+      const acc = list.find((a) => String(a.id) === f.account.value);
+      if (acc && !r.point) r.point = acc.points.find((p) => p.gln && p.gln === r.gln) || null;
+      const sum = r.lines.reduce((t, l) => t + l.price * l.qty, 0);
+      box.innerHTML = `${r.dup ? `<div class="alert bad">Замовлення № ${esc(r.num)} уже є на порталі. <a href="#/eprorders/${r.dup.id}" data-close>Відкрити його</a></div>` : ''}
+        <label class="f"><span>Точка доставки</span><select name="point"><option value="">— оберу під час створення ТТН —</option>${(acc?.points || []).map((p) => `<option value="${esc(p.id)}" ${p.id === r.point?.id ? 'selected' : ''}>${esc([p.name, pointAddr(p)].filter(Boolean).join(': '))}</option>`).join('')}</select></label>
+        <div class="small" style="margin:4px 0 10px;color:var(--${r.point ? 'ok' : 'warn'})">${r.point ? `✓ Знайдено за кодом GLN ${esc(r.gln)}` : `У списку немає точки з GLN ${esc(r.gln || '—')}${r.place ? ` (${esc(r.place)})` : ''} — додайте GLN у «Точках Епіцентру»`}</div>
+        <table class="list ep-lines"><thead><tr><th>У PDF</th><th>Товар LP-CRM</th><th>К-сть</th><th>Ціна з ПДВ</th></tr></thead><tbody>${r.lines.map((l, i) => `<tr class="${l.product && l.how !== 'check' ? '' : 'ep-warn'}">
+          <td>${esc(l.name)}<div class="small muted">штрихкод ${esc(l.barcode || '—')}</div></td>
+          <td>${l.product ? `<b>${esc(l.product.name)}</b> ` : ''}<span class="badge ${HOW[l.how][0]}">${HOW[l.how][1]}</span>
+            <div class="btn-row" style="margin-top:4px">${l.how === 'check' ? `<button type="button" class="btn sm" data-yes="${i}">Так, це він</button>` : ''}<button type="button" class="btn sm" data-pick="${i}">${l.product ? 'Інший товар' : 'Обрати товар'}</button></div><div class="f np-ac" data-box="${i}" hidden><input placeholder="Назва, артикул або ID" autocomplete="off"><div class="np-res"></div></div></td>
+          <td style="white-space:nowrap">${l.qty} шт</td><td style="white-space:nowrap">${money(l.price)} грн</td></tr>`).join('')}</tbody></table>
+        ${r.sum_ok && r.count_ok ? `<div class="alert ok">Сума товарів ${money(sum)} грн з ПДВ збігається із сумою в PDF.</div>` : `<div class="alert bad">Прочитано ${r.lines.length} з ${r.count ?? '?'} рядків на ${money(sum)} грн, у PDF — ${money(r.total || 0)} грн. Звірте із PDF: товари можна доповнити в замовленні.</div>`}
+        <label class="check"><input type="checkbox" name="request" ${r.sum_ok && r.count_ok ? 'checked' : ''}> Одразу надіслати у «Фінансові питання» запит на рахунок і накладну</label>`;
+      $$('[data-yes]', box).forEach((b) => (b.onclick = () => { keep(); const l = r.lines[b.dataset.yes]; l.how = 'manual'; l.remember = true; drawPdf(); }));
+      $$('[data-pick]', box).forEach((b) => (b.onclick = () => {
+        const i = Number(b.dataset.pick);
+        const bx = $(`[data-box="${i}"]`, box);
+        bx.hidden = false;
+        const inp = $('input', bx);
+        productSearch(inp, $('.np-res', bx), (p) => { keep(); Object.assign(r.lines[i], { product: { id: String(p.id), name: p.name, sku: p.sku || p.code || '' }, how: 'manual', remember: true }); drawPdf(); });
+        inp.focus();
+      }));
+    };
+    // перемальовуємо список товарів — обрана точка й галочка лишаються
+    const keep = () => { r.point = list.find((a) => String(a.id) === f.account.value)?.points.find((p) => p.id === f.point.value) || null; };
+    const fill = (x, file) => {
+      r = x; pdf = file;
+      f.num.value = r.num; f.num_date.value = r.num_date; f.delivery_date.value = r.delivery_date || '';
+      if (r.account_id) f.account.value = String(r.account_id);
+      dropText(`<b>${esc(file.name)}</b> <span class="badge ok">прочитано</span> <button type="button" class="btn sm" id="eoPick">Інший файл</button>`);
+      drawPdf();
+    };
+    const load = async (file) => {
+      dropText('<span class="spinner"></span> Читаю PDF…');
+      try { const x = await readPdf(file); fill(await api('POST', '/api/epr/pdf', x), x); } catch (e) { toast(e.message, true); r = null; pdf = null; idle(); drawPdf(); }
+    };
+    $('#eoFile', m.el).onchange = (e) => { if (e.target.files[0]) load(e.target.files[0]); e.target.value = ''; };
+    drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('on'); };
+    drop.ondragleave = () => drop.classList.remove('on');
+    drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('on'); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); };
+    if (f.account.tagName === 'SELECT') f.account.onchange = () => { if (r) r.point = null; drawPdf(); };
+    drawPdf();
+    if (tgId) {
+      dropText('<span class="spinner"></span> Беру PDF із групи…');
+      try { const x = await api('GET', `/api/epr/tg/${tgId}`); fill(x, x.pdf); } catch (e) { toast(e.message, true); idle(); }
+    }
     const go = async (ttn) => {
-      const f = $('#eoF', m.el);
+      if (!f.reportValidity()) return;
+      if (!f.account.value) { toast('Оберіть договір Епіцентру', true); return; }
+      if (r?.lines.some((l) => !l.product || l.how === 'check')) { toast('Оберіть товар LP-CRM у жовтих рядках', true); return; }
+      const btns = $$('#eoSave, #eoTtn', m.el);
+      btns.forEach((b) => { b.disabled = true; });
       try {
-        const o = await api('POST', '/api/epr/orders', { account_id: Number(f.account.value), num: f.num.value.trim(), num_date: f.num_date.value });
+        const o = await api('POST', '/api/epr/orders', {
+          account_id: Number(f.account.value), num: f.num.value.trim(), num_date: f.num_date.value, delivery_date: f.delivery_date.value,
+          ...(r ? { gln: r.gln, point_id: f.point.value, pdf, tg_id: r.tg_id || undefined, request: f.request.checked,
+            products: r.lines.map((l) => ({ product_id: l.product.id, name: l.product.name, sku: l.product.sku, qty: l.qty, price: l.price, barcode: l.barcode, remember: !!l.remember })) } : {}),
+        });
         m.close();
+        if (o.warning) toast(`Замовлення створено, але: ${o.warning}`, true); else toast(o.fin_at ? 'Створено, запит бухгалтеру надіслано' : 'Замовлення створено');
         location.hash = ttn ? `#/eprorders/${o.id}/ttn` : `#/eprorders/${o.id}`;
       } catch (e) {
         toast(e.message, true);
+        btns.forEach((b) => { b.disabled = false; });
         if (e.data?.id) { m.close(); location.hash = `#/eprorders/${e.data.id}`; }
       }
     };
@@ -61,14 +141,29 @@ export function createEprPages(ctx) {
     if ($('#eoTtn', m.el)) $('#eoTtn', m.el).onclick = () => go(true);
   }
 
+  // Пошук товару LP-CRM під полем.
+  function productSearch(inp, res, pick) {
+    let t = 0;
+    inp.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+      const q = inp.value.trim();
+      if (q.length < 2) { res.innerHTML = ''; return; }
+      try {
+        const r = await api('GET', `/api/epr/products?q=${encodeURIComponent(q)}`);
+        res.innerHTML = r.products.length ? r.products.map((p, i) => `<button type="button" data-pi="${i}"><b>${esc(p.name)}</b> <span class="muted small">ID ${esc(p.id)}${p.sku ? ` · ${esc(p.sku)}` : ''}${p.price ? ` · ${money(p.price)} грн` : ''}${p.active ? '' : ' · неактивний'}</span></button>`).join('') : '<div class="small muted" style="padding:7px 10px">Нічого не знайдено. Якщо товар новий — оновіть каталог LP-CRM.</div>';
+        $$('[data-pi]', res).forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); inp.value = ''; res.innerHTML = ''; pick(r.products[Number(b.dataset.pi)]); }));
+      } catch (e) { res.innerHTML = `<div class="small" style="padding:7px 10px;color:var(--bad)">${esc(e.message)}</div>`; }
+    }, 300); };
+    inp.onblur = () => setTimeout(() => { res.innerHTML = ''; }, 150);
+  }
+
   // ---------- список ----------
   async function viewList() {
     let f = '';
     let q = '';
-    main.innerHTML = `<div class="head-row"><div><h2>Епіцентр — замовлення рітейлу</h2><div class="small muted">Відправки на склади Епіцентру. Кроки: <b>замовлення → ТТН → покупець з ТТН → товари й ціни → LP-CRM</b>.</div></div>
+    main.innerHTML = `<div class="head-row"><div><h2>Епіцентр — замовлення рітейлу</h2><div class="small muted">Відправки на склади Епіцентру. Кроки: <b>замовлення з PDF → рахунок і накладна → ТТН → LP-CRM</b>.</div></div>
       <div class="btn-row"><a class="btn" href="#/eprorders/points">Точки Епіцентру</a>${can('retail.edit') ? '<button class="btn primary" id="eoNew">+ Додати замовлення</button>' : ''}</div></div>
       <div class="btn-row" style="margin-bottom:10px"><div class="btn-row" id="eoF"></div><input id="eoQ" placeholder="№ Епіцентру, ТТН, телефон, № LP-CRM" style="width:260px"></div><div id="eoBody"><div class="card empty"><span class="spinner"></span></div></div>`;
-    if ($('#eoNew')) $('#eoNew').onclick = addOrder;
+    if ($('#eoNew')) $('#eoNew').onclick = () => addOrder();
     const load = async () => {
       let r;
       try { r = await api('GET', `/api/epr/orders?f=${f}&q=${encodeURIComponent(q)}`); } catch (e) { $('#eoBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
@@ -81,7 +176,7 @@ export function createEprPages(ctx) {
           <td>${o.ttn ? `<b>${esc(o.ttn)}</b><div class="small muted">${esc(o.place)}</div>` : '<span class="small muted">ТТН ще немає</span>'}</td>
           <td>${o.customer ? `${esc(o.customer)}<div class="small muted">${esc(o.phone)}</div>` : '<span class="small muted">—</span>'}</td>
           <td class="small">${o.products.length ? `${o.products.map((p) => `${esc(p.name || `ID ${p.product_id}`)} × ${p.qty}`).join('<br>')}<div class="muted">${money(o.total)} грн</div>` : '<span class="muted">—</span>'}</td>
-          <td>${step(o.ttn, 'ТТН', !o.ttn)} ${step(o.products.length, 'товари', o.ttn && !o.products.length)} ${step(o.crm_id, o.crm_id ? `LP-CRM ${esc(o.crm_id)}` : 'LP-CRM', o.products.length && !o.crm_id)} ${o.ttn && o.require_doc ? step(o.doc_printed_at, 'A4', !o.doc_printed_at) : ''}</td></tr>`).join('')}</tbody></table>`
+          <td>${step(o.products.length, 'товари', !o.products.length)} ${o.fin_at || o.docs.some((k) => k !== 'order') ? `${step(o.docs.includes('invoice'), 'рахунок', true)} ${step(o.docs.includes('waybill'), 'накладна', true)}` : ''} ${step(o.ttn, 'ТТН', !o.ttn)} ${step(o.crm_id, o.crm_id ? `LP-CRM ${esc(o.crm_id)}` : 'LP-CRM', o.products.length && !o.crm_id)} ${o.ttn && o.require_doc ? step(o.doc_printed_at, 'A4', !o.doc_printed_at) : ''}</td></tr>`).join('')}</tbody></table>`
         : `<div class="card empty"><div class="big">Замовлень немає</div>${can('retail.edit') ? 'Додайте замовлення Епіцентру — «+ Додати замовлення».' : ''}</div>`;
       $$('[data-id]').forEach((tr) => (tr.onclick = () => { location.hash = `#/eprorders/${tr.dataset.id}`; }));
     };
@@ -106,7 +201,7 @@ export function createEprPages(ctx) {
       account: a.np_account || undefined,
       sender: { contact: tpl.sender?.contact, from: tpl.sender?.from || 'doors', city: tpl.sender?.city, warehouse: tpl.sender?.warehouse, address: tpl.sender?.address },
       recipient: { kind: 'org', ...EPC }, to: { type: 'doors' }, lockOrg: true,
-      cargo: { type: 'Parcel', description: descOf(tpl.desc, o), declared: '', seats: [{ weight: '', length: '', width: '', height: '' }] },
+      cargo: { type: 'Parcel', description: descOf(tpl.desc, o), declared: o.total || '', seats: [{ weight: '', length: '', width: '', height: '' }] },
       pay: { payer: tpl.payer || 'Sender', method: tpl.method || 'NonCash' }, money: { kind: 'none' }, order_ref: o.num, lockRef: true,
     };
     const banner = `<div class="alert info" style="margin-bottom:12px">ТТН для замовлення <b>№ ${esc(o.num)} від ${esc(ua(o.num_date))}</b> (${esc(o.account)}). Отримувач — завжди <b>${EPC.orgName}</b>, ЄДРПОУ ${EPC.edrpou}.
@@ -137,6 +232,9 @@ export function createEprPages(ctx) {
         inp.onclick = () => { if (!res.innerHTML) open(); };
         inp.oninput = () => show(inp.value.trim());
         inp.onblur = () => setTimeout(() => { res.innerHTML = ''; inp.value = cur ? pointAddr(cur) : ''; }, 150);
+        // Точка з PDF замовлення (GLN) — одразу у формі.
+        const first = points.find((p) => p.id === o.point_id) || points.find((p) => p.gln && p.gln === o.gln);
+        if (first) { cur = first; inp.value = pointAddr(cur); setTo(cur, cur); }
         // Після кожної зміни у формі: чим вона відрізняється від обраної точки.
         let last = '';
         return (b) => {
@@ -158,7 +256,7 @@ export function createEprPages(ctx) {
       onDone: (r) => {
         const pt = r.point;
         if (pt?.error) toast(`ТТН ${r.ttn} створено, але точку не збережено: ${pt.error}`, true);
-        else toast(`ТТН ${r.ttn} створено${pt?.saved ? (pt.added ? ', точку додано в список' : ', точку оновлено') : ''} — далі товари й ціни`);
+        else toast(`ТТН ${r.ttn} створено${pt?.saved ? (pt.added ? ', точку додано в список' : ', точку оновлено') : ''}${o.products.length ? '' : ' — далі товари й ціни'}`);
         location.hash = `#/eprorders/${o.id}`;
       },
     });
@@ -243,11 +341,19 @@ export function createEprPages(ctx) {
     let items = o.products.map((p) => ({ ...p }));
     const tr = o.ttn_row || {};
     const door = /^Doors/.test(tr.service || '');
-    main.innerHTML = `<div class="head-row"><div><h2>Епіцентр № ${esc(o.num)} <span class="small muted" style="font-weight:400">від ${esc(ua(o.num_date))}</span> ${cancelled ? '<span class="badge bad">скасовано</span>' : ''}</h2>
+    const file = (k) => (o.files || []).find((x) => x.kind === k);
+    const docsOk = Boolean(file('invoice') && file('waybill'));
+    main.innerHTML = `<div class="head-row"><div><h2>Епіцентр № ${esc(o.num)} <span class="small muted" style="font-weight:400">від ${esc(ua(o.num_date))}${o.delivery_date ? ` · поставка ${esc(ua(o.delivery_date))}` : ''}</span> ${cancelled ? '<span class="badge bad">скасовано</span>' : ''}</h2>
       <div class="small muted">Додав(ла) ${esc(o.user)} ${esc(fmtDateTime(o.created_at))} · ${esc(o.account)}</div></div>
       <div class="btn-row">${edit && !cancelled && !o.ttn && !o.crm_id ? '<button class="btn danger" id="eoCancel">Скасувати замовлення</button>' : ''}<a class="btn" href="#/eprorders">← до списку</a></div></div>
     <div class="tt-layout"><div>
-      <section class="card tt-sec"><h3><span class="tt-num ${o.ttn ? 'ok' : ''}">${o.ttn ? '✓' : '1'}</span> ТТН Нової пошти</h3>
+      <section class="card tt-sec" ><h3><span class="tt-num ${o.products.length ? 'ok' : ''}">${o.products.length ? '✓' : '1'}</span> Товари й ціни</h3>
+        ${edit && !cancelled && !o.crm_id ? '<div class="f np-ac"><span>Додати товар LP-CRM (назва, артикул або ID)</span><input id="eoPq" placeholder="Почніть вводити…" autocomplete="off"><div class="np-res" id="eoPr"></div></div>' : ''}
+        <table class="list"><thead><tr><th>Товар LP-CRM</th><th style="width:100px">Кількість</th><th style="width:140px">Ціна, грн</th><th style="width:110px">Сума</th><th></th></tr></thead><tbody id="eoItems"></tbody></table>
+        <div class="head-row" style="margin:8px 0 0"><span class="small" id="eoMatch"></span><span><span class="muted">Разом:</span> <b id="eoTotal" style="font-size:16px"></b></span></div>
+        ${edit && !cancelled && !o.crm_id ? '<div class="btn-row" style="margin-top:8px"><button class="btn primary" id="eoSaveItems">Зберегти товари</button></div>' : ''}</section>
+      <section class="card tt-sec"><h3><span class="tt-num ${docsOk ? 'ok' : ''}">${docsOk ? '✓' : '2'}</span> Рахунок і накладна від бухгалтера</h3><div id="eoDocs"></div></section>
+      <section class="card tt-sec"><h3><span class="tt-num ${o.ttn ? 'ok' : ''}">${o.ttn ? '✓' : '3'}</span> ТТН Нової пошти</h3>
         ${o.ttn ? `<div class="head-row" style="align-items:flex-start;margin:0"><div><div class="tt-ttn" style="text-align:left;font-size:22px">${esc(o.ttn)}</div><div class="small muted">${esc(o.place)}${tr.seats ? ` · ${tr.seats} місц., ${tr.weight} кг` : ''}${tr.cost ? ` · доставка ${money(tr.cost)} грн` : ''}${tr.send_date ? ` · відправка ${esc(ua(tr.send_date))}` : ''}</div></div>
             ${edit && can('np.ttn.create') && !o.crm_id ? '<button class="btn sm danger" id="eoDelTtn">Видалити ТТН</button>' : ''}</div>
           ${door ? '<div class="alert warn" style="margin:10px 0 0"><b>Забір кур’єром з адреси.</b> Перед друком портал попросить дату відправки й заявку на виклик кур’єра — ТТН оновиться в НП і додасться до заявки.</div>' : ''}
@@ -257,15 +363,10 @@ export function createEprPages(ctx) {
           : can('np.ttn.create') && edit ? `<div class="small muted" style="margin-bottom:8px">Відкриється форма ТТН, заповнена за шаблоном договору Епіцентру: відправник, ТОВ «ЕПІЦЕНТР К», склад і контактна особа, опис «Замовлення № … від …».</div><a class="btn primary" href="#/eprorders/${o.id}/ttn">Створити ТТН…</a>`
             : '<div class="alert warn">Створювати ТТН може той, кому власник увімкнув «Нова пошта — створювати ТТН».</div>'}
       </section>
-      <section class="card tt-sec" ${o.ttn ? '' : 'style="opacity:.55"'}><h3><span class="tt-num ${o.customer ? 'ok' : ''}">${o.customer ? '✓' : '2'}</span> Покупець для LP-CRM — з ТТН</h3>
+      <section class="card tt-sec" ${o.ttn ? '' : 'style="opacity:.55"'}><h3><span class="tt-num ${o.customer ? 'ok' : ''}">${o.customer ? '✓' : '4'}</span> Покупець для LP-CRM — з ТТН</h3>
         <div class="grid2"><label class="f"><span>ПІБ (контактна особа отримувача в ТТН)</span><input value="${esc(o.customer)}" readonly></label><label class="f"><span>Телефон (з ТТН)</span><input value="${esc(o.phone)}" readonly></label></div>
         <div class="small muted">Підставляється з ТТН. Щоб змінити — видаліть ТТН і створіть нову з іншою контактною особою.</div></section>
-      <section class="card tt-sec" ${o.ttn ? '' : 'style="opacity:.55"'}><h3><span class="tt-num ${o.products.length ? 'ok' : ''}">${o.products.length ? '✓' : '3'}</span> Товари й ціни</h3>
-        ${edit && o.ttn && !o.crm_id ? '<div class="f np-ac"><span>Додати товар LP-CRM (назва, артикул або ID)</span><input id="eoPq" placeholder="Почніть вводити…" autocomplete="off"><div class="np-res" id="eoPr"></div></div>' : ''}
-        <table class="list"><thead><tr><th>Товар LP-CRM</th><th style="width:100px">Кількість</th><th style="width:140px">Ціна, грн</th><th style="width:110px">Сума</th><th></th></tr></thead><tbody id="eoItems"></tbody></table>
-        <div class="head-row" style="margin:8px 0 0"><span class="small" id="eoMatch"></span><span><span class="muted">Разом:</span> <b id="eoTotal" style="font-size:16px"></b></span></div>
-        ${edit && o.ttn && !o.crm_id ? '<div class="btn-row" style="margin-top:8px"><button class="btn primary" id="eoSaveItems">Зберегти товари</button></div>' : ''}</section>
-      <section class="card tt-sec" ${o.products.length ? '' : 'style="opacity:.55"'}><h3><span class="tt-num ${o.crm_id ? 'ok' : ''}">${o.crm_id ? '✓' : '4'}</span> LP-CRM</h3>
+      <section class="card tt-sec" ${o.products.length ? '' : 'style="opacity:.55"'}><h3><span class="tt-num ${o.crm_id ? 'ok' : ''}">${o.crm_id ? '✓' : '5'}</span> LP-CRM</h3>
         ${o.crm_id ? `<div class="alert ok">Передано в LP-CRM: <b>№ ${esc(o.crm_id)}</b>${o.crm_at ? ` · ${esc(fmtDateTime(o.crm_at))}` : ''}</div>`
           : `<dl class="kv"><dt>Покупець</dt><dd>${esc(o.customer || '—')}${o.phone ? `, ${esc(o.phone)}` : ''}</dd><dt>Товари</dt><dd>${o.products.map((p) => `ID ${esc(p.product_id)} × ${p.qty} по ${money(p.price)}`).join('; ') || '—'}</dd>
             <dt>Адреса доставки</dt><dd>${esc(o.ttn || 'ТТН (після створення)')}</dd><dt>Коментар</dt><dd>Епіцентр ${esc(o.num)} від ${esc(ua(o.num_date))} · ТТН: ${esc(o.ttn || '…')}</dd></dl>
@@ -274,8 +375,8 @@ export function createEprPages(ctx) {
       </section>
     </div>
     <aside class="tt-side"><div class="card"><h3>Кроки</h3><ul class="tt-checks">
-      <li class="ok">Замовлення додано</li><li class="${o.ttn ? 'ok' : 'bad'}">${o.ttn ? 'ТТН створено' : 'ТТН ще немає'}</li>
-      <li class="${o.products.length ? 'ok' : 'bad'}">${o.products.length ? 'Товари додано' : 'Товари не додано'}</li><li class="${o.crm_id ? 'ok' : 'bad'}">${o.crm_id ? 'У LP-CRM' : 'Не в LP-CRM'}</li>
+      <li class="ok">Замовлення додано</li><li class="${o.products.length ? 'ok' : 'bad'}">${o.products.length ? 'Товари додано' : 'Товари не додано'}</li>
+      <li class="${docsOk ? 'ok' : 'warn'}">${docsOk ? 'Рахунок і накладна є' : 'Немає рахунку або накладної'}</li><li class="${o.ttn ? 'ok' : 'bad'}">${o.ttn ? 'ТТН створено' : 'ТТН ще немає'}</li><li class="${o.crm_id ? 'ok' : 'bad'}">${o.crm_id ? 'У LP-CRM' : 'Не в LP-CRM'}</li>
       ${o.require_doc ? `<li class="${o.doc_printed_at ? 'ok' : 'bad'}">${o.doc_printed_at ? 'Експрес-накладну надруковано' : 'Експрес-накладну не надруковано'}</li>` : ''}</ul>
       <h3 style="margin-top:12px">Історія</h3><div class="small">${o.log.slice().reverse().map((l) => `<div style="padding:4px 0;border-bottom:1px dashed var(--line)"><span class="muted">${esc(fmtDateTime(l.at))}</span> · ${esc(l.who)}: ${esc(l.text)}</div>`).join('') || '<span class="muted">—</span>'}</div>
     </div></aside></div>`;
@@ -286,7 +387,7 @@ export function createEprPages(ctx) {
       $('#eoTotal').textContent = `${money(total)} грн`;
       $('#eoMatch').innerHTML = o.declared && items.length ? (Math.abs(total - o.declared) < 0.01 ? `<span style="color:var(--ok)">Сума збігається з оголошеною вартістю в ТТН (${money(o.declared)} грн) ✓</span>` : `<span style="color:var(--warn)">Оголошена вартість у ТТН — ${money(o.declared)} грн, товарів — ${money(total)} грн</span>`) : '';
     };
-    const ro = !(edit && o.ttn && !o.crm_id);
+    const ro = !(edit && !cancelled && !o.crm_id);
     const drawItems = () => {
       $('#eoItems').innerHTML = items.length ? items.map((p, i) => `<tr><td><b>${esc(p.name || `ID ${p.product_id}`)}</b><div class="small muted">ID ${esc(p.product_id)}${p.sku ? ` · ${esc(p.sku)}` : ''}</div></td>
         <td>${ro ? p.qty : `<input data-q="${i}" value="${esc(p.qty)}" inputmode="numeric">`}</td><td>${ro ? money(p.price) : `<input data-p="${i}" value="${esc(p.price)}" inputmode="decimal">`}</td>
@@ -297,26 +398,32 @@ export function createEprPages(ctx) {
       ttlBox();
     };
     drawItems();
-    if ($('#eoPq')) {
-      const inp = $('#eoPq');
-      const res = $('#eoPr');
-      let t = 0;
-      inp.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
-        const q = inp.value.trim();
-        if (q.length < 2) { res.innerHTML = ''; return; }
-        try {
-          const r = await api('GET', `/api/epr/products?q=${encodeURIComponent(q)}`);
-          res.innerHTML = r.products.length ? r.products.map((p, i) => `<button type="button" data-pi="${i}"><b>${esc(p.name)}</b> <span class="muted small">ID ${esc(p.id)}${p.sku ? ` · ${esc(p.sku)}` : ''}${p.price ? ` · ${money(p.price)} грн` : ''}${p.active ? '' : ' · неактивний'}</span></button>`).join('') : '<div class="small muted" style="padding:7px 10px">Нічого не знайдено. Якщо товар новий — оновіть каталог LP-CRM.</div>';
-          $$('[data-pi]', res).forEach((b) => (b.onmousedown = (e) => {
-            e.preventDefault();
-            const p = r.products[Number(b.dataset.pi)];
-            items.push({ product_id: String(p.id), name: p.name, sku: p.sku || p.code || '', qty: 1, price: p.price || '' });
-            inp.value = ''; res.innerHTML = ''; drawItems();
-          }));
-        } catch (e) { res.innerHTML = `<div class="small" style="padding:7px 10px;color:var(--bad)">${esc(e.message)}</div>`; }
-      }, 300); };
-      inp.onblur = () => setTimeout(() => { res.innerHTML = ''; }, 150);
-    }
+    if ($('#eoPq')) productSearch($('#eoPq'), $('#eoPr'), (p) => { items.push({ product_id: String(p.id), name: p.name, sku: p.sku || p.code || '', qty: 1, price: p.price || '' }); drawItems(); });
+
+    // рахунок і накладна
+    const row = (k, title) => {
+      const x = file(k);
+      const diff = x && k !== 'order' && x.total != null && o.total && Math.abs(x.total - o.total) >= 0.01;
+      return `<div class="ep-doc"><div><b>${title}${x?.number && k !== 'order' ? ` № ${esc(x.number)}` : ''}</b> ${x || k === 'order' ? '' : `<span class="badge warn">${o.fin_at ? 'чекаємо' : 'ще немає'}</span>`}
+        <div class="small muted">${x ? `${esc(x.name)} · ${esc(fmtDateTime(x.created_at))} · ${esc(x.created_by)}${x.printed_at ? ` · надруковано ${esc(fmtDateTime(x.printed_at))}, ${esc(x.printed_by)}` : ''}` : k === 'order' ? 'PDF не завантажено — замовлення додано вручну' : o.fin_at ? `запит надіслано ${esc(fmtDateTime(o.fin_at))}` : 'запит бухгалтеру ще не надіслано'}</div>
+        ${diff ? `<div class="small" style="color:var(--bad)">Сума в документі ${money(x.total)} грн, у замовленні ${money(o.total)} грн</div>` : ''}</div>
+        <div class="btn-row">${x ? `<button class="btn sm" data-open="${x.id}" data-kind="${k}">Відкрити</button>` : ''}${edit && !cancelled && k !== 'order' ? `<label class="btn sm">${x ? 'Замінити' : 'Додати файл'}<input type="file" accept="application/pdf,.pdf" data-up="${k}" hidden></label>` : ''}</div></div>`;
+    };
+    $('#eoDocs').innerHTML = `${row('order', 'Замовлення Епіцентру')}${row('invoice', 'Рахунок')}${row('waybill', 'Видаткова накладна')}
+      ${edit && !cancelled && !docsOk ? `<div class="btn-row" style="margin-top:10px"><button class="btn ${o.fin_at ? '' : 'primary'}" id="eoReq" ${o.products.length ? '' : 'disabled'}>${o.fin_at ? 'Нагадати бухгалтеру' : 'Запросити документи в бухгалтера'}</button></div>${o.products.length ? '' : '<div class="small muted" style="margin-top:4px">Спершу збережіть товари й ціни.</div>'}` : ''}`;
+    $$('[data-open]').forEach((b) => (b.onclick = () => printFiles([`/api/epr/files/${b.dataset.open}`], 'Документ відкрито')));
+    $$('[data-up]').forEach((n) => (n.onchange = async () => {
+      try {
+        const r = await api('POST', `/api/epr/orders/${o.id}/files`, { kind: n.dataset.up, ...(await readPdf(n.files[0])) });
+        if (r.problems.length) toast(`Файл додано, але перевірте: ${r.problems.join('; ')}`, true); else toast('Файл додано, дані збігаються');
+        viewCard(o.id);
+      } catch (e) { toast(e.message, true); n.value = ''; }
+    }));
+    if ($('#eoReq')) $('#eoReq').onclick = async (e) => {
+      e.currentTarget.disabled = true;
+      try { await api('POST', `/api/epr/orders/${o.id}/fin-request`); toast(o.fin_at ? 'Нагадування надіслано' : 'Запит надіслано у «Фінансові питання»'); } catch (er) { toast(er.message, true); }
+      viewCard(o.id);
+    };
     if ($('#eoSaveItems')) $('#eoSaveItems').onclick = async (e) => {
       e.currentTarget.disabled = true;
       try { await api('PUT', `/api/epr/orders/${o.id}/products`, { products: items }); toast('Товари збережено'); viewCard(o.id); } catch (er) { toast(er.message, true); e.currentTarget.disabled = false; }
@@ -342,10 +449,10 @@ export function createEprPages(ctx) {
     };
   }
 
-  // #/eprorders, #/eprorders/<id>, #/eprorders/<id>/ttn, #/eprorders/new, #/eprorders/points
+  // #/eprorders, #/eprorders/<id>, #/eprorders/<id>/ttn, #/eprorders/new[/<PDF з Telegram>], #/eprorders/points
   async function viewOrders(id, sub) {
     if (id === 'points') return viewPoints();
-    if (id === 'new') { await viewList(); addOrder(); return; }
+    if (id === 'new') { await viewList(); addOrder(/^\d+$/.test(sub || '') ? sub : ''); return; }
     if (/^\d+$/.test(id || '')) return sub === 'ttn' ? viewTtn(id) : viewCard(id);
     return viewList();
   }
