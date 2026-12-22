@@ -42,8 +42,8 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
   const help = `<div class="small muted ad-note">Як отримати файл: Epicentr Ads → «Статистика» кампанії → «Завантажити в Excel» (файл .csv). Цифри у файлі — за весь час кампанії.
     Дату старту реклами вказуєте при першому завантаженні кампанії — далі вона береться з пам'яті. Можна й не завантажувати вручну: «📁 Папка на ПК» — програма сама надсилає файли з папки. «Усі замовлення» — усі замовлення товару в магазині Епіцентру
     від старту реклами до дня «станом на» (без скасованих і відмов). ДРР = витрати ÷ сума замовлень з реклами: <span class="ad-g">до 10%</span> · <span class="ad-w">10–20%</span> · <span class="ad-r">понад 20%</span>.</div>`;
-  const ordersNote = (d, from) => (d.orders_from && from < d.orders_from
-    ? `<div class="alert warn small">Замовлення Епіцентру сервіс зберігає з ${dd(d.orders_from)} (останні ~45 днів) — «Усі замовлення» до цієї дати не враховано.</div>` : '');
+  const ordersNote = (d, from) => (d.orders_from && from && Date.parse(d.orders_from) - Date.parse(from) > 3 * 86400e3 // до 3 днів — просто не було замовлень
+    ? `<div class="alert warn small">Замовлення Епіцентру на порталі є лише з ${dd(d.orders_from)} — «Усі замовлення» до цієї дати не враховано.</div>` : '');
 
   function wireHead(list, reload) {
     $('#eaAcc').onchange = (e) => { st.account = e.target.value; save(); location.hash = '#/mpepcads'; reload(); };
