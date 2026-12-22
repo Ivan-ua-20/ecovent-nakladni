@@ -40,9 +40,11 @@ const VOTE_MARK = { like: 5, middle: 3, dislike: 1 };
 const VOTE_UA = { excellent: 'відмінно', good: 'добре', middle: 'нормально', bad: 'погано', worst: 'дуже погано' };
 const AREA_UA = { convenience: 'Ціна й наявність', manager: 'Обслуговування', delivery: 'Доставка', payment: 'Оплата' };
 
-// Розетка не пропускає у відповідях посилання, e-mail, нікнейми й телефони (номер ТТН — можна).
+// Розетка не пропускає у відповідях сторонні посилання, e-mail, нікнейми й телефони (номер ТТН — можна).
 export const INBOX_FORBIDDEN = /(https?:\/\/|www\.|t\.me\/|viber:|[\w.+-]+@[\w-]+\.[a-z]{2,}|@[a-z0-9_]{3,}|\b[a-z0-9-]+\.(com|ua|net|org|me|shop|store|info)\b|(?<!\d)(\+?38[\s-]?)?\(?0\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d))/i;
-const forbidden = INBOX_FORBIDDEN;
+// Посилання на саму Розетку (товари на rozetka.com.ua і піддоменах) — можна: перед перевіркою їх прибираємо.
+const RZ_LINK = /(?<![\w@./-])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*rozetka\.com\.ua(?![\w-]|\.\w)(?:[/?#]\S*)?/gi;
+export const inboxForbidden = (text) => INBOX_FORBIDDEN.test(String(text || '').replace(RZ_LINK, ' '));
 const str = (v, n = 4000) => String(v ?? '').trim().slice(0, n);
 // текст відгуку / питання з Розетки приходить з HTML (<br />, &quot;) — у звичайний текст
 const plain = (v) => String(v ?? '').replace(/<br\s*\/?>\s*\n?/gi, '\n').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
@@ -328,7 +330,7 @@ export function mountMarketInbox(app, { done = () => {}, db, fetchFn, services, 
     const max = r.kind === 'support' ? 3000 : 1500;
     if (!text) throw fail(400, 'Напишіть відповідь.');
     if (text.length > max) throw fail(400, `Відповідь задовга — до ${max} символів.`);
-    if (r.kind !== 'support' && forbidden.test(text)) throw fail(400, 'Розетка не пропускає посилання, телефони й інші контакти — приберіть їх з тексту.');
+    if (r.kind !== 'support' && inboxForbidden(text)) throw fail(400, 'Розетка не пропускає сторонні посилання, телефони й інші контакти — приберіть їх з тексту. Посилання на товари Розетки — можна.');
     const acc = await accOf('rozetka', r.account_id);
     if (r.kind === 'order' || r.kind === 'item') {
       if (!r.user_id) throw fail(400, 'Розетка не дала покупця цього чату — відповідайте в кабінеті Розетки.');
@@ -413,7 +415,7 @@ export function mountMarketInbox(app, { done = () => {}, db, fetchFn, services, 
     return c.json({
       settings: await aiSettings(), total, items, examples,
       how: 'Для кожного звернення підготуйте чернетку й запишіть POST /api/mp/inbox/ai/draft {account, kind, id, for, text, note:{summary, todo}, sources:[…], flags:[…], human}. '
-        + 'Лише факти з картки товару (сайт ecovent-expert.com.ua), замовлення й правил магазину. Без посилань, телефонів, e-mail (Розетка блокує). Без обіцянок знижок, повернень і термінів, яких немає в правилах. '
+        + 'Лише факти з картки товару (сайт ecovent-expert.com.ua), замовлення й правил магазину. Без телефонів, e-mail і сторонніх посилань (Розетка блокує); посилання на товари Розетки (rozetka.com.ua) — можна й варто, коли покупець питає про інший чи сумісний товар: лише справжні адреси, не вигадуйте. Без обіцянок знижок, повернень і термінів, яких немає в правилах. '
         + 'Тема зі списку «human» або сумнів → human: true і в note.todo коротко, що зробити менеджеру. kind support — це звернення Розетки до магазину: note.summary — суть і строк, note.todo — що зробити, text — чернетка відповіді Розетці. '
         + 'question / review / shop — публічні відповіді (їх бачать усі покупці). ask — запит менеджера (побажання · хто · коли): врахуйте побажання; previous_ai — попередня пропозиція, якщо просять інший варіант.',
     });
@@ -428,7 +430,7 @@ export function mountMarketInbox(app, { done = () => {}, db, fetchFn, services, 
     if (!text && !human) throw fail(400, 'Порожня порада.');
     const list = (v, n) => (Array.isArray(v) ? v : []).map((x) => str(x, 300)).filter(Boolean).slice(0, n);
     const flags = list(b.flags, 10);
-    if (r.kind !== 'support' && forbidden.test(text) && !flags.includes('contacts')) flags.push('contacts');
+    if (r.kind !== 'support' && inboxForbidden(text) && !flags.includes('contacts')) flags.push('contacts');
     const note = typeof b.note === 'object' && b.note ? { summary: str(b.note.summary, 1500), todo: str(b.note.todo, 1500), confidence: str(b.note.confidence || b.confidence, 20) } : { summary: str(b.note, 1500), todo: '', confidence: str(b.confidence, 20) };
     note.sources = list(b.sources, 10);
     await db.run(`UPDATE mp_inbox SET ai_text = ?, ai_note = ?, ai_flags = ?, ai_human = ?, ai_for = ?, ai_at = ?, ai_ask = '' WHERE account_id = ? AND kind = ? AND id = ?`,
