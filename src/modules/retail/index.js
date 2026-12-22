@@ -11,8 +11,9 @@ import { logAudit } from '../../core/requisites.js';
 import { addNewOrder, getOrdersBatch, getStatuses, phpSerialize, phpUrlencode } from '../../integrations/lpcrm.js';
 import { ttnOf } from '../analytics/index.js';
 import { mountRetailAnalytics } from './analytics.js';
+import { mountRetailComments } from './comments.js';
 import { npTracking } from '../../integrations/novaposhta.js';
-import { rzsOrdersPage, rzsOrder, rzsConfirm, rzsCreateTtn, rzsMarkings, rzsDateTime, parseRzsProductsCsv } from '../../integrations/rozetka-supplier.js';
+import { rzsOrdersPage, rzsOrder, rzsConfirm, rzsCreateTtn, rzsMarkings, rzsCreateRegistries, rzsRegistryPdf, rzsDateTime, parseRzsProductsCsv } from '../../integrations/rozetka-supplier.js';
 
 export const RZS_STATUS = {
   new: 'Нове', updated: 'Оновлене', confirmed: 'Підтверджене', shipping: 'Відправляється', problem: 'Проблема',
@@ -39,6 +40,12 @@ const normSeat = (s) => Object.fromEntries(['lengthCm', 'widthCm', 'heightCm', '
 const goodSeat = (s) => ['lengthCm', 'widthCm', 'heightCm', 'weightKg'].every((k) => Number(s?.[k]) > 0);
 const seatOf = (s) => ({ lengthCm: round2(Number(s.lengthCm)), widthCm: round2(Number(s.widthCm)), heightCm: round2(Number(s.heightCm)), weightKg: round2(Number(s.weightKg)) });
 const userName = (u) => u?.name || u?.login || '';
+// Чому ТТН не потрапила в реєстр Нової пошти (коди Розетки) — людською мовою.
+const REG_WHY = {
+  not_found: 'ТТН не знайдено в Розетці', ambiguous: 'ця ТТН є в кількох замовленнях', not_nova_poshta: 'не Нова пошта', too_old: 'замовлення застаре',
+  no_shipping_point: 'немає точки відвантаження', already_shipped: 'посилку вже передано', already_in_registry: 'вже в іншому реєстрі',
+  print_expired: 'минуло понад 72 години від першого друку — перевипустіть ТТН',
+};
 let lastTickTry = 0;
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -53,6 +60,7 @@ const npDate = (v) => { const m = /^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2
 
 export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}, onCron = () => {}, cronActive = async () => false }) {
   mountRetailAnalytics(app, { db });
+  const comments = mountRetailComments(app, { db });
   // ================================================================ кабінети
   const publicAcc = (a, origin = '') => ({
     id: a.id, name: a.name, token: keyHint(a.token), price_list_id: a.price_list_id, crm_office: a.crm_office, crm_delivery: a.crm_delivery,
@@ -146,13 +154,15 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     customer: String(o.customerName ?? ''), city: String(o.deliveryCity ?? ''), street: String(o.deliveryStreet ?? ''), phone: String(o.deliveryPhone ?? ''),
     cod: Number(o.cashOnDelivery) || 0, ttn: String(o.ttn ?? ''), tracking_code: o.trackingStatusCode ?? null, tracking_status: String(o.trackingStatus ?? ''),
     return_ttn: String(o.returnTtn ?? ''), document_link: String(o.documentLink ?? ''), invoice_no: String(o.incomingInvoiceNumber ?? ''),
+    uzd_reason: String(o.uzdProblem?.reason ?? '').slice(0, 1000), current_ttn: String(o.currentTtn ?? ''), registry_no: String(o.ttnRegistryNumber ?? ''),
+    ret_note: String(o.returnTtnComment?.text ?? '').slice(0, 500), ret_doc: String(o.returnDocNumber ?? ''), ret_doc_status: String(o.returnDocStatus ?? ''),
     sn_required: o.snRequired ? 1 : 0, products: Array.isArray(o.products) ? o.products : null,
   });
   // Зберегти замовлення; позначки: коли з'явились документи, підтверджено, ТТН. Нові артикули — у «Товари».
   async function saveOrders(list, accountId) {
     const rows = list.map((o) => rowOf(o, accountId)).filter((r) => r.id);
     if (!rows.length) return 0;
-    const old = new Map((await db.all(`SELECT id, docs_at, confirmed_at, ttn_at, document_link, products, status, uzd_status, ttn, invoice_no, inv_notified, ttn_notified FROM rzs_orders WHERE id IN (SELECT value FROM json_each(?))`,
+    const old = new Map((await db.all(`SELECT id, docs_at, confirmed_at, ttn_at, document_link, registry_no, uzd_reason, products, status, uzd_status, ttn, invoice_no, inv_notified, ttn_notified FROM rzs_orders WHERE id IN (SELECT value FROM json_each(?))`,
       [JSON.stringify(rows.map((r) => r.id))])).map((r) => [r.id, r]));
     const now = nowIso();
     const st = rows.map((r) => {
@@ -162,16 +172,20 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
       const ttnAt = o?.ttn_at || (r.ttn ? now : '');
       const products = r.products ? JSON.stringify(r.products) : (o?.products || '[]');
       return [`INSERT INTO rzs_orders (id, account_id, order_num, status, uzd_status, created_at, updated_at, delivery_type, delivery_company, address_id, customer, city, street, phone, cod,
-          ttn, tracking_code, tracking_status, return_ttn, document_link, invoice_no, sn_required, products, docs_at, confirmed_at, ttn_at, synced_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ttn, tracking_code, tracking_status, return_ttn, document_link, invoice_no, sn_required, products, docs_at, confirmed_at, ttn_at, synced_at,
+          uzd_reason, current_ttn, registry_no, ret_note, ret_doc, ret_doc_status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET order_num = excluded.order_num, status = excluded.status, uzd_status = CASE WHEN excluded.uzd_status != '' THEN excluded.uzd_status ELSE rzs_orders.uzd_status END,
           updated_at = excluded.updated_at, delivery_type = excluded.delivery_type, delivery_company = excluded.delivery_company, address_id = excluded.address_id,
           customer = excluded.customer, city = excluded.city, street = excluded.street, phone = excluded.phone, cod = excluded.cod, ttn = excluded.ttn,
           tracking_code = excluded.tracking_code, tracking_status = excluded.tracking_status, return_ttn = excluded.return_ttn, document_link = excluded.document_link,
           invoice_no = excluded.invoice_no, sn_required = excluded.sn_required, products = excluded.products, docs_at = excluded.docs_at,
-          confirmed_at = excluded.confirmed_at, ttn_at = excluded.ttn_at, synced_at = excluded.synced_at`,
+          confirmed_at = excluded.confirmed_at, ttn_at = excluded.ttn_at, synced_at = excluded.synced_at,
+          uzd_reason = excluded.uzd_reason, current_ttn = excluded.current_ttn, registry_no = excluded.registry_no, ret_note = excluded.ret_note,
+          ret_doc = excluded.ret_doc, ret_doc_status = excluded.ret_doc_status`,
       [r.id, accountId, r.order_num, r.status, r.uzd_status, r.created_at, r.updated_at, r.delivery_type, r.delivery_company, r.address_id, r.customer, r.city, r.street,
-        r.phone, r.cod, r.ttn, r.tracking_code, r.tracking_status, r.return_ttn, r.document_link, r.invoice_no, r.sn_required, products, docsAt, confAt, ttnAt, now]];
+        r.phone, r.cod, r.ttn, r.tracking_code, r.tracking_status, r.return_ttn, r.document_link, r.invoice_no, r.sn_required, products, docsAt, confAt, ttnAt, now,
+        r.uzd_reason, r.current_ttn, r.registry_no, r.ret_note, r.ret_doc, r.ret_doc_status]];
     });
     const codes = [...new Set(rows.flatMap((r) => (r.products || []).map((p) => String(p.supplierCode || '').trim()).filter(Boolean)))];
     for (const code of codes) {
@@ -182,7 +196,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     // Події для сповіщень: з'явився вхідний рахунок; замовлення стало готовим до ТТН (підтверджене, ЮЗД звірено, ТТН ще немає).
     const ready = (x) => ['confirmed', 'problem'].includes(x.status) && !x.ttn && ['verified', 'skipped'].includes(x.uzd_status);
     const events = { inv: [], ttn: [] };
-    const KEYS = ['status', 'uzd_status', 'ttn', 'invoice_no', 'document_link'];
+    const KEYS = ['status', 'uzd_status', 'ttn', 'invoice_no', 'document_link', 'registry_no', 'uzd_reason'];
     saveOrders.changed = rows.filter((r) => { const o = old.get(r.id); return !o || KEYS.some((k) => String(r[k] ?? '') !== String(o[k] ?? '') && !(k === 'uzd_status' && !r[k])); }).length;
     for (const r of rows) {
       const o = old.get(r.id);
@@ -476,6 +490,8 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
   // Етапи (фільтри «Етапи» на сторінці): та сама умова і для списку, і для лічильника біля фільтра.
   // ttnwait — ТТН створена, але посилку ще не передали Новій пошті (код трекінгу НП 1:
   // «Відправник самостійно створив цю накладну, але ще не надав до відправки»).
+  const NOT_RET = `COALESCE(${RET_SQL('o')}, 0) = 0`; // без COALESCE порожній код трекінгу дав би NULL — і замовлення зникло б з усіх плиток
+  const HAND_SQL = `o.ttn != '' AND o.status IN ('confirmed', 'problem', 'shipping') AND COALESCE(CAST(o.tracking_code AS INTEGER), 1) = 1`;
   const STAGE_SQL = {
     todo: `o.status IN ('new', 'updated')`,
     noinv: `o.status IN ('confirmed', 'problem') AND o.invoice_no = '' AND o.ttn = ''`,
@@ -485,6 +501,13 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     nocrm: `o.crm_id = '' AND o.crm_code = '' AND o.status NOT IN ('deleted', 'closed', 'delivery_refused')`,
     crmnew: 'o.crm_new = 1',
     docs: `o.document_link != ''`,
+    // Плитки над списком: кожне замовлення — рівно в одному етапі (так само рахує stageOf на сторінці). Поки Розетка не дала код
+    // трекінгу для щойно створеної ТТН, вважаємо її ще не переданою.
+    s_docs: `o.status IN ('confirmed', 'problem') AND o.ttn = '' AND o.uzd_status NOT IN ('verified', 'skipped') AND ${NOT_RET}`,
+    s_ttn: `o.status IN ('confirmed', 'problem') AND o.ttn = '' AND o.uzd_status IN ('verified', 'skipped') AND ${NOT_RET}`,
+    s_hand: `${HAND_SQL} AND ${NOT_RET}`,
+    s_road: `o.status NOT IN ('new', 'updated', 'deleted', 'closed', 'delivery_refused') AND (o.ttn != '' OR o.status NOT IN ('confirmed', 'problem')) AND NOT (${HAND_SQL}) AND ${NOT_RET}`,
+    s_done: `o.status = 'closed' AND ${NOT_RET}`,
   };
   app.get('/api/rzs/orders', async (c) => {
     need(c, 'retail.view');
@@ -508,7 +531,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
       params.push(`%${raw}%`, `%${raw.toUpperCase()}%`, `%${q.replace(/\D/g, '') || q}%`, `%${q}%`, `%${raw}%`, ...vars);
     }
     // «ТТН не передано» — найдовше не відправлені зверху.
-    const order = st === 'ttnwait' ? 'o.ttn_at, o.created_at' : 'o.created_at DESC';
+    const order = st === 'ttnwait' || st === 's_hand' ? 'o.ttn_at, o.created_at' : 'o.created_at DESC';
     const [rows, counts, stageRow, accs] = await Promise.all([
       db.all(`SELECT o.*, a.name AS account FROM rzs_orders o LEFT JOIN rzs_accounts a ON a.id = o.account_id WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${isRet ? 3000 : 300}`, params),
       db.all(`SELECT status, COUNT(*) AS n FROM rzs_orders WHERE created_at >= ? GROUP BY status UNION ALL SELECT 'crmnew', COUNT(*) FROM rzs_orders WHERE created_at >= ? AND crm_new = 1
@@ -538,6 +561,15 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     need(c, 'retail.view');
     const r = await orderRow(c.req.param('id'));
     return c.json(publicOrder(r, await prodMap([r])));
+  });
+
+  // Точки відвантаження, з яких можна створити ТТН для замовлення (з лімітами відділення), — наживо з Розетки.
+  app.get('/api/rzs/orders/:id/points', async (c) => {
+    need(c, 'retail.view');
+    const r = await orderRow(c.req.param('id'));
+    const o = await rzsOrder(fetchFn, (await accOf(r.account_id)).token, r.id);
+    return c.json((o.shippingPoints || []).filter((p) => p.available !== false).map((p) => ({ id: p.id, name: [p.city, p.address].filter(Boolean).join(', '), contractor: p.contractor || '',
+      contact: p.contactName || '', main: !!p.isDefault, max_seat: p.limits?.maxWeightKg ?? null, max_total: p.limits?.maxTotalWeightKg ?? null, max_cod: p.limits?.maxCostUah ?? null })));
   });
 
   // ================================================================ дії над замовленням
@@ -652,8 +684,8 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
       seats = s.seats;
     }
     if (!seats.length || seats.length > 50) throw fail(400, 'Немає місць для ТТН.');
-    const res = await rzsCreateTtn(fetchFn, a.token, r.id, seats, { replaceExisting: replace });
-    await db.run(`UPDATE rzs_orders SET ttn = ?, status = ?, ttn_at = ?, note = ? WHERE id = ?`, [res.ttn || r.ttn, res.status || 'shipping', nowIso(), `ТТН створив(ла) ${userName(c.get('user'))}${res.point ? ` · ${res.point}` : ''}`, r.id]);
+    const res = await rzsCreateTtn(fetchFn, a.token, r.id, seats, { replaceExisting: replace, shippingPointId: Number(b.point) || null });
+    await db.run(`UPDATE rzs_orders SET ttn = ?, status = ?, ttn_at = ?, note = ?, tracking_code = NULL, tracking_status = '', registry_no = '', current_ttn = '' WHERE id = ?`, [res.ttn || r.ttn, res.status || 'shipping', nowIso(), `ТТН створив(ла) ${userName(c.get('user'))}${res.point ? ` · ${res.point}` : ''}`, r.id]);
     await done(c, r, 'ttn', `${replace && r.ttn ? `ТТН замінено: ${r.ttn} → ` : 'створено ТТН '}${res.ttn || ''} · місць: ${seats.length}`, { ttn: res.ttn || r.ttn });
     return c.json({ ok: true, ttn: res.ttn, point: res.point, seats: seats.length });
   });
@@ -669,10 +701,51 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     if (rows.some((r) => r.account_id !== acc)) throw fail(400, 'Оберіть замовлення одного кабінету Розетки.');
     const a = await accOf(acc);
     const m = await rzsMarkings(fetchFn, a.token, rows.map((r) => r.id), b.size === '85x85' ? '85x85' : '100x100');
+    // Перший друк цієї ТТН (Розетка не каже, які саме пропущено, — тоді не позначаємо).
+    if (!m.skipped) {
+      await db.run(`UPDATE rzs_orders SET printed_at = ?, printed_ttn = ttn WHERE id IN (SELECT value FROM json_each(?)) AND (printed_at = '' OR printed_ttn != ttn)`, [nowIso(), JSON.stringify(rows.map((r) => r.id))]);
+    }
     // друк бачать і ті, хто не має розділу «Рітейл», — як накладну
     await services.activity?.logMany(c, rows.map((r) => ev(r, 'print', `надруковано маркування Розетки: ТТН ${r.ttn}`, { area: 'nakl' })));
     return new Response(m.bytes, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="markings.pdf"',
       'X-Markings-Printed': String(m.printed), 'X-Markings-Skipped': String(m.skipped + (ids.length - rows.length)), 'Cache-Control': 'private, no-store' } });
+  });
+
+  // Реєстр Нової пошти для вибраних замовлень (до 100): Розетка сама групує ТТН за точкою відправки — реєстрів може бути кілька.
+  app.post('/api/rzs/registries', async (c) => {
+    need(c, 'retail.edit');
+    const b = await c.req.json().catch(() => ({}));
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String))].slice(0, 100);
+    const rows = await db.all(`SELECT id, account_id, ttn, order_num, crm_id, customer FROM rzs_orders WHERE id IN (SELECT value FROM json_each(?)) AND ttn != ''`, [JSON.stringify(ids)]);
+    if (!rows.length) throw fail(400, 'У вибраних замовленнях ще немає ТТН.');
+    if (rows.some((r) => r.account_id !== rows[0].account_id)) throw fail(400, 'Оберіть замовлення одного кабінету Розетки.');
+    const a = await accOf(rows[0].account_id);
+    const byTtn = new Map(rows.map((r) => [String(r.ttn).replace(/\s/g, ''), r]));
+    let res;
+    try { res = await rzsCreateRegistries(fetchFn, a.token, [...byTtn.keys()]); } catch (e) {
+      if (!e.rzs?.skipped?.length && !e.rzs?.failed?.length) throw e;
+      res = { registries: [], skipped: e.rzs.skipped || [], failed: e.rzs.failed || [] };
+    }
+    const num = (t) => byTtn.get(String(t))?.order_num || '';
+    const st = [];
+    const log = [];
+    for (const g of res.registries) for (const t of g.ttns || []) {
+      const r = byTtn.get(String(t));
+      if (r) { st.push([`UPDATE rzs_orders SET registry_no = ? WHERE id = ?`, [String(g.number), r.id]]); log.push(ev(r, 'print', `додано в реєстр Нової пошти № ${g.number}`)); }
+    }
+    if (st.length) await db.batch(st);
+    if (log.length) await services.activity?.logMany(c, log);
+    return c.json({ ok: !!res.registries.length, account: a.id,
+      registries: res.registries.map((g) => ({ number: String(g.number), point: g.shippingPoint || '', n: (g.ttns || []).length })),
+      skipped: [...res.skipped.map((x) => ({ order: num(x.ttn), ttn: x.ttn, why: REG_WHY[x.reason] || x.reason })),
+        ...res.failed.flatMap((f) => (f.ttns || []).map((t) => ({ order: num(t), ttn: t, why: f.error || 'Нова пошта не прийняла реєстр' })))] });
+  });
+  app.get('/api/rzs/registries/:account/:number/pdf', async (c) => {
+    need(c, 'retail.view');
+    const number = String(c.req.param('number'));
+    if (!/^[\w-]{1,60}$/.test(number)) throw fail(400, 'Невірний номер реєстру.');
+    const bytes = await rzsRegistryPdf(fetchFn, (await accOf(c.req.param('account'))).token, number);
+    return new Response(bytes, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="reestr-${number}.pdf"`, 'Cache-Control': 'private, no-store' } });
   });
 
   // Документи відкриваються прямо з Розетки — браузер повідомляє, хто їх відкрив (для «Історії»).
@@ -1008,6 +1081,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     return [
       { key: 'rz_todo', level: 'warn', count: r?.todo || 0, label: 'Нові замовлення Розетки — підтвердити', link: '#/rzorders' },
       { key: 'rz_ready', level: 'info', count: r?.ready || 0, label: 'Розетка: можна створити ТТН', link: '#/rzorders' },
+      { key: 'rz_comments', level: 'warn', count: await comments.waiting(), label: 'Розетка: відгуки й питання без відповіді', link: '#/rzcomments' },
     ].filter((x) => x.count > 0);
   }
   // Пошук по сайту: № Розетки, телефон, ТТН, клієнт.

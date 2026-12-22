@@ -30,6 +30,7 @@ import { createB2bNewsPages } from './pages/b2b-news.js';
 import { renderPublicNews } from './pages/news-public.js';
 import { viewMarginRules } from './pages/b2b-margins.js';
 import { createRetailPages } from './pages/retail.js';
+import { createRzCommentsPage } from './pages/rzcomments.js';
 import { createNpTtnPages } from './pages/npttn.js';
 import { createEprPages } from './pages/epr.js';
 import { createRetailAnalyticsPages } from './pages/retail-an.js';
@@ -103,6 +104,7 @@ const SECTIONS = [
   ] },
   { id: 'retail', label: 'Рітейл', perm: 'retail.view', home: 'rzorders', tabs: [
     { id: 'rzorders', label: 'Розетка' },
+    { id: 'rzcomments', label: 'Відгуки й питання' },
     { id: 'eprorders', label: 'Епіцентр' },
     { id: 'rzctl', label: 'Контроль LP-CRM' },
     { id: 'rzan', label: 'Аналітика' },
@@ -138,7 +140,7 @@ const SECTIONS = [
 ];
 const visibleTabs = (sec) => sec.tabs.filter((t) => !t.perm || can(t.perm));
 // Вкладки, що світяться червоним, коли лічильник не нуль.
-const ALERT_TABS = ['rzctl', 'mpinbox'];
+const ALERT_TABS = ['rzctl', 'mpinbox', 'rzcomments'];
 const sectionOf = (routeId) => SECTIONS.find((sec) => sec.tabs.some((t) => t.id === routeId)) || SECTIONS[0];
 // Перша доступна вкладка (партнер — «Каталог», решта — «Формування»).
 const homeRoute = () => {
@@ -176,6 +178,7 @@ function renderNav(active = 'invoice') {
   // непрочитані новини — лічильник біля вкладки «Новини» (один раз після входу; далі оновлює сторінка новин)
   // «Контроль LP-CRM» у Рітейлі: червоний лічильник замовлень без LP-CRM / без ТТН у LP-CRM (один раз при вході в розділ; далі оновлює список)
   if (can('retail.view') && !can('b2b.partner') && !('rzctl' in tabBadges)) { tabBadges.rzctl = 0; api('GET', '/api/rzs/control-count').then((r) => setTabBadge('rzctl', r.n)).catch(() => {}); }
+  if (can('retail.view') && !can('b2b.partner') && !('rzcomments' in tabBadges)) { tabBadges.rzcomments = 0; api('GET', '/api/rzs/comments/count').then((r) => setTabBadge('rzcomments', r.n)).catch(() => {}); }
   if (can('market.view') && !can('b2b.partner') && !('mpinbox' in tabBadges)) { tabBadges.mpinbox = 0; MPINBOX.loadCounts().catch(() => {}); }
   if (can('b2b.partner') && !('pnews' in tabBadges)) { tabBadges.pnews = 0; api('GET', '/api/b2b/p/news/unread').then((r) => setTabBadge('pnews', r.n)).catch(() => {}); }
   $('#navOut').onclick = async (e) => {
@@ -357,6 +360,7 @@ const NEWS = createB2bNewsPages(ctx);
 ctx.newsBlock = () => NEWS.partnerHomeBlock(); // «Нове від Ековент» на головній кабінету партнера
 ctx.openClaimForm = CLAIMS.openClaimForm;
 const RETAIL = createRetailPages(ctx);
+const RZCOMMENTS = createRzCommentsPage(ctx);
 const NPTTN = createNpTtnPages(ctx);
 const EPR = createEprPages(ctx);
 const RETAIL_AN = createRetailAnalyticsPages();
@@ -424,7 +428,8 @@ const routes = {
   mpads: (id) => viewMpAds(id),
   mpinbox: (kind) => MPINBOX.viewInbox(kind),
   mpepcads: (id) => viewMpEpcAds(id),
-  rzorders: () => RETAIL.viewOrders(),
+  rzorders: (id) => RETAIL.viewOrders(id),
+  rzcomments: () => RZCOMMENTS.view(),
   rzctl: () => RETAIL.viewControl(),
   rzproducts: () => RETAIL.viewProducts(),
   rzsettings: () => RETAIL.viewSettings(),
