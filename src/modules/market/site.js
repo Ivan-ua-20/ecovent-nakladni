@@ -17,7 +17,9 @@ export const SITE_STATUS = {
 };
 const groupOf = (s) => (s === 'completed' ? 2 : ['cancelled', 'refunded', 'failed', 'trash'].includes(s) ? 3 : 1);
 // cod — при отриманні, bank — на рахунок, online — картка / LiqPay / частинами
-const payKind = (code) => (code === 'cod' ? 'cod' : ['bacs', 'cheque'].includes(code) ? 'bank' : code ? 'online' : '');
+// (на iHunt «Оплата за реквізитами на рахунок» і «Оплата переказом на картку» — власні способи оплати, їх упізнаємо за назвою)
+const isTransfer = (title) => /реквізит|реквизит|рахунок|сч[её]т|переказ|перевод|на карт(ку|у)|iban/i.test(String(title || ''));
+const payKind = (code, title) => (code === 'cod' ? 'cod' : ['bacs', 'cheque'].includes(code) || isTransfer(title) ? 'bank' : code ? 'online' : '');
 const phoneOf = (p) => {
   const d = String(p || '').replace(/\D/g, '');
   if (d.length === 10 && d.startsWith('0')) return `38${d}`;
@@ -29,7 +31,7 @@ const httpUrl = (v) => (/^https?:\/\//.test(String(v || '')) ? String(v).slice(0
 export const siteRow = (kyivDT) => (o) => {
   const phone = phoneOf(o.phone);
   const other = phoneOf(o.recipient_phone);
-  const kind = payKind(String(o.pay_code || ''));
+  const kind = payKind(String(o.pay_code || ''), o.pay_title);
   const paid = Boolean(o.paid_at) && kind !== 'cod'; // для оплати при отриманні WooCommerce ставить дату оплати одразу — не враховуємо
   const recipient = text(o.recipient, 200);
   const differs = (recipient && recipient.toLowerCase() !== text(o.customer, 200).toLowerCase()) || (other && other.slice(-9) !== phone.slice(-9));
@@ -60,7 +62,7 @@ export function matchPay(o, txs) {
   const day = String(o.created_at).slice(0, 10);
   const nameTo = new Date(Date.parse(`${day}T00:00:00Z`) + NAME_DAYS * 864e5).toISOString().slice(0, 10);
   const surname = norm(o.customer).split(/\s+/)[0] || '';
-  const fits = (a) => same(a, total, 1) || (o.pay_kind === 'online' && a < total && a >= total * (1 - FEE));
+  const fits = (a) => same(a, total, 1) || (o.pay_kind === 'online' && !isTransfer(o.pay_type) && a < total && a >= total * (1 - FEE));
   const strong = [];
   const other = [];
   let maybe = null;
@@ -105,7 +107,7 @@ export function mountMarketSite(app, { db, services = {}, onCron = () => {}, don
   async function payStep() {
     if (!services.payments?.txFeed) return { skipped: 'оплати не підключено' };
     const since = new Date(Date.now() - OPEN_DAYS * 864e5).toISOString().slice(0, 10);
-    const open = await db.all(`SELECT account_id, id, number, created_at, customer, total, pay_kind, pay_ref, bank_state, bank_at, bank_by, bank_skip FROM mp_orders
+    const open = await db.all(`SELECT account_id, id, number, created_at, customer, total, pay_kind, pay_type, pay_ref, bank_state, bank_at, bank_by, bank_skip FROM mp_orders
       WHERE mp = 'site' AND created_at >= ? AND bank_state != 'ok' AND bank_by = ''`, [since]);
     const mark = (await db.get(`SELECT value FROM settings WHERE key = 'mp_site_bank'`))?.value;
     const last = Number(mark) || 0;
