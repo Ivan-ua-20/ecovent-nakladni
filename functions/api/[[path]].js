@@ -3056,7 +3056,7 @@ var TIMEOUT_MS = 25e3;
 var RETRY_DELAYS_MS = [3e3, 6e3, 12e3];
 var nextAt = 0;
 var lastAt = 0;
-var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+var sleep = (ms2) => new Promise((r) => setTimeout(r, ms2));
 async function throttled(task) {
   const now = Date.now();
   const at = Math.max(now, nextAt);
@@ -4962,7 +4962,7 @@ ${[
 
 // src/modules/analytics/index.js
 var toUtc = (day3) => Date.UTC(+day3.slice(0, 4), +day3.slice(5, 7) - 1, +day3.slice(8, 10));
-var fromUtc = (ms) => new Date(ms).toISOString().slice(0, 10);
+var fromUtc = (ms2) => new Date(ms2).toISOString().slice(0, 10);
 var addDays = (day3, n) => fromUtc(toUtc(day3) + n * 864e5);
 var daysBetween = (a, b) => Math.round((toUtc(b) - toUtc(a)) / 864e5) + 1;
 var monthStart = (day3) => `${day3.slice(0, 7)}-01`;
@@ -6459,7 +6459,7 @@ var HOOK_V = "2";
 var h = (s5) => String(s5 ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 var nf = new Intl.NumberFormat("uk-UA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 var uah2 = (n) => `${nf.format(Number(n) || 0)} \u20B4`;
-var kyivAt = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(ms)).replace(" ", "T");
+var kyivAt = (ms2) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(ms2)).replace(" ", "T");
 function mountTg(app, { db, fetchFn, services = {} }) {
   const settings = () => loadSettings(db);
   const putSetting2 = (key2, value) => putSetting(db, key2, value);
@@ -7061,9 +7061,9 @@ function mountCatalog(app, { db, fetchFn, onCron = () => {
 }
 
 // src/modules/b2b/filters.js
-function kyivOffsetMin(ms) {
-  const s5 = new Date(ms).toLocaleString("sv-SE", { timeZone: "Europe/Kyiv" }).replace(" ", "T");
-  return Math.round((Date.parse(`${s5}Z`) - ms) / 6e4);
+function kyivOffsetMin(ms2) {
+  const s5 = new Date(ms2).toLocaleString("sv-SE", { timeZone: "Europe/Kyiv" }).replace(" ", "T");
+  return Math.round((Date.parse(`${s5}Z`) - ms2) / 6e4);
 }
 function kyivDayStartIso(day3) {
   const utc0 = Date.parse(`${day3}T00:00:00Z`);
@@ -9545,11 +9545,11 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
     ]);
   }
   const neg = (items) => items.map((i) => ({ ...i, qty: -i.qty }));
-  const r26 = (x) => Math.round(Number(x) * 100) / 100;
+  const r27 = (x) => Math.round(Number(x) * 100) / 100;
   const moneyIn = (v, what) => {
     const raw2 = v === void 0 || v === null ? "" : String(v).replace(/\s/g, "").replace(",", ".");
     if (raw2 === "") return null;
-    const x = r26(raw2);
+    const x = r27(raw2);
     if (!(x >= 0 && x < 1e8)) throw fail(400, `${what} \u2014 \u0447\u0438\u0441\u043B\u043E \u0432\u0456\u0434 0.`);
     return x;
   };
@@ -9562,10 +9562,10 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       if (!w) continue;
       let price = w.price ?? i.price;
       const rrp = w.rrp ?? i.rrp;
-      if (w.price == null && w.rrp != null && r26(w.rrp) !== r26(i.rrp) && i.rrp > 0) price = r26(i.price / i.rrp * w.rrp);
-      if (r26(rrp) !== r26(i.rrp)) list.push(`${i.name}: \u0420\u0420\u0426 ${uah5(i.rrp)} \u2192 ${uah5(rrp)}`);
-      if (r26(price) !== r26(i.price)) list.push(`${i.name}: \u0446\u0456\u043D\u0430 ${uah5(i.price)} \u2192 ${uah5(price)}`);
-      if (r26(price) !== r26(i.price) || r26(rrp) !== r26(i.rrp)) ch.set(i.product_id, { price, rrp });
+      if (w.price == null && w.rrp != null && r27(w.rrp) !== r27(i.rrp) && i.rrp > 0) price = r27(i.price / i.rrp * w.rrp);
+      if (r27(rrp) !== r27(i.rrp)) list.push(`${i.name}: \u0420\u0420\u0426 ${uah5(i.rrp)} \u2192 ${uah5(rrp)}`);
+      if (r27(price) !== r27(i.price)) list.push(`${i.name}: \u0446\u0456\u043D\u0430 ${uah5(i.price)} \u2192 ${uah5(price)}`);
+      if (r27(price) !== r27(i.price) || r27(rrp) !== r27(i.rrp)) ch.set(i.product_id, { price, rrp });
     }
     if (!ch.size) return [];
     const s5 = await supplyOf(o.supply_id);
@@ -10070,7 +10070,7 @@ ${x.items.map((i) => `   ${i.name} \xD7 ${i.qty} \u2014 ${uah5(i.price)}`).join(
     const want = pricesIn((Array.isArray(b.items) ? b.items : []).map((x) => {
       const w = was.get(parseInt(x.product_id, 10));
       const rrp = moneyIn(x.rrp, "\u0420\u0420\u0426");
-      const price = x.price ?? (rrp != null && w?.rrp > 0 ? r26(w.price / w.rrp * rrp) : void 0);
+      const price = x.price ?? (rrp != null && w?.rrp > 0 ? r27(w.price / w.rrp * rrp) : void 0);
       return { product_id: x.product_id, price, rrp };
     }));
     if (want.size) await setClientPrices(c, await orderOf(o.id), want, { quiet: true });
@@ -10916,11 +10916,11 @@ ${l}`;
     }
     return c.json({ results });
   });
-  const isDay4 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+  const isDay5 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
   const dayStartIso = (day3) => (/* @__PURE__ */ new Date(`${day3}T00:00:00+02:00`)).toISOString();
   async function priceLog(q, partner = null) {
-    const to = isDay4(q.to) ? q.to : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-    const from = isDay4(q.from) ? q.from : new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
+    const to = isDay5(q.to) ? q.to : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    const from = isDay5(q.from) ? q.from : new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
     const lo = new Date(Date.parse(dayStartIso(from)) - 36e5).toISOString();
     const hi = new Date(Date.parse(dayStartIso(to)) + 25 * 36e5).toISOString();
     const names = await brandNames();
@@ -13108,10 +13108,10 @@ ${link(c, `b2bclaims/${r.id}`)}`);
         const mode = RETURN_MODE[b.return_mode] ? b.return_mode : "";
         if (!mode) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C, \u0449\u043E \u0440\u043E\u0431\u0438\u0442\u0438 \u0437 \u0431\u0440\u0430\u043A\u043E\u0432\u0430\u043D\u0438\u043C \u0442\u043E\u0432\u0430\u0440\u043E\u043C.");
         const refund = cl.want === "refund" || cl.want === "other" ? Math.max(0, round2(Number(String(b.refund_amount ?? "").replace(",", ".")) || 0)) : 0;
-        const r26 = await set({ status: "approved", return_mode: mode, decision_note: note, refund_amount: refund, defect: mode === "warehouse" ? "awaiting" : "" });
+        const r27 = await set({ status: "approved", return_mode: mode, decision_note: note, refund_amount: refund, defect: mode === "warehouse" ? "awaiting" : "" });
         await notify(
           c,
-          r26,
+          r27,
           `\u2705 <b>\u0417\u0430\u044F\u0432\u043A\u0443 \u043F\u043E\u0433\u043E\u0434\u0436\u0435\u043D\u043E</b>${mode === "warehouse" ? "\n\u{1F4E6} \u0412\u0456\u0434\u043F\u0440\u0430\u0432\u0442\u0435 \u0431\u0440\u0430\u043A \u043D\u0430\u043C \u043D\u0430 \u0441\u043A\u043B\u0430\u0434 \u0456 \u0432\u043D\u0435\u0441\u0456\u0442\u044C \u0422\u0422\u041D \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0432 \u0437\u0430\u044F\u0432\u0446\u0456." : ""}`,
           { history: `\u043F\u043E\u0433\u043E\u0434\u0436\u0435\u043D\u043E: ${RETURN_MODE[mode]}${note ? ` \u2014 ${note}` : ""}${refund ? `; \u0434\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F ${uah5(refund)}` : ""}` }
         );
@@ -13136,10 +13136,10 @@ ${link(c, `b2bclaims/${r.id}`)}`);
         if (!["same", "other", "repair"].includes(cl.want)) throw fail(400, "\u041F\u0430\u0440\u0442\u043D\u0435\u0440 \u043F\u0440\u043E\u0441\u0438\u0442\u044C \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u043A\u043E\u0448\u0442\u0456\u0432 \u2014 \u043F\u043E\u0437\u043D\u0430\u0447\u0442\u0435 \xAB\u041A\u043E\u0448\u0442\u0438 \u043F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043E\xBB.");
         const delivery = b.delivery === "pickup" ? "pickup" : "np";
         const sid = await exchangeSupply(c, cl, delivery);
-        const r26 = await set({ status: "resolved", exch_supply_id: sid });
+        const r27 = await set({ status: "resolved", exch_supply_id: sid });
         await notify(
           c,
-          r26,
+          r27,
           `\u{1F501} <b>\u0417\u0430\u043C\u0456\u043D\u0443 \u043E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u043E</b> \u2014 \u043E\u0431\u043C\u0456\u043D\u043D\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(sid)} (0 \u0433\u0440\u043D, \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u043E)
 ${delivery === "pickup" ? "\u{1F697} \u0421\u0430\u043C\u043E\u0432\u0438\u0432\u0456\u0437: \u0432\u043A\u0430\u0436\u0456\u0442\u044C \u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456, \u0445\u0442\u043E \u0437\u0430\u0431\u0438\u0440\u0430\u0454." : cl.deliver_to === "client" ? "\u{1F4EE} \u041E\u0444\u043E\u0440\u043C\u0456\u0442\u044C \u0456\u0437 \u043D\u0435\u0457 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 (\u0422\u0422\u041D \u0456 \u043C\u0430\u0440\u043A\u0443\u0432\u0430\u043D\u043D\u044F) \u2014 \u044F\u043A \u0437\u0432\u0438\u0447\u0430\u0439\u043D\u043E." : "\u{1F4EE} \u041E\u0444\u043E\u0440\u043C\u0456\u0442\u044C \u0456\u0437 \u043D\u0435\u0457 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0443 \u0441\u043E\u0431\u0456 \u0430\u0431\u043E \u043A\u043B\u0456\u0454\u043D\u0442\u0443 \u2014 \u044F\u043A \u0437\u0432\u0438\u0447\u0430\u0439\u043D\u043E."}`,
           { history: `\u0437\u0430\u043C\u0456\u043D\u0443 \u043E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u043E: \u043E\u0431\u043C\u0456\u043D\u043D\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F ${orderNo(sid)}${note ? ` \u2014 ${note}` : ""}` }
@@ -14793,12 +14793,12 @@ function mountB2bNpTtn(app, { db, fetchFn, services = {}, myPartner, orders, hoo
     if (/^0\d{9}$/.test(sPhone)) sPhone = `38${sPhone}`;
     if (!/^380\d{9}$/.test(sPhone)) throw fail(400, "\u0422\u0435\u043B\u0435\u0444\u043E\u043D \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043D\u0438\u043A\u0430: 0XXXXXXXXX \u0430\u0431\u043E 380XXXXXXXXX.");
     if (!s(snd.city?.ref, 40) || !s(snd.warehouse?.ref, 40)) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u0456\u0441\u0442\u043E \u0439 \u0432\u0456\u0434\u0434\u0456\u043B\u0435\u043D\u043D\u044F \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043A\u0438.");
-    const pc = b.parcel || {};
-    const weight = num3(pc.weight);
-    const seats = Math.max(1, Math.min(20, parseInt(pc.seats, 10) || 1));
-    const cost = Math.round(num3(pc.cost));
-    const description = s(pc.description, 100) || "\u041A\u043B\u0456\u043C\u0430\u0442\u0438\u0447\u043D\u0430 \u0442\u0435\u0445\u043D\u0456\u043A\u0430";
-    const dims = ["length", "width", "height"].map((k) => Math.round(num3(pc[k])));
+    const pc2 = b.parcel || {};
+    const weight = num3(pc2.weight);
+    const seats = Math.max(1, Math.min(20, parseInt(pc2.seats, 10) || 1));
+    const cost = Math.round(num3(pc2.cost));
+    const description = s(pc2.description, 100) || "\u041A\u043B\u0456\u043C\u0430\u0442\u0438\u0447\u043D\u0430 \u0442\u0435\u0445\u043D\u0456\u043A\u0430";
+    const dims = ["length", "width", "height"].map((k) => Math.round(num3(pc2[k])));
     const hasDims = dims.every((x) => x > 0);
     if (!(weight > 0)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0432\u0430\u0433\u0443 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043D\u044F, \u043A\u0433.");
     if (!(cost >= 1)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u043E\u0433\u043E\u043B\u043E\u0448\u0435\u043D\u0443 \u0432\u0430\u0440\u0442\u0456\u0441\u0442\u044C, \u0433\u0440\u043D.");
@@ -15555,14 +15555,14 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
     const ship = new Map((await db.all(`SELECT s.partner_id, SUM(co.total) AS sum, COUNT(co.id) AS n FROM b2b_orders s
       JOIN b2b_orders co ON co.supply_id = s.id AND co.kind = 'client' AND co.status = 'crm'
       WHERE s.kind = 'supply' AND s.status IN ('open', 'invoice_wait') GROUP BY s.partner_id`)).map((r) => [r.partner_id, r]));
-    const r26 = (n) => Math.round((n || 0) * 100) / 100;
+    const r27 = (n) => Math.round((n || 0) * 100) / 100;
     return c.json(rows.map((r) => ({
       ...r,
-      debt: r26((debt.get(r.id)?.due || 0) + (ship.get(r.id)?.sum || 0)),
-      debt_invoiced: r26(debt.get(r.id)?.due),
-      debt_shipped: r26(ship.get(r.id)?.sum),
+      debt: r27((debt.get(r.id)?.due || 0) + (ship.get(r.id)?.sum || 0)),
+      debt_invoiced: r27(debt.get(r.id)?.due),
+      debt_shipped: r27(ship.get(r.id)?.sum),
       debt_shipped_cnt: ship.get(r.id)?.n || 0,
-      debt_overdue: r26(debt.get(r.id)?.overdue),
+      debt_overdue: r27(debt.get(r.id)?.overdue),
       debt_cnt: debt.get(r.id)?.n || 0
     })));
   });
@@ -17769,13 +17769,13 @@ function mountRetailComments(app, { db }) {
       else if (o.state !== "done" && m.state === "done") res.answered++;
       return m;
     });
-    const F = ["id", "kind", "url", "product_code", "product", "brand", "mark", "author", "bought", "text", "pros", "cons", "files", "msgs", "at", "buyer_at", "shop_at", "state", "known"];
+    const F2 = ["id", "kind", "url", "product_code", "product", "brand", "mark", "author", "bought", "text", "pros", "cons", "files", "msgs", "at", "buyer_at", "shop_at", "state", "known"];
     const st = [];
     for (let i = 0; i < save.length; i += 100) {
       st.push([
-        `INSERT INTO rzs_comments (${F.join(", ")}, imported_at) SELECT ${F.map((k) => `json_extract(value, '$.${k}')`).join(", ")}, ? FROM json_each(?) WHERE true
-        ON CONFLICT(id) DO UPDATE SET ${F.slice(1).map((k) => `${k} = excluded.${k}`).join(", ")}, imported_at = excluded.imported_at`,
-        [at, JSON.stringify(save.slice(i, i + 100).map((m) => ({ ...Object.fromEntries(F.map((k) => [k, m[k] ?? ""])), msgs: JSON.stringify(m.msgs) })))]
+        `INSERT INTO rzs_comments (${F2.join(", ")}, imported_at) SELECT ${F2.map((k) => `json_extract(value, '$.${k}')`).join(", ")}, ? FROM json_each(?) WHERE true
+        ON CONFLICT(id) DO UPDATE SET ${F2.slice(1).map((k) => `${k} = excluded.${k}`).join(", ")}, imported_at = excluded.imported_at`,
+        [at, JSON.stringify(save.slice(i, i + 100).map((m) => ({ ...Object.fromEntries(F2.map((k) => [k, m[k] ?? ""])), msgs: JSON.stringify(m.msgs) })))]
       ]);
     }
     await db.batch(st);
@@ -17842,7 +17842,7 @@ var rzsError = (status, j, fallback) => Object.assign(
   { status: status === 401 ? 400 : status === 429 ? 429 : status >= 500 ? 502 : 400, rzsStatus: status, rzs: j }
 );
 var RETRY_MS = [1500, 3500];
-var sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+var sleep2 = (ms2) => new Promise((r) => setTimeout(r, ms2));
 async function rq(fetchFn, token, method, path, opts = {}) {
   for (let i = 0; ; i++) {
     try {
@@ -21313,7 +21313,7 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     need(c, "market.edit");
     const b = await c.req.json().catch(() => ({}));
     if (b.period) {
-      const isDay4 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+      const isDay5 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
       const where = [`mp = 'rozetka'`, `crm_id = ''`, `crm_code = ''`];
       const params = [];
       const acc = Number(b.account) || 0;
@@ -21328,11 +21328,11 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
           params.push(J4(a.shops.filter((x) => x.startsWith("rozetka:")).map((x) => Number(x.split(":")[1]))));
         }
       }
-      if (isDay4(b.from)) {
+      if (isDay5(b.from)) {
         where.push("created_at >= ?");
         params.push(b.from);
       }
-      if (isDay4(b.to)) {
+      if (isDay5(b.to)) {
         where.push("created_at < ?");
         params.push(`${b.to} 99`);
       }
@@ -21546,14 +21546,14 @@ function mountMarketTtn(app, { done = () => {
     const ui = await call2(RZ_TTN.meUserInfo);
     const st = await callS(RZ_TTN.meSettings, "meSettings").catch(() => null);
     const s5 = parseJ(st?.selected_sender);
-    const pc = (parseJ(st?.selected_cargo)?.placesItems || [])[0] || {};
+    const pc2 = (parseJ(st?.selected_cargo)?.placesItems || [])[0] || {};
     return {
       ...base2,
       amount: num6(ui?.amount) || base2.total,
       recipient: { name: str4(ui?.name), phone: str4(ui?.phone, 20), place: [ui?.city, [ui?.street, ui?.houseNumber].filter(Boolean).join(" ")].filter(Boolean).join(", "), kind: ui?.branchId ? "\u0432\u0456\u0434\u0434\u0456\u043B\u0435\u043D\u043D\u044F" : "\u0430\u0434\u0440\u0435\u0441\u0430" },
       sender: s5?.branchID ? { name: str4(s5.name), place: "\u0432\u0456\u0434\u0434\u0456\u043B\u0435\u043D\u043D\u044F Meest", phone: str4(s5.phone, 20) } : null,
       sender_hint: "\u0412\u0456\u0434\u043F\u0440\u0430\u0432\u043D\u0438\u043A\u0430 \u0437\u0430\u0434\u0430\u044E\u0442\u044C \u0443 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456 \u0420\u043E\u0437\u0435\u0442\u043A\u0438: \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 Meest.",
-      parcel: { weight: num6(pc.weight) || 1, length: num6(pc.length) || 20, width: num6(pc.width) || 20, height: num6(pc.height) || 20, places: 1, description: descr },
+      parcel: { weight: num6(pc2.weight) || 1, length: num6(pc2.length) || 20, width: num6(pc2.width) || 20, height: num6(pc2.height) || 20, places: 1, description: descr },
       cod_allowed: true,
       branch: Boolean(ui?.branchId),
       _raw: { ui, st }
@@ -21589,11 +21589,11 @@ function mountMarketTtn(app, { done = () => {
     if (!carrier) return c.json({ carrier: "", delivery: o.delivery, carriers: CARRIERS });
     try {
       const { _raw, ...view } = await prep(acc, o, carrier);
-      const place = await rawOrder(acc, o).then(placeOf).catch((e) => {
+      const place2 = await rawOrder(acc, o).then(placeOf).catch((e) => {
         if (e.pending) throw e;
         return null;
       });
-      return c.json({ ...view, delivery: o.delivery, ttn: o.ttn || "", carriers: CARRIERS, place, payer_default: "recipient" });
+      return c.json({ ...view, delivery: o.delivery, ttn: o.ttn || "", carriers: CARRIERS, place: place2, payer_default: "recipient" });
     } catch (e) {
       if (e.pending) throw e;
       throw fail(400, `${CARRIERS[carrier]}: \u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043E\u0442\u0440\u0438\u043C\u0430\u0442\u0438 \u0434\u0430\u043D\u0456 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0437 \u0420\u043E\u0437\u0435\u0442\u043A\u0438 (${e.message.replace(/^Розетка:\s*/, "")}). \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435, \u0449\u043E \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0430 \u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 \u2014 ${CARRIERS[carrier]} \u0456 \u043C\u043E\u0434\u0443\u043B\u044C \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u0432 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456 \u0420\u043E\u0437\u0435\u0442\u043A\u0438.`);
@@ -21943,7 +21943,7 @@ var TTL2 = 5 * 60 * 1e3;
 var PAST_TTL = 30 * 60 * 1e3;
 var AD_STATUS = { paused: 0, active: 1, finished: 2 };
 var money22 = (v) => Math.round(Number(String(v ?? "").replace(",", ".")) * 100) / 100;
-var kyivDay2 = (ms = Date.now()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(new Date(ms));
+var kyivDay2 = (ms2 = Date.now()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(new Date(ms2));
 var addDays8 = (d, k) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 864e5).toISOString().slice(0, 10);
 var nextDay2 = (d) => addDays8(d, 1);
 var r23 = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -22210,11 +22210,11 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
       AND ref_id IN (SELECT value FROM json_each(?))`, [acc.id, kyivDay2(now()), JSON.stringify(ids.map(Number))]);
     return new Map(rows.map((r) => [Number(r.ref_id), { at: r.exhausted_at, exact: Boolean(r.exhausted_exact) }]));
   }
-  function at(rows, D, startDay) {
-    const exact = rows.find((r) => r.day === D);
+  function at(rows, D2, startDay) {
+    const exact = rows.find((r) => r.day === D2);
     if (exact) return { money: num9(exact.money), clicks: num9(exact.clicks) };
-    if (startDay && startDay >= D) return { money: 0, clicks: 0 };
-    const before = rows.filter((r) => r.day < D).sort((x, y) => x.day < y.day ? 1 : -1)[0];
+    if (startDay && startDay >= D2) return { money: 0, clicks: 0 };
+    const before = rows.filter((r) => r.day < D2).sort((x, y) => x.day < y.day ? 1 : -1)[0];
     if (before) return { money: num9(before.last_money ?? before.money), clicks: num9(before.last_clicks ?? before.clicks) };
     return null;
   }
@@ -23178,10 +23178,204 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
   });
 }
 
-// src/modules/market/epcads.js
+// src/modules/market/epcstat.js
+var D = 864e5;
 var DAY_RE2 = /^\d{4}-\d{2}-\d{2}$/;
+var ms = (d) => Date.parse(`${d}T00:00:00Z`);
+var isDay4 = (d) => DAY_RE2.test(String(d || "")) && Number.isFinite(ms(d)) && new Date(ms(d)).toISOString().slice(0, 10) === d;
+var addDay = (d, k) => new Date(ms(d) + k * D).toISOString().slice(0, 10);
 var r24 = (v) => Math.round((Number(v) || 0) * 100) / 100;
-var kyivDay3 = (ms = Date.now()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(new Date(ms));
+var pc = (a, b) => b > 0 ? r24(a / b * 100) : null;
+var F = ["views", "clicks", "spend", "ad_sum"];
+var MAX_DAYS2 = 1500;
+function periodOf({ p, from, to }, camps, today3) {
+  let r;
+  if (from || to) {
+    if (!isDay4(from) || !isDay4(to)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u043E\u0431\u0438\u0434\u0432\u0456 \u0434\u0430\u0442\u0438 \u043F\u0435\u0440\u0456\u043E\u0434\u0443.");
+    r = { p: "", from, to };
+  } else {
+    const kind = p || "files";
+    const start = camps.map((k) => k.start || k.files[0].to).sort()[0];
+    if (["7", "14", "30"].includes(kind)) r = { p: kind, from: addDay(today3, 1 - Number(kind)), to: today3 };
+    else if (kind === "m") r = { p: kind, from: `${today3.slice(0, 8)}01`, to: today3 };
+    else if (kind === "pm") {
+      const e = addDay(`${today3.slice(0, 8)}01`, -1);
+      r = { p: kind, from: `${e.slice(0, 8)}01`, to: e };
+    } else if (kind === "all" || kind === "files") {
+      const n = /* @__PURE__ */ new Map();
+      for (const k of camps) for (const f of k.files) n.set(f.to, (n.get(f.to) || 0) + 1);
+      const days2 = [...n.keys()].sort().reverse();
+      const prev = kind === "files" ? days2.slice(1).find((d) => n.get(d) * 2 >= camps.length) || days2[1] : "";
+      r = { p: kind, from: prev ? addDay(prev, 1) : start, to: days2[0] };
+    } else throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u043F\u0435\u0440\u0456\u043E\u0434.");
+  }
+  if (r.to > today3) throw fail(400, "\u041A\u0456\u043D\u0435\u0446\u044C \u043F\u0435\u0440\u0456\u043E\u0434\u0443 \u043D\u0435 \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u0432 \u043C\u0430\u0439\u0431\u0443\u0442\u043D\u044C\u043E\u043C\u0443.");
+  if (r.from > r.to) throw fail(400, "\u041F\u043E\u0447\u0430\u0442\u043E\u043A \u043F\u0435\u0440\u0456\u043E\u0434\u0443 \u043F\u0456\u0437\u043D\u0456\u0448\u0438\u0439 \u0437\u0430 \u043A\u0456\u043D\u0435\u0446\u044C.");
+  if ((ms(r.to) - ms(r.from)) / D > MAX_DAYS2) throw fail(400, "\u041F\u0435\u0440\u0456\u043E\u0434 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 \u2014 \u043E\u0431\u0435\u0440\u0456\u0442\u044C \u0434\u043E 4 \u0440\u043E\u043A\u0456\u0432.");
+  return r;
+}
+function place(k, day3) {
+  const fs = k.files;
+  if (k.start && day3 < k.start) return { a: null, b: null, k: 0, exact: true };
+  let a = null;
+  for (const f of fs) {
+    if (f.to === day3) return { a: f, b: f, k: 0, exact: true };
+    if (f.to > day3) {
+      if (!a && !k.start) return { a: f, b: f, k: 0, exact: false };
+      const t0 = ms(a ? a.to : addDay(k.start, -1));
+      return { a, b: f, k: (ms(day3) - t0) / (ms(f.to) - t0), exact: false };
+    }
+    a = f;
+  }
+  return { a, b: a, k: 0, exact: false };
+}
+var mix = (x, y, k) => x + (y - x) * k;
+var totalAt = (pl, f) => mix(Number(pl.a?.total[f]) || 0, Number(pl.b?.total[f]) || 0, pl.k);
+var newSale = () => ({ ids: /* @__PURE__ */ new Set(), qty: 0, sum: 0 });
+var addSale = (s5, l) => {
+  s5.ids.add(l.order);
+  s5.qty += l.qty;
+  s5.sum += l.sum;
+};
+var outSale = (s5) => ({ orders: s5.ids.size, qty: s5.qty, sum: r24(s5.sum) });
+function adsStat({ camps, from, to, today: today3, nameKey: nameKey4 }) {
+  const before = addDay(from, -1);
+  const len = (ms(to) - ms(from)) / D + 1;
+  const prevFrom = addDay(from, -len);
+  const minStart = camps.map((k) => k.start).filter(Boolean).sort()[0] || "";
+  const cs = camps.map((k) => ({ ...k, p0: place(k, before), p1: place(k, to), last: k.files[k.files.length - 1] }));
+  const need2 = [...new Set(cs.flatMap((k) => [k.p0.a, k.p0.b, k.p1.a, k.p1.b, k.last]).filter(Boolean).map((f) => f.id))];
+  const linesFrom = [from, minStart && prevFrom >= minStart ? prevFrom : "", minStart, addDay(today3, -6)].filter(Boolean).sort()[0];
+  const W = { period: [from, to], prev: [prevFrom, before], td: [today3, today3], yd: [addDay(today3, -1), addDay(today3, -1)], d7: [addDay(today3, -6), today3], life: ["", today3] };
+  const sales = () => Object.fromEntries(Object.keys(W).map((w) => [w, newSale()]));
+  const put = (s5, l) => {
+    for (const w of Object.keys(W)) if (l.day >= W[w][0] && l.day <= W[w][1]) addSale(s5[w], l);
+  };
+  const metrics = (ad, life, s5, approx) => {
+    const m = { spend: r24(ad.spend), views: Math.round(ad.views), clicks: Math.round(ad.clicks), ad_sum: r24(ad.ad_sum), ad_orders: Math.round(ad.ad_orders), approx, ...outSale(s5.period) };
+    m.ctr = pc(m.clicks, m.views);
+    m.cpc = m.clicks > 0 ? r24(m.spend / m.clicks) : null;
+    m.cpo = m.ad_orders > 0 ? r24(m.spend / m.ad_orders) : null;
+    m.drr = pc(m.spend, m.ad_sum);
+    m.share = pc(m.spend, m.sum);
+    m.ad_share = m.ad_sum <= m.sum ? pc(m.ad_sum, m.sum) : null;
+    m.td = outSale(s5.td);
+    m.yd = outSale(s5.yd);
+    m.d7 = outSale(s5.d7);
+    const l = outSale(s5.life);
+    m.life = { spend: r24(life.spend), ad_sum: r24(life.ad_sum), ad_orders: Math.round(life.ad_orders), orders: l.orders, sum: l.sum, drr: pc(life.spend, life.ad_sum), share: pc(life.spend, l.sum) };
+    return m;
+  };
+  const zero = () => ({ views: 0, clicks: 0, spend: 0, ad_sum: 0, ad_orders: 0 });
+  const plus = (a, b) => {
+    for (const f of Object.keys(a)) a[f] += b[f];
+  };
+  function run(itemsById, lines) {
+    const keyOf = (x) => x.code || `n:${nameKey4(x.name)}`;
+    const maps = /* @__PURE__ */ new Map();
+    for (const [id, items] of itemsById) {
+      const m = /* @__PURE__ */ new Map();
+      for (const x of items) {
+        const o = m.get(keyOf(x));
+        if (o) for (const f of F) o[f] += Number(x[f]) || 0;
+        else m.set(keyOf(x), { ...x });
+      }
+      maps.set(id, m);
+    }
+    const itemAt = (pl, key2, f, miss) => {
+      if (!pl.a && !pl.b) return 0;
+      const av = pl.a ? maps.get(pl.a.id)?.get(key2)?.[f] ?? miss : 0;
+      return mix(av, maps.get(pl.b.id)?.get(key2)?.[f] ?? av, pl.k);
+    };
+    const total = { ad: zero(), life: zero(), s: sales() };
+    const shop = newSale();
+    const byKey = /* @__PURE__ */ new Map();
+    const list = cs.map((k) => {
+      const seen = /* @__PURE__ */ new Map();
+      for (const f of [k.last, k.p1.b, k.p1.a, k.p0.b, k.p0.a]) if (f) {
+        for (const [key2, x] of maps.get(f.id) || []) if (!seen.has(key2)) seen.set(key2, x);
+      }
+      const node = { k, s: sales(), ad: zero(), life: zero(), items: [] };
+      for (const [key2, x] of seen) {
+        const ad = zero();
+        for (const f of F) {
+          const v0 = itemAt(k.p0, key2, f, 0);
+          ad[f] = itemAt(k.p1, key2, f, v0) - v0;
+        }
+        const l = maps.get(k.last.id)?.get(key2) || x;
+        const n = (sum2) => sum2 > 0 && x.price > 0 ? Math.round(sum2 / x.price) || (sum2 >= x.price / 4 ? 1 : 0) : 0;
+        ad.ad_orders = n(ad.ad_sum);
+        const it = { x, key: key2, ad, life: { ...zero(), spend: l.spend, ad_sum: l.ad_sum, ad_orders: n(l.ad_sum) }, s: sales() };
+        node.items.push(it);
+        node.ad.spend += ad.spend;
+        node.life.spend += l.spend;
+        if (!byKey.has(key2)) byKey.set(key2, []);
+        byKey.get(key2).push({ node, it });
+      }
+      for (const f of ["views", "clicks", "ad_sum"]) node.ad[f] = totalAt(k.p1, f) - totalAt(k.p0, f);
+      node.ad.ad_orders = totalAt(k.p1, "orders") - totalAt(k.p0, "orders");
+      node.life.ad_sum = Number(k.last.total.ad_sum) || 0;
+      node.life.ad_orders = Number(k.last.total.orders) || 0;
+      plus(total.ad, node.ad);
+      plus(total.life, node.life);
+      return node;
+    });
+    const day3 = /* @__PURE__ */ new Map();
+    for (const l of lines) {
+      if (l.day >= from && l.day <= to) addSale(shop, l);
+      const at = (byKey.get(l.code) || byKey.get(`n:${nameKey4(l.name)}`) || []).filter(({ node }) => node.k.start && l.day >= node.k.start);
+      if (!at.length) continue;
+      for (const { node, it } of at) {
+        put(it.s, l);
+        put(node.s, l);
+      }
+      put(total.s, l);
+      if (l.day >= from && l.day <= to) {
+        if (!day3.has(l.day)) day3.set(l.day, newSale());
+        addSale(day3.get(l.day), l);
+      }
+    }
+    const days2 = [];
+    const cum = (d) => cs.map((k) => place(k, d));
+    const sum = (pls) => pls.reduce((s5, pl) => s5 + totalAt(pl, "spend"), 0);
+    const known0 = cum(before).every((x) => x.exact);
+    let was = sum(cum(before));
+    for (let d = from; d <= to; d = addDay(d, 1)) {
+      const pls = cum(d);
+      const v = sum(pls);
+      const s5 = day3.get(d);
+      days2.push({ d, sum: r24(s5?.sum), orders: s5?.ids.size || 0, spend: r24(v - was), known: pls.every((x) => x.exact) });
+      was = v;
+    }
+    const approxOf = (k) => !k.p0.exact || !k.p1.exact;
+    const prev = outSale(total.s.prev);
+    const t = metrics(total.ad, total.life, total.s, cs.some(approxOf));
+    const shopOut = outSale(shop);
+    return {
+      total: { ...t, per_day: r24(t.spend / len), shop: { orders: shopOut.orders, sum: shopOut.sum, share: pc(t.spend, shopOut.sum) }, prev: minStart && prevFrom >= minStart ? { from: prevFrom, to: before, orders: prev.orders, sum: prev.sum } : null },
+      known0,
+      days: days2,
+      campaigns: list.map(({ k, s: s5, ad, life, items }) => ({
+        id: k.id,
+        title: k.title,
+        start: k.start,
+        need_start: !k.start,
+        last_to: k.last.to,
+        no_from: !k.p0.exact,
+        no_to: !k.p1.exact,
+        files: k.files.map((f) => ({ id: f.id, to: f.to, at: f.at, by: f.by })).reverse(),
+        ...metrics(ad, life, s5, approxOf(k)),
+        items: items.map(({ x, ad: a, life: l, s: q }) => ({ code: x.code, name: x.name, price: x.price, url: x.url, photo: x.photo, ...metrics(a, l, q, approxOf(k)) }))
+      }))
+    };
+  }
+  return { need: need2, linesFrom, run };
+}
+
+// src/modules/market/epcads.js
+var DAY_RE3 = /^\d{4}-\d{2}-\d{2}$/;
+var r25 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+var kyivDay3 = (ms2 = Date.now()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(new Date(ms2));
 var EPC_NOT_SALE = ["canceled", "canceled_by_merchant", "returned", "return_requested", "completed_merchant_rejection", "closed_merchant_rejection"];
 var MAX_TEXT2 = 2e6;
 var sha2564 = async (s5) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s5)))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -23260,7 +23454,7 @@ function parseEpcAdsCsv(text2) {
     views: numOf2(c["\u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u043F\u043E\u043A\u0430\u0437\u0456\u0432"]),
     clicks: numOf2(c["\u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u043A\u043B\u0456\u043A\u0456\u0432"]),
     orders: numOf2(c["\u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C"]),
-    ad_sum: r24(numOf2(c["\u0441\u0443\u043C\u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C"]))
+    ad_sum: r25(numOf2(c["\u0441\u0443\u043C\u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C"]))
   };
   if (goods.length > 3e3) throw fail(400, "\u0423 \u0444\u0430\u0439\u043B\u0456 \u043F\u043E\u043D\u0430\u0434 3000 \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u2014 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 \u0434\u043B\u044F \u043E\u0434\u043D\u0456\u0454\u0457 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457.");
   const items = goods.map((g) => {
@@ -23268,15 +23462,15 @@ function parseEpcAdsCsv(text2) {
     return {
       code: epcCode(name),
       name,
-      price: r24(numOf2(g["\u0446\u0456\u043D\u0430"])),
+      price: r25(numOf2(g["\u0446\u0456\u043D\u0430"])),
       url: String(g.url || "").slice(0, 500),
       photo: String(g["\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F"] || "").slice(0, 500),
       pos: g["\u0441\u0435\u0440\u0435\u0434\u043D\u044F \u043F\u043E\u0437\u0438\u0446\u0456\u044F"] ? numOf2(g["\u0441\u0435\u0440\u0435\u0434\u043D\u044F \u043F\u043E\u0437\u0438\u0446\u0456\u044F"]) : null,
       views: numOf2(g["\u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u043F\u043E\u043A\u0430\u0437\u0456\u0432"]),
       clicks: numOf2(g["\u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u043A\u043B\u0456\u043A\u0456\u0432"]),
-      cpc: r24(numOf2(g["\u0446\u0456\u043D\u0430 \u0437\u0430 \u043A\u043B\u0456\u043A"])),
-      spend: r24(numOf2(g["\u0432\u0438\u0442\u0440\u0430\u0442\u0438"])),
-      ad_sum: r24(numOf2(g["\u0441\u0443\u043C\u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C"]))
+      cpc: r25(numOf2(g["\u0446\u0456\u043D\u0430 \u0437\u0430 \u043A\u043B\u0456\u043A"])),
+      spend: r25(numOf2(g["\u0432\u0438\u0442\u0440\u0430\u0442\u0438"])),
+      ad_sum: r25(numOf2(g["\u0441\u0443\u043C\u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C"]))
     };
   }).filter((x) => x.name);
   return { campaign, items };
@@ -23324,22 +23518,22 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
       const adOrders = x.ad_sum > 0 && x.price > 0 ? Math.max(1, Math.round(x.ad_sum / x.price)) : 0;
       return {
         ...x,
-        ctr: x.views ? r24(x.clicks / x.views * 100) : null,
+        ctr: x.views ? r25(x.clicks / x.views * 100) : null,
         ad_orders: adOrders,
-        drr: x.ad_sum > 0 ? r24(x.spend / x.ad_sum * 100) : null,
-        all: { orders: v ? v.orders.size : 0, qty: v?.qty || 0, sum: r24(v?.sum) }
+        drr: x.ad_sum > 0 ? r25(x.spend / x.ad_sum * 100) : null,
+        all: { orders: v ? v.orders.size : 0, qty: v?.qty || 0, sum: r25(v?.sum) }
       };
     });
-    const spend = r24(outItems.reduce((s5, x) => s5 + x.spend, 0));
+    const spend = r25(outItems.reduce((s5, x) => s5 + x.spend, 0));
     return {
       campaign: {
         ...camp,
         spend,
-        ctr: camp.views ? r24(camp.clicks / camp.views * 100) : null,
-        cpc: camp.clicks ? r24(spend / camp.clicks) : null,
-        drr: camp.ad_sum > 0 ? r24(spend / camp.ad_sum * 100) : null,
-        cpo: camp.orders ? r24(spend / camp.orders) : null,
-        all: { orders: campOrders.size, sum: r24(campSum) }
+        ctr: camp.views ? r25(camp.clicks / camp.views * 100) : null,
+        cpc: camp.clicks ? r25(spend / camp.clicks) : null,
+        drr: camp.ad_sum > 0 ? r25(spend / camp.ad_sum * 100) : null,
+        cpo: camp.orders ? r25(spend / camp.orders) : null,
+        all: { orders: campOrders.size, sum: r25(campSum) }
       },
       items: outItems
     };
@@ -23354,8 +23548,8 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
       [acc.id]
     );
     const by = new Map(ups.map((u) => [u.campaign_id, u]));
-    const froms = ups.map((u) => u.period_from).filter((d) => DAY_RE2.test(d)).sort();
-    const tos = ups.map((u) => u.period_to).filter((d) => DAY_RE2.test(d)).sort();
+    const froms = ups.map((u) => u.period_from).filter((d) => DAY_RE3.test(d)).sort();
+    const tos = ups.map((u) => u.period_to).filter((d) => DAY_RE3.test(d)).sort();
     const lines = froms.length ? await orderLines(acc, froms[0], tos[tos.length - 1]) : [];
     return c.json({
       account: { id: acc.id, name: acc.name },
@@ -23367,6 +23561,29 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
         return { ...k, upload: upRow(u), stat: r.campaign, items: r.items.length, need_start: !k.start };
       })
     });
+  });
+  app.get("/api/mp/epc-ads/stat", async (c) => {
+    const acc = await accFor(c, c.req.query("account"));
+    const only = String(c.req.query("campaign") || "");
+    const today3 = kyivDay3(now());
+    const [allCamps, ups, ordersFrom] = await Promise.all([
+      db.all(`SELECT campaign_id AS id, title, start_date AS start FROM mp_epc_ads_camp WHERE account_id = ? ORDER BY updated_at DESC`, [acc.id]),
+      db.all(`SELECT id, campaign_id AS camp, period_to AS "to", uploaded_at AS at, by, campaign,
+          COALESCE(spend, (SELECT SUM(json_extract(j.value, '$.spend')) FROM json_each(items) j), 0) AS spend
+        FROM mp_epc_ads_upload WHERE account_id = ? ORDER BY period_to, id`, [acc.id]),
+      firstOrder(acc)
+    ]);
+    const camps = allCamps.filter((k) => !only || k.id === only).map((k) => ({ ...k, files: ups.filter((u) => u.camp === k.id).map((u) => ({ ...u, total: { ...JSON.parse(u.campaign || "{}"), spend: u.spend } })) })).filter((k) => k.files.length);
+    if (only && !camps.length) throw fail(404, "\u041A\u0430\u043C\u043F\u0430\u043D\u0456\u044E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u2014 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 \u0457\u0457 \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0443.");
+    const base2 = { account: { id: acc.id, name: acc.name }, orders_from: ordersFrom, today: today3 };
+    if (!camps.length) return c.json({ ...base2, campaigns: [] });
+    const per = periodOf({ p: c.req.query("p"), from: c.req.query("from"), to: c.req.query("to") }, camps, today3);
+    const s5 = adsStat({ camps, from: per.from, to: per.to, today: today3, nameKey: nameKey3 });
+    const [rows, lines] = await Promise.all([
+      db.all(`SELECT id, items FROM mp_epc_ads_upload WHERE id IN (SELECT value FROM json_each(?))`, [JSON.stringify(s5.need)]),
+      orderLines(acc, s5.linesFrom, today3)
+    ]);
+    return c.json({ ...base2, ...per, ...s5.run(new Map(rows.map((x) => [x.id, JSON.parse(x.items || "[]")])), lines) });
   });
   app.get("/api/mp/epc-ads/:id{[0-9]+}", async (c) => {
     const acc = await accFor(c, c.req.query("account"));
@@ -23384,17 +23601,17 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     const prevRow = list.slice(at + 1).find((p) => p.period_to < u.period_to);
     if (prevRow) {
       const p = await db.get(`SELECT * FROM mp_epc_ads_upload WHERE id = ?`, [prevRow.id]);
-      const pc = compute(p, []).campaign;
+      const pc2 = compute(p, []).campaign;
       delta = {
         from: prevRow.period_to,
         to: u.period_to,
-        spend: r24(r.campaign.spend - pc.spend),
-        clicks: r.campaign.clicks - pc.clicks,
-        views: r.campaign.views - pc.views,
-        orders: r.campaign.orders - pc.orders,
-        ad_sum: r24(r.campaign.ad_sum - pc.ad_sum)
+        spend: r25(r.campaign.spend - pc2.spend),
+        clicks: r.campaign.clicks - pc2.clicks,
+        views: r.campaign.views - pc2.views,
+        orders: r.campaign.orders - pc2.orders,
+        ad_sum: r25(r.campaign.ad_sum - pc2.ad_sum)
       };
-      delta.drr = delta.ad_sum > 0 ? r24(delta.spend / delta.ad_sum * 100) : null;
+      delta.drr = delta.ad_sum > 0 ? r25(delta.spend / delta.ad_sum * 100) : null;
     }
     return c.json({
       account: { id: acc.id, name: acc.name },
@@ -23422,6 +23639,7 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     const known = await campOf(acc, campaign.id);
     const iso = new Date(now()).toISOString();
     const dup = await db.get(`SELECT id FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? AND period_to = ?`, [acc.id, campaign.id, to]);
+    const spend = r25(items.reduce((s5, x) => s5 + x.spend, 0));
     await db.batch([
       [
         `INSERT INTO mp_epc_ads_camp (account_id, campaign_id, title, start_date, updated_at) VALUES (?, ?, ?, ?, ?)
@@ -23429,11 +23647,11 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
         [acc.id, campaign.id, campaign.title, start, iso]
       ],
       dup ? [
-        `UPDATE mp_epc_ads_upload SET period_from = ?, uploaded_at = ?, by = ?, campaign = ?, items = ? WHERE id = ?`,
-        [start, iso, by, JSON.stringify(campaign), JSON.stringify(items), dup.id]
+        `UPDATE mp_epc_ads_upload SET period_from = ?, uploaded_at = ?, by = ?, campaign = ?, items = ?, spend = ? WHERE id = ?`,
+        [start, iso, by, JSON.stringify(campaign), JSON.stringify(items), spend, dup.id]
       ] : [
-        `INSERT INTO mp_epc_ads_upload (account_id, campaign_id, period_from, period_to, uploaded_at, by, campaign, items) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [acc.id, campaign.id, start, to, iso, by, JSON.stringify(campaign), JSON.stringify(items)]
+        `INSERT INTO mp_epc_ads_upload (account_id, campaign_id, period_from, period_to, uploaded_at, by, campaign, items, spend) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [acc.id, campaign.id, start, to, iso, by, JSON.stringify(campaign), JSON.stringify(items), spend]
       ],
       // дату старту змінили — у всіх завантаженнях кампанії період рахуємо від нової
       ...(known?.start || "") !== start ? [[`UPDATE mp_epc_ads_upload SET period_from = ? WHERE account_id = ? AND campaign_id = ?`, [start, acc.id, campaign.id]]] : []
@@ -23452,10 +23670,10 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     const acc = await accFor(c, b.account, "market.edit");
     const parsed = parseEpcAdsCsv(b.text);
     const today3 = kyivDay3(now());
-    const to = DAY_RE2.test(String(b.to || "")) ? String(b.to) : today3;
+    const to = DAY_RE3.test(String(b.to || "")) ? String(b.to) : today3;
     if (to > today3) throw fail(400, "\u0414\u0430\u0442\u0430 \xAB\u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430\xBB \u043D\u0435 \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u0432 \u043C\u0430\u0439\u0431\u0443\u0442\u043D\u044C\u043E\u043C\u0443.");
     const known = await campOf(acc, parsed.campaign.id);
-    const asked = DAY_RE2.test(String(b.start || "")) ? String(b.start) : "";
+    const asked = DAY_RE3.test(String(b.start || "")) ? String(b.start) : "";
     const start = known?.start && !b.change_start ? known.start : asked;
     if (!start) throw fail(400, `\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0443 \u043F\u043E\u0447\u0430\u0442\u043A\u0443 \u0440\u0435\u043A\u043B\u0430\u043C\u0438 \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 \xAB${parsed.campaign.title || parsed.campaign.id}\xBB \u2014 \u0446\u0435 \u043F\u0435\u0440\u0448\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F, \u0434\u0430\u043B\u0456 \u0434\u0430\u0442\u0430 \u0437\u0430\u043F\u0430\u043C'\u044F\u0442\u0430\u0454\u0442\u044C\u0441\u044F.`);
     if (start > to) throw fail(400, "\u0414\u0430\u0442\u0430 \u043F\u043E\u0447\u0430\u0442\u043A\u0443 \u0440\u0435\u043A\u043B\u0430\u043C\u0438 \u043F\u0456\u0437\u043D\u0456\u0448\u0430 \u0437\u0430 \u0434\u0430\u0442\u0443 \xAB\u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430\xBB.");
@@ -23468,7 +23686,7 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     const camp = await campOf(acc, c.req.param("id"));
     if (!camp) throw fail(404, "\u041A\u0430\u043C\u043F\u0430\u043D\u0456\u044E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
     const start = String(b.start || "");
-    if (!DAY_RE2.test(start)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0443 \u0441\u0442\u0430\u0440\u0442\u0443 \u0440\u0435\u043A\u043B\u0430\u043C\u0438.");
+    if (!DAY_RE3.test(start)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0443 \u0441\u0442\u0430\u0440\u0442\u0443 \u0440\u0435\u043A\u043B\u0430\u043C\u0438.");
     const first = await db.get(`SELECT MIN(period_to) AS d FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ?`, [acc.id, camp.id]);
     if (first?.d && start > first.d) throw fail(400, `\u0414\u0430\u0442\u0430 \u0441\u0442\u0430\u0440\u0442\u0443 \u043F\u0456\u0437\u043D\u0456\u0448\u0430 \u0437\u0430 \u043F\u0435\u0440\u0448\u0438\u0439 \u0444\u0430\u0439\u043B \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u0457 (\u0441\u0442\u0430\u043D\u043E\u043C \u043D\u0430 ${first.d}).`);
     await db.batch([
@@ -23586,7 +23804,7 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     }
     const acc = found.acc;
     const today3 = kyivDay3(now());
-    const to = DAY_RE2.test(String(b.to || "")) && String(b.to) <= today3 ? String(b.to) : today3;
+    const to = DAY_RE3.test(String(b.to || "")) && String(b.to) <= today3 ? String(b.to) : today3;
     const known = await campOf(acc, parsed.campaign.id);
     const other = known ? null : await db.get(`SELECT start_date AS start FROM mp_epc_ads_camp WHERE campaign_id = ? AND account_id != ? AND start_date != '' ORDER BY updated_at DESC LIMIT 1`, [parsed.campaign.id, acc.id]);
     const was = known?.start || other?.start || "";
@@ -23884,7 +24102,7 @@ var recallSql = (failed) => `(mp = 'rozetka' AND status_group = 3 AND status NOT
   AND phone != '' AND called_at = '' AND changed_at >= ?
   AND NOT EXISTS (SELECT 1 FROM mp_orders o2 WHERE o2.mp = 'rozetka' AND o2.phone != '' AND substr(o2.phone, -9) = substr(mp_orders.phone, -9)
     AND o2.created_at > mp_orders.created_at AND NOT (o2.account_id = mp_orders.account_id AND o2.id = mp_orders.id)))`;
-var kyivParts2 = (ms) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+var kyivParts2 = (ms2) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/Kyiv",
   year: "numeric",
   month: "2-digit",
@@ -23893,7 +24111,7 @@ var kyivParts2 = (ms) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
   minute: "2-digit",
   weekday: "short",
   hourCycle: "h23"
-}).formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
+}).formatToParts(new Date(ms2)).map((p) => [p.type, p.value]));
 var WD = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
 var esc2 = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 var uah4 = (n) => `${Math.round(Number(n) || 0).toLocaleString("uk-UA").replace(/ /g, " ")} \u20B4`;
@@ -24116,7 +24334,7 @@ var parse4 = (v, d) => {
 function mountMarketInbox(app, { done = () => {
 }, db, fetchFn, services, onCron, onCleanup, shopsOf, accOf, rzCall, rzAct, kyivDT: kyivDT2, shared: shared2 }) {
   const now = () => shared2.clock ? shared2.clock() : Date.now();
-  const kyivNow = (ms = now()) => kyivDT2(new Date(ms));
+  const kyivNow = (ms2 = now()) => kyivDT2(new Date(ms2));
   const getSetting = async (key2, def) => parse4((await db.get(`SELECT value FROM settings WHERE key = ?`, [key2]))?.value || "null", null) ?? def;
   const putSetting2 = (key2, v) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, JSON.stringify(v)]);
   const aiSettings = async () => ({ ...AI_DEFAULT, ...await getSetting("mp_inbox_ai", {}) });
@@ -24951,7 +25169,7 @@ var kyivDT = (v) => {
   if (Number.isNaN(d.getTime())) return String(v || "").slice(0, 19).replace("T", " ");
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(d);
 };
-var kyivDTms = (ms) => kyivDT(new Date(ms));
+var kyivDTms = (ms2) => kyivDT(new Date(ms2));
 var money4 = (v) => {
   if (typeof v === "number") return v;
   const n = Number(String(v ?? "").replace(/[^\d,.-]/g, "").replace(",", "."));
@@ -24974,8 +25192,8 @@ var rzOther = (o) => {
 var rzAddress = (o) => {
   const d = o.delivery || {};
   const city = String(d.city?.title || d.city?.name_ua || d.city?.name || d.city?.city_name || "").trim();
-  const place = d.place_number ? `\u2116 ${d.place_number}${d.place_street ? `, ${d.place_street}` : ""}${d.place_house ? ` ${d.place_house}` : ""}` : [d.place_street, d.place_house, d.place_flat ? `\u043A\u0432. ${d.place_flat}` : ""].filter(Boolean).join(", ");
-  return [city, place].filter(Boolean).join(", ").slice(0, 300);
+  const place2 = d.place_number ? `\u2116 ${d.place_number}${d.place_street ? `, ${d.place_street}` : ""}${d.place_house ? ` ${d.place_house}` : ""}` : [d.place_street, d.place_house, d.place_flat ? `\u043A\u0432. ${d.place_flat}` : ""].filter(Boolean).join(", ");
+  return [city, place2].filter(Boolean).join(", ").slice(0, 300);
 };
 var rzPay = (o) => {
   const p = o.payment || null;
@@ -25248,11 +25466,11 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
   };
   async function histStart(mp, acc, period = {}) {
     if (mp !== "rozetka") throw fail(400, "\u0406\u0441\u0442\u043E\u0440\u0456\u044E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0454\u043C\u043E \u043B\u0438\u0448\u0435 \u0434\u043B\u044F \u0420\u043E\u0437\u0435\u0442\u043A\u0438.");
-    const isDay4 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) && !Number.isNaN(Date.parse(v));
+    const isDay5 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) && !Number.isNaN(Date.parse(v));
     const today3 = kyivDay4();
     const from = period.from ? String(period.from) : addDaysStr(today3, -HISTORY_YEARS * 365);
     const to = period.to ? String(period.to) : today3;
-    if (!isDay4(from) || !isDay4(to)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0438 \u043F\u0435\u0440\u0456\u043E\u0434\u0443.");
+    if (!isDay5(from) || !isDay5(to)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0434\u0430\u0442\u0438 \u043F\u0435\u0440\u0456\u043E\u0434\u0443.");
     if (from > to) throw fail(400, "\u041F\u043E\u0447\u0430\u0442\u043E\u043A \u043F\u0435\u0440\u0456\u043E\u0434\u0443 \u2014 \u043F\u0456\u0437\u043D\u0456\u0448\u0435 \u0437\u0430 \u043A\u0456\u043D\u0435\u0446\u044C.");
     if (from < HIST_MIN_DAY) throw fail(400, "\u041D\u0430\u0439\u0434\u0430\u0432\u043D\u0456\u0448\u0430 \u0434\u0430\u0442\u0430 \u2014 01.01.2010.");
     const end = to > today3 ? today3 : to;
@@ -25584,8 +25802,8 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
   const RZ_CABINET2 = "https://seller.rozetka.com.ua/main/messages";
   const MSG_FRESH_DAYS = 7;
   const MSG_SEND_MAX = 15;
-  function workTime(ms = Date.now()) {
-    const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  function workTime(ms2 = Date.now()) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms2)).map((x) => [x.type, x.value]));
     const m = Number(p.hour) * 60 + Number(p.minute);
     if (p.weekday === "Sun") return false;
     if (p.weekday === "Sat") return m >= 10 * 60 && m < 17 * 60;
@@ -25779,14 +25997,14 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
         params.push(JSON.stringify(a.shops.filter((x) => x.startsWith(`${mp}:`)).map((x) => Number(x.split(":")[1]))));
       }
     }
-    const isDay4 = (s5) => /^\d{4}-\d{2}-\d{2}$/.test(String(s5 || ""));
+    const isDay5 = (s5) => /^\d{4}-\d{2}-\d{2}$/.test(String(s5 || ""));
     const dFrom = c.req.query("from");
     const dTo = c.req.query("to");
-    if (isDay4(dFrom)) {
+    if (isDay5(dFrom)) {
       where.push("created_at >= ?");
       params.push(dFrom);
     }
-    if (isDay4(dTo)) {
+    if (isDay5(dTo)) {
       where.push("created_at < ?");
       params.push(addDaysStr(dTo, 1));
     }
@@ -25851,7 +26069,7 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     if (contact) where.push(CONTACT2[contact]);
     const bank = site2 && BANK_SQL[c.req.query("bank")] ? c.req.query("bank") : "";
     if (bank) where.push(BANK_SQL[bank]);
-    const counted = withCalls && isDay4(dFrom);
+    const counted = withCalls && isDay5(dFrom);
     const offset = Math.max(0, Number(c.req.query("offset")) || 0);
     let callN = 0;
     let contactN = null;
@@ -27695,7 +27913,7 @@ var shiftAt = (at, days2) => new Date(Date.parse(`${String(at).slice(0, 19).repl
 var hint = (k) => k ? `${MASK}${String(k).slice(-4)}` : "";
 function mountTelephony(app, { db, fetchFn, onCron = () => {
 }, onCleanup = () => {
-}, sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+}, sleepFn = (ms2) => new Promise((r) => setTimeout(r, ms2)) }) {
   const getVal = async (key2) => (await db.get(`SELECT value FROM settings WHERE key = ?`, [key2]))?.value || "";
   const putVal = (key2, value) => db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key2, value]);
   const creds = async () => {
@@ -28109,7 +28327,7 @@ function mountActivity(app, { db, onCleanup = () => {
     }
     return { w, p };
   }
-  const isDay4 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+  const isDay5 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
   const dayStart = (day3) => {
     const t = Date.parse(`${day3}T00:00:00Z`);
     for (const h11 of [2, 3]) if (kyivDay(new Date(t - h11 * 36e5)) === day3 && kyivDay(new Date(t - h11 * 36e5 - 1)) !== day3) return new Date(t - h11 * 36e5).toISOString();
@@ -28124,8 +28342,8 @@ function mountActivity(app, { db, onCleanup = () => {
     const page = Math.max(0, Number(c.req.query("page")) || 0);
     const SIZE = 100;
     if (!page) await sync().catch((e) => console.error("activity sync", e?.message || e));
-    const from = isDay4(f("from")) ? dayStart(f("from")) : ago(PAST_DAYS);
-    const to = isDay4(f("to")) ? dayStart(nextDay3(f("to"))) : "9999";
+    const from = isDay5(f("from")) ? dayStart(f("from")) : ago(PAST_DAYS);
+    const to = isDay5(f("to")) ? dayStart(nextDay3(f("to"))) : "9999";
     const v = visible(u);
     const base2 = [`l.at >= ?`, `l.at < ?`, ...v.w];
     const baseP = [from, to, ...v.p];
@@ -28197,7 +28415,7 @@ function mountActivity(app, { db, onCleanup = () => {
   app.get("/api/activity/users", async (c) => {
     need(c, "docs.view");
     const v = visible(c.get("user"));
-    const day3 = (k) => isDay4(c.req.query(k)) ? c.req.query(k) : "";
+    const day3 = (k) => isDay5(c.req.query(k)) ? c.req.query(k) : "";
     return c.json(await db.all(
       `SELECT l.user_name AS name, COUNT(DISTINCT l.okey) AS orders, COUNT(*) AS actions FROM order_log l
       WHERE l.at >= ? AND l.at < ? AND l.user_name != '' ${v.w.map((x) => `AND ${x}`).join(" ")} GROUP BY l.user_name ORDER BY orders DESC LIMIT 200`,
@@ -28363,12 +28581,12 @@ function checkTtn(b, today3 = kyivDay()) {
   };
 }
 var serviceOf = (t) => `${t.sender.from === "doors" ? "Doors" : "Warehouse"}${t.to.type === "doors" ? "Doors" : "Warehouse"}`;
-var r25 = (x) => Math.round(x * 100) / 100;
-var totalWeight = (t) => r25(t.cargo.seats.reduce((a, x) => a + x.weight, 0));
+var r26 = (x) => Math.round(x * 100) / 100;
+var totalWeight = (t) => r26(t.cargo.seats.reduce((a, x) => a + x.weight, 0));
 var seatProps = (t) => t.cargo.type === "Documents" ? {} : {
   VolumeGeneral: String(Math.round(t.cargo.seats.reduce((a, x) => a + x.length * x.width * x.height, 0) / 1e6 * 1e4) / 1e4),
   OptionsSeat: t.cargo.seats.map((x) => ({
-    volumetricVolume: String(r25(x.length * x.width * x.height / 4e3)),
+    volumetricVolume: String(r26(x.length * x.width * x.height / 4e3)),
     volumetricWidth: String(x.width),
     volumetricLength: String(x.length),
     volumetricHeight: String(x.height),
@@ -29591,7 +29809,7 @@ function mountEpr(app, { db, fetchFn, services = {}, onCleanup }) {
 }
 
 // src/app.js
-function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, odbBase = ODB_BASE, shared: shared2 = {}, sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, odbBase = ODB_BASE, shared: shared2 = {}, sleepFn = (ms2) => new Promise((r) => setTimeout(r, ms2)) }) {
   const app = new Hono3();
   let usedSubrequests = 0;
   const lpProxy = async () => {
@@ -29662,7 +29880,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "b9eef4226ec6" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "f1d9c25ea522" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
@@ -31348,7 +31566,7 @@ var schema13 = {
 // src/modules/market/schema.js
 var schema14 = {
   name: "market",
-  version: 25,
+  version: 26,
   tables: [
     // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
     // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
@@ -31637,6 +31855,8 @@ var schema14 = {
     ["mp_sync", "hist_saved", "INTEGER DEFAULT 0"],
     ["mp_sync", "hist_error", "TEXT DEFAULT ''"],
     // Для пошуку без урахування регістру (SQLite LIKE не вміє це для кирилиці): номер, клієнт, телефон, ТТН малими літерами.
+    ["mp_epc_ads_upload", "spend", "REAL"],
+    // сума витрат файлу (для графіка за період); NULL — старі файли, рахуємо з items
     ["mp_orders", "search", "TEXT DEFAULT ''"],
     // Період історії обирають при запуску: hist_end — його кінець (для відсотка прогресу);
     // keep_from — з якої дати зберігати замовлення магазину (найдавніша з усіх завантажених історій; '' — 4 роки).

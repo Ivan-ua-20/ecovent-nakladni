@@ -1,7 +1,7 @@
 // Маркетплейси → «Реклама Епіцентру»: статистика Epicentr Ads з файлів CSV (API реклами в Епіцентру немає).
 // Сервер — src/modules/market/epcads.js. Цифри у файлі — за весь час кампанії; період — від дати старту реклами
-// (вводять при першому завантаженні кампанії, далі вона з пам'яті) до дня «станом на». Як для Розетки:
-// витрати, CPC, CPO, ДРР (витрати ÷ сума замовлень з реклами), «З реклами» і «Усі замовлення» товарів у магазині Епіцентру за період.
+// (вводять при першому завантаженні кампанії, далі вона з пам'яті) до дня «станом на». Екран рахує за обраний період
+// (GET /api/mp/epc-ads/stat): продажі — по днях, реклама — різниця між файлами; відсотки витрат від реклами, усіх продажів і магазину.
 import { esc } from '../invoice.js';
 import { $, $$, main, api, toast, modal, confirmDanger } from '../core/ui.js';
 import { readXlsx } from '../core/xlsx.js';
@@ -12,8 +12,6 @@ const uah = (v) => `${nf.format(Number(v) || 0)} ₴`;
 const pct = (v) => (v == null ? '—' : `${nf.format(v)}%`);
 const dd = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('.') : '');
 const drrCls = (v) => (v == null ? '' : v <= 10 ? 'ad-g' : v <= 20 ? 'ad-w' : 'ad-r');
-const drrTag = (v) => (v == null ? '<span class="muted">—</span>' : `<span class="ad-tag ${drrCls(v)}">${nf.format(v)}%</span>`);
-const sumCell = (sum, orders, approx = false) => (orders ? `<b class="nowrap">${uah(sum)}</b><div class="small muted nowrap">${approx ? '≈ ' : ''}${n0(orders)} замовл.</div>` : '<span class="muted">0</span>');
 
 // Текст файлу: UTF-8, а якщо ні — Windows-1251 (Excel інколи зберігає так).
 async function fileText(f) {
@@ -24,9 +22,9 @@ async function fileText(f) {
 
 export function createMpEpcAdsPage({ can = () => true } = {}) {
   const canEdit = () => can('market.edit');
-  const st = { account: '', sort: 'spend', dir: -1 };
+  const st = { account: '', sort: 'spend', dir: -1, p: 'files', from: '', to: '', g: '', cols: ['ad', 'sal', 'res', 'day'] };
   try { Object.assign(st, JSON.parse(localStorage.getItem('mpEpcAds') || '{}')); } catch { /* */ }
-  const save = () => { try { localStorage.setItem('mpEpcAds', JSON.stringify({ account: st.account })); } catch { /* */ } };
+  const save = () => { try { localStorage.setItem('mpEpcAds', JSON.stringify({ account: st.account, sort: st.sort, dir: st.dir, p: st.p || 'files', cols: st.cols })); } catch { /* */ } };
 
   async function shops() {
     const all = await api('GET', '/api/mp/shops').catch(() => []);
@@ -40,10 +38,10 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
         ${canEdit() ? '<label class="btn primary">Завантажити файл статистики<input type="file" id="eaFile" accept=".csv,text/csv" hidden></label>' : ''}
       </div></div>`;
   const help = `<div class="small muted ad-note">Як отримати файл: Epicentr Ads → «Статистика» кампанії → «Завантажити в Excel» (файл .csv). Цифри у файлі — за весь час кампанії.
-    Дату старту реклами вказуєте при першому завантаженні кампанії — далі вона береться з пам'яті. Можна й не завантажувати вручну: «📁 Папка на ПК» — програма сама надсилає файли з папки. «Усі замовлення» — усі замовлення товару в магазині Епіцентру
-    від старту реклами до дня «станом на» (без скасованих і відмов). ДРР = витрати ÷ сума замовлень з реклами: <span class="ad-g">до 10%</span> · <span class="ad-w">10–20%</span> · <span class="ad-r">понад 20%</span>.</div>`;
+    Дату старту реклами вказуєте при першому завантаженні кампанії — далі вона береться з пам'яті. Можна й не завантажувати вручну: «📁 Папка на ПК» — програма сама надсилає файли з папки. Реклама за період — різниця між файлами,
+    тому що частіше файли, то точніші витрати.</div>`;
   const ordersNote = (d, from) => (d.orders_from && from && Date.parse(d.orders_from) - Date.parse(from) > 3 * 86400e3 // до 3 днів — просто не було замовлень
-    ? `<div class="alert warn small">Замовлення Епіцентру на порталі є лише з ${dd(d.orders_from)} — «Усі замовлення» до цієї дати не враховано.</div>` : '');
+    ? `<div class="alert warn small">Замовлення Епіцентру на порталі є лише з ${dd(d.orders_from)} — продажі до цієї дати не враховано.</div>` : '');
 
   function wireHead(list, reload) {
     $('#eaAcc').onchange = (e) => { st.account = e.target.value; save(); location.hash = '#/mpepcads'; reload(); };
@@ -127,7 +125,7 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
   function askStart(id, title, cur, done) {
     const m = modal(`Дата старту реклами — «${esc(title)}»`, `
       <div class="f"><span>Дата старту реклами</span><input type="date" id="eaS" value="${esc(cur || '')}"></div>
-      <div class="small muted">Запам'ятається для всіх файлів цієї кампанії: «Усі замовлення» рахуємо від неї.</div>`, {
+      <div class="small muted">Запам'ятається для всіх файлів цієї кампанії: продажі рахуємо від неї.</div>`, {
       footer: '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="eaSOk">Зберегти</button>', focus: '#eaS',
     });
     $('#eaSOk', m.el).onclick = async (e) => {
@@ -175,114 +173,209 @@ export function createMpEpcAdsPage({ can = () => true } = {}) {
     };
   }
 
-  async function viewList() {
-    const list = await shops();
-    if (!list.length) { main.innerHTML = '<div class="card empty">Немає доступних магазинів Епіцентру.</div>'; return; }
-    if (!list.some((s) => String(s.id) === String(st.account))) st.account = String(list[0].id);
-    main.innerHTML = `${head(list)}<div id="eaBody"><div class="card"><span class="spinner"></span> Завантажую…</div></div>`;
-    wireHead(list, viewList);
-    let d;
-    try { d = await api('GET', `/api/mp/epc-ads?account=${encodeURIComponent(st.account)}`); } catch (e) { $('#eaBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
-    const rows = d.campaigns.filter((x) => x.upload);
-    if (!rows.length) {
-      $('#eaBody').innerHTML = `<div class="card empty">Ще немає завантажених кампаній.${canEdit() ? ' Натисніть «Завантажити файл статистики» вгорі.' : ''}</div>${help}`;
-      return;
+  // ---------- екран: період, відсотки витрат, графік, таблиці ----------
+  const PERS = [['files', 'Від попереднього файлу'], ['7', '7 днів'], ['14', '14 днів'], ['30', '30 днів'], ['m', 'Цей місяць'], ['pm', 'Минулий місяць'], ['all', 'Весь час реклами']];
+  const GROUPS = [['ad', 'Реклама за період'], ['sal', 'Продажі за період'], ['res', 'Відсоток витрат'], ['day', 'Усі продажі по днях'], ['life', 'За весь час реклами']];
+  const n1 = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 1 });
+  const p1 = (v) => (v == null ? '—' : `${n1.format(v)} %`);
+  const u0 = (v) => `${n0(v)} ₴`;
+  const ds = (d) => `${d.slice(8)}.${d.slice(5, 7)}`;
+  let seq = 0;
+
+  // Висновок за період. Менше 100 кліків — рано судити (порада Епіцентру), якщо реклама ще не окупилась.
+  function verdict(x) {
+    if (x.need_start) return ['', 'Вкажіть дату старту', 'Без дати старту кампанії продажі й витрати за період не порахувати'];
+    if (x.spend < 1) return ['', 'Немає витрат', 'За цей період реклама не витрачала коштів'];
+    if (x.ad_sum > 0 && x.drr <= 5) return ['ok', 'Окупається — можна більше', 'Витрати — до 5 % від продажів з реклами'];
+    if (x.ad_sum > 0 && x.drr <= 10) return ['ok', 'Окупається', 'Витрати — до 10 % від продажів з реклами'];
+    if (x.clicks < 100) return ['', `Мало кліків — ${n0(x.clicks)}`, 'Епіцентр радить оцінювати рекламу після ~100 кліків'];
+    const low = x.share != null && x.share <= 10;
+    if (x.ad_sum > 0) {
+      if (low) return ['warn', 'Стежити', `Від продажів з реклами — ${p1(x.drr)}, але від усіх продажів лише ${p1(x.share)}`];
+      return x.drr <= 20 ? ['warn', 'Стежити', 'Витрати — 10–20 % від продажів з реклами'] : ['bad', 'Дорого', 'Витрати — понад 20 % від продажів з реклами'];
     }
-    const tot = rows.reduce((a, x) => ({ spend: a.spend + x.stat.spend, ad: a.ad + x.stat.ad_sum, orders: a.orders + x.stat.orders, all: a.all + x.stat.all.sum, allN: a.allN + x.stat.all.orders }), { spend: 0, ad: 0, orders: 0, all: 0, allN: 0 });
-    const box = (cap, body, title = '') => `<div class="mp-box" title="${esc(title)}"><div class="mp-cap">${cap}</div>${body}</div>`;
-    $('#eaBody').innerHTML = `
-      <div class="ad-kpi">
-        ${box('Витрати', `<b>${uah(tot.spend)}</b>`, 'Сума витрат кампаній за весь час (з останніх файлів)')}
-        ${box('З реклами', `<b>${uah(tot.ad)}</b><div class="small muted">${n0(tot.orders)} замовл.</div>`)}
-        ${box('ДРР', `<b>${drrTag(tot.ad > 0 ? Math.round((tot.spend / tot.ad) * 10000) / 100 : null)}</b>`)}
-        ${box('Усі замовлення товарів', `<b>${uah(tot.all)}</b><div class="small muted">${n0(tot.allN)} замовл.</div>`, 'Усі замовлення товарів кампаній у магазині Епіцентру за період реклами кожної кампанії')}
-      </div>
-      ${ordersNote(d, rows.map((x) => x.upload.from).sort()[0])}
-      <div class="table-wrap"><table class="list ad-table"><thead><tr>
-        <th>Кампанія</th><th>Період</th><th class="r">Витрати</th><th class="r">Покази</th><th class="r">Кліки</th><th class="r">CTR</th><th class="r">CPC</th><th class="r">CPO</th>
-        <th class="r ad-per">ДРР</th><th class="r ad-per">З реклами</th><th class="r ad-per">Усі замовл.<br><span class="small">за період реклами</span></th></tr></thead>
-      <tbody>${rows.map((x) => `<tr class="click" data-c="${esc(x.id)}">
-        <td><b>${esc(x.title)}</b><div class="small muted">ID ${esc(x.id)} · ${x.items} тов.</div></td>
-        <td class="nowrap">${x.need_start ? `<span class="badge warn">Вкажіть дату старту</span>${canEdit() ? ` <button class="btn sm" data-start="${esc(x.id)}" data-title="${esc(x.title)}">Вказати</button>` : ''} – ${dd(x.upload.to)}` : `${dd(x.upload.from)} – ${dd(x.upload.to)}`}<div class="small muted">завантажено ${dd(x.upload.at)}${/^Папка/.test(x.upload.by || '') ? ' · з папки на ПК' : ''}</div></td>
-        <td class="r nowrap">${uah(x.stat.spend)}</td><td class="r">${n0(x.stat.views)}</td><td class="r">${n0(x.stat.clicks)}</td><td class="r">${pct(x.stat.ctr)}</td>
-        <td class="r nowrap">${x.stat.cpc == null ? '—' : uah(x.stat.cpc)}</td><td class="r nowrap">${x.stat.cpo == null ? '—' : uah(x.stat.cpo)}</td>
-        <td class="r ad-per">${drrTag(x.stat.drr)}</td><td class="r ad-per">${sumCell(x.stat.ad_sum, x.stat.orders)}</td><td class="r ad-per">${sumCell(x.stat.all.sum, x.stat.all.orders)}</td>
-      </tr>`).join('')}</tbody></table></div>${help}`;
-    $$('[data-c]').forEach((tr) => (tr.onclick = (e) => { if (e.target.closest('[data-start]')) return; location.hash = `#/mpepcads/${tr.dataset.c}`; }));
-    $$('[data-start]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); askStart(b.dataset.start, b.dataset.title, '', viewList); }));
+    return low ? ['warn', 'Продається без реклами', 'Кліки є, продажів з реклами немає, але товар купують'] : ['bad', 'Кліки є, продажів немає', 'Перевірте ціну, фото й відгуки товару'];
   }
 
-  const COLS = [
-    ['name', 'Товар'], ['price', 'Ціна', 'r'], ['spend', 'Витрати', 'r'], ['views', 'Покази', 'r'], ['clicks', 'Кліки', 'r'], ['ctr', 'CTR', 'r'], ['cpc', 'CPC', 'r'],
-    ['drr', 'ДРР', 'r ad-per'], ['ad', 'З реклами', 'r ad-per'], ['all', 'Усі замовл.<br><span class="small">за період реклами</span>', 'r ad-per'], ['share', 'Частка<br><span class="small">реклами</span>', 'r ad-per'],
-  ];
-  const val = (x, k) => (k === 'ad' ? x.ad_sum : k === 'all' ? x.all.sum : k === 'share' ? share(x) : k === 'name' ? x.name : x[k]);
-  // частка замовлень з реклами серед усіх; понад 100% — Епіцентр зарахував рекламі замовлення, яких у сервісі немає (скасовані, давніші за ~45 днів) — не показуємо
-  const shareOf = (ad, all) => (all && ad <= all ? Math.round((ad / all) * 1000) / 10 : null);
-  const share = (x) => shareOf(x.ad_orders, x.all.orders);
+  // Стовпчики: два окремі графіки (різний масштаб) з підказкою під курсором.
+  function chart(el, d, step) {
+    const B = [];
+    for (let i = 0; i < d.days.length; i += step) {
+      const part = d.days.slice(i, i + step);
+      const sum = (k) => part.reduce((s, x) => s + x[k], 0);
+      B.push({ d: part[0].d, e: part[part.length - 1].d, sum: sum('sum'), orders: sum('orders'), spend: sum('spend'), approx: !(i ? d.days[i - 1].known : d.known0) || !part[part.length - 1].known });
+    }
+    const W = Math.max(300, Math.round(el.clientWidth || 900)); const L = 54; const H = 118; const bw = (W - L - 6) / B.length;
+    const lab = Math.ceil(B.length / (W < 600 ? 5 : 12));
+    const pane = (k, col, title, hatch) => {
+      const mx = Math.max(1, ...B.map((b) => b[k]));
+      const pw = 10 ** Math.floor(Math.log10(mx));
+      const top = [1, 2, 2.5, 5, 10].map((q) => q * pw).find((v) => v >= mx) || mx;
+      const y = (v) => H - (v / top) * (H - 14);
+      const bars = B.map((b, i) => {
+        const v = Math.max(0, b[k]); const w = Math.min(34, Math.max(1.5, bw - 2)); const x = L + i * bw + (bw - w) / 2; const yy = y(v); const q = Math.min(4, w / 2, H - yy);
+        return `${v > 0 ? `<path d="M${x} ${H}V${yy + q}q0 ${-q} ${q} ${-q}h${w - 2 * q}q${q} 0 ${q} ${q}V${H}z" fill="${hatch && b.approx ? 'url(#eaHatch)' : col}"/>` : ''}
+          ${i % lab === 0 ? `<text x="${L + i * bw + bw / 2}" y="${H + 15}" text-anchor="middle">${ds(b.d)}</text>` : ''}<rect data-i="${i}" x="${L + i * bw}" y="0" width="${bw}" height="${H}" fill="transparent"/>`;
+      }).join('');
+      return `<div class="small ea-ct"><i style="background:${col}"></i>${title}</div><svg viewBox="0 0 ${W} ${H + 20}" role="img" aria-label="${title.replace(/<[^>]+>/g, '')}">
+        ${hatch ? `<defs><pattern id="eaHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#fbe3cf"/><rect width="3" height="6" fill="${col}"/></pattern></defs>` : ''}
+        ${[0, 0.5, 1].map((q) => `<line x1="${L}" x2="${W - 6}" y1="${y(top * q)}" y2="${y(top * q)}"/><text x="${L - 6}" y="${y(top * q) + 4}" text-anchor="end">${top * q >= 1000 ? `${n1.format((top * q) / 1000)} тис` : n1.format(top * q)}</text>`).join('')}${bars}</svg>`;
+    };
+    el.innerHTML = `${pane('sum', '#0f766e', 'Усі продажі рекламованих товарів, ₴')}${pane('spend', '#c2570c', 'Витрати на рекламу, ₴ <span class="muted">(штриховка — приблизно: сума між файлами розподілена рівномірно)</span>', true)}<div class="ea-tip" hidden></div>`;
+    const tip = $('.ea-tip', el);
+    $$('[data-i]', el).forEach((r) => {
+      r.onpointermove = (e) => {
+        const b = B[r.dataset.i]; const o = el.getBoundingClientRect();
+        tip.hidden = false;
+        tip.innerHTML = `<b>${ds(b.d)}${b.e !== b.d ? `–${ds(b.e)}` : ''}</b><br>Продажі: ${u0(b.sum)} · ${n0(b.orders)} замовл.<br>Витрати: ${b.approx ? '≈ ' : ''}${u0(b.spend)}<br>Витрати від продажів: ${b.sum > 0 ? p1((b.spend / b.sum) * 100) : '—'}`;
+        tip.style.left = `${Math.max(0, Math.min(o.width - tip.offsetWidth, e.clientX - o.left + 12))}px`;
+        tip.style.top = `${e.clientY - o.top + 12}px`;
+      };
+      r.onpointerleave = () => { tip.hidden = true; };
+    });
+  }
 
-  async function viewCampaign(id, uploadId = '') {
+  async function view(id = '') {
     const list = await shops();
     if (!list.length) { main.innerHTML = '<div class="card empty">Немає доступних магазинів Епіцентру.</div>'; return; }
     if (!list.some((s) => String(s.id) === String(st.account))) st.account = String(list[0].id);
-    main.innerHTML = `${head(list, '<a href="#/mpepcads" class="muted">←</a> ')}<div id="eaBody"><div class="card"><span class="spinner"></span> Завантажую…</div></div>`;
-    wireHead(list, () => viewCampaign(id));
+    main.innerHTML = `${head(list, id ? '<a href="#/mpepcads" class="muted" aria-label="До всіх кампаній">←</a> ' : '')}<div id="eaBody"><div class="card"><span class="spinner"></span> Завантажую…</div></div>`;
+    wireHead(list, () => view(''));
+    let tab = id ? 'prod' : 'camp';
     let d;
-    try { d = await api('GET', `/api/mp/epc-ads/${encodeURIComponent(id)}?account=${encodeURIComponent(st.account)}${uploadId ? `&upload=${uploadId}` : ''}`); } catch (e) { $('#eaBody').innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
-    const c = d.campaign;
-    const draw = () => {
-      const items = [...d.items].sort((a, b) => {
-        const va = val(a, st.sort); const vb = val(b, st.sort);
-        if (typeof va === 'string') return st.dir * String(va).localeCompare(String(vb), 'uk');
-        return st.dir * ((va ?? -1) - (vb ?? -1));
-      });
-      const noSale = d.items.filter((x) => !x.ad_sum && x.spend > 0);
-      const waste = noSale.reduce((s, x) => s + x.spend, 0);
-      const dl = d.delta;
-      $('#eaBody').innerHTML = `
-        <div class="card"><b>${esc(c.title)}</b> <span class="small muted">ID ${esc(c.id)}</span>
-          <div class="small muted">Період реклами: ${c.start ? dd(c.start) : '<b class="ad-w">дата старту не вказана</b>'} – ${dd(d.upload.to)} · завантажив ${esc(d.upload.by || '—')} ${dd(d.upload.at)}${canEdit() && c.start ? ' · <a href="#" id="eaChgStart">змінити дату старту</a>' : ''}</div>
-          ${d.uploads.length > 1 ? `<div class="small" style="margin-top:6px">Файл станом на: <select id="eaUp">${d.uploads.map((u) => `<option value="${u.id}" ${u.id === d.upload.id ? 'selected' : ''}>${dd(u.to)}</option>`).join('')}</select></div>` : ''}
-        </div>
-        <div class="ad-kpi">
-          <div class="mp-box"><div class="mp-cap">Витрати</div><b>${uah(c.spend)}</b><div class="small muted">CPC ${c.cpc == null ? '—' : uah(c.cpc)}</div></div>
-          <div class="mp-box"><div class="mp-cap">З реклами</div><b>${uah(c.ad_sum)}</b><div class="small muted">${n0(c.orders)} замовл. · CPO ${c.cpo == null ? '—' : uah(c.cpo)}</div></div>
-          <div class="mp-box"><div class="mp-cap">ДРР</div><b>${drrTag(c.drr)}</b></div>
-          <div class="mp-box"><div class="mp-cap">Покази / кліки</div><b>${n0(c.views)} / ${n0(c.clicks)}</b><div class="small muted">CTR ${pct(c.ctr)}</div></div>
-          <div class="mp-box" title="Усі замовлення товарів кампанії в магазині Епіцентру від старту реклами до дня «станом на» (без скасованих і відмов)"><div class="mp-cap">Усі замовлення товарів</div><b>${uah(c.all.sum)}</b><div class="small muted">${n0(c.all.orders)} замовл.${shareOf(c.orders, c.all.orders) != null ? ` · з реклами ${nf.format(shareOf(c.orders, c.all.orders))}%` : ''}</div></div>
-        </div>
-        ${d.need_start ? `<div class="alert warn">Кампанія прийшла з папки на ПК — вкажіть дату старту реклами, щоб порахувати «Усі замовлення».${canEdit() ? ' <button class="btn sm primary" id="eaSetStart">Вказати дату старту</button>' : ''}</div>` : ''}
-        ${dl ? `<div class="alert small">Від попереднього файлу (${dd(dl.from)} → ${dd(dl.to)}): витрати <b>${uah(dl.spend)}</b> · кліки ${n0(dl.clicks)} · з реклами ${n0(dl.orders)} замовл. на ${uah(dl.ad_sum)} · ДРР ${drrTag(dl.drr)}</div>` : ''}
-        ${noSale.length ? `<div class="alert warn small">Без продажів з реклами: ${noSale.length} тов., витрати ${uah(waste)} (${nf.format(c.spend ? Math.round((waste / c.spend) * 1000) / 10 : 0)}% бюджету). Епіцентр радить оцінювати товар після ~100 кліків.</div>` : ''}
-        ${ordersNote(d, c.start)}
-        <div class="table-wrap"><table class="list ad-table"><thead><tr>${COLS.map(([k, t, cls = '']) => `<th class="${cls} click" data-s="${k}">${t}${st.sort === k ? (st.dir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead>
-        <tbody>${items.map((x) => `<tr>
-          <td><div style="display:flex;gap:8px;align-items:center">${x.photo ? `<img src="${esc(x.photo)}" alt="" width="40" height="40" loading="lazy" style="object-fit:contain">` : ''}
-            <div>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>` : esc(x.name)}${x.code ? `<div class="small muted">код ${esc(x.code)}</div>` : ''}</div></div></td>
-          <td class="r nowrap">${uah(x.price)}</td><td class="r nowrap">${uah(x.spend)}</td><td class="r">${n0(x.views)}</td><td class="r">${n0(x.clicks)}</td>
-          <td class="r">${pct(x.ctr)}</td><td class="r nowrap">${uah(x.cpc)}</td><td class="r ad-per">${drrTag(x.drr)}</td>
-          <td class="r ad-per" title="Епіцентр дає по товару лише суму замовлень — кількість оцінено як суму ÷ ціну">${sumCell(x.ad_sum, x.ad_orders, true)}</td>
-          <td class="r ad-per">${sumCell(x.all.sum, x.all.orders)}${x.all.qty > x.all.orders ? `<div class="small muted">${n0(x.all.qty)} шт.</div>` : ''}</td>
-          <td class="r ad-per">${pct(share(x))}</td></tr>`).join('')}</tbody></table></div>
-        ${canEdit() ? `<div class="btn-row" style="margin-top:8px"><button class="btn sm danger" id="eaDel">Видалити файл станом на ${dd(d.upload.to)}</button></div>` : ''}
-        ${help}`;
-      $$('[data-s]').forEach((th) => (th.onclick = () => { const k = th.dataset.s; st.dir = st.sort === k ? -st.dir : (k === 'name' ? 1 : -1); st.sort = k; draw(); }));
-      const ss = $('#eaSetStart') || $('#eaChgStart');
-      if (ss) ss.onclick = (e) => { e.preventDefault(); askStart(id, c.title, c.start, () => viewCampaign(id, uploadId)); };
-      const up = $('#eaUp');
-      if (up) up.onchange = () => viewCampaign(id, up.value);
-      const del = $('#eaDel');
-      if (del) del.onclick = async () => {
-        if (!(await confirmDanger(`Файл станом на ${dd(d.upload.to)}`, 'Статистику з цього файлу буде видалено з сервісу. У кабінеті Epicentr Ads нічого не зміниться.', 'Видалити'))) return;
-        try {
-          const r = await api('DELETE', `/api/mp/epc-ads/upload/${d.upload.id}`);
-          toast('Файл видалено.');
-          if (r.campaign_left) viewCampaign(id); else location.hash = '#/mpepcads';
-        } catch (e) { toast(e.message, true); }
-      };
+    const load = async () => {
+      const my = ++seq;
+      const box = $('#eaBody');
+      box.classList.add('ea-busy');
+      const per = st.p ? `p=${st.p}` : `from=${st.from}&to=${st.to}`;
+      try {
+        const r = await api('GET', `/api/mp/epc-ads/stat?account=${encodeURIComponent(st.account)}${id ? `&campaign=${encodeURIComponent(id)}` : ''}&${per}`);
+        if (my !== seq || !box.isConnected) return;
+        d = r;
+      } catch (e) {
+        if (my !== seq || !box.isConnected) return;
+        if (d) toast(e.message, true); else box.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`;
+        box.classList.remove('ea-busy');
+        return;
+      }
+      box.classList.remove('ea-busy');
+      draw();
     };
-    draw();
+
+    const note = () => {
+      const L = d.campaigns.filter((x) => x.approx && !x.need_start);
+      if (!L.length) return d.campaigns.some((x) => x.need_start) ? '' : `<div class="alert ok small">Усі цифри за ${dd(d.from)} – ${dd(d.to)} точні: є файли реклами на початок і кінець періоду.</div>`;
+      const before = new Date(Date.parse(`${d.from}T00:00:00Z`) - 86400e3).toISOString().slice(0, 10);
+      const miss = [L.some((x) => x.no_from) ? ds(before) : '', L.some((x) => x.no_to) ? ds(d.to) : ''].filter(Boolean).join(' і ');
+      const who = L.length < d.campaigns.length ? ` для ${L.length <= 3 ? L.map((x) => `«${esc(x.title)}»`).join(', ') : `${L.length} кампаній`}` : '';
+      const last = L.map((x) => x.last_to).sort()[0];
+      return `<div class="alert warn small"><b>Продажі за ${dd(d.from)} – ${dd(d.to)} точні, а витрати й дані реклами — приблизні (≈).</b> Немає файлу реклами на ${miss}${who}, тому суму між файлами розподілено рівномірно по днях.
+        ${last < d.to ? `Після ${dd(last)} даних реклами ще немає.` : ''} Щоб витрати за будь-який період були точними, кладіть файли в папку щодня.</div>`;
+    };
+
+    const draw = () => {
+      const box = $('#eaBody');
+      if (!d.campaigns.length) { box.innerHTML = `<div class="card empty">Ще немає завантажених кампаній.${canEdit() ? ' Натисніть «Завантажити файл статистики» вгорі.' : ''}</div>${help}`; return; }
+      const t = d.total; const ap = t.approx ? '≈ ' : ''; const camp = id ? d.campaigns[0] : null;
+      const hero = (cap, v, sub, title) => `<div class="card ea-k" title="${esc(title)}"><div class="small muted">${cap}</div><b class="${drrCls(v)}">${v == null ? '—' : ap + p1(v)}</b>
+        <div class="ea-meter ${drrCls(v)}"><i style="width:${Math.min(100, (v || 0) * 5)}%"></i></div><div class="small muted">${sub}</div></div>`;
+      const kpi = (cap, v, sub, title = '') => `<div class="card ea-k" title="${esc(title)}"><div class="small muted">${cap}</div><b>${v}</b><div class="small muted">${sub}</div></div>`;
+      const up = t.prev && t.prev.sum > 0 ? Math.round((t.sum / t.prev.sum - 1) * 100) : null;
+      const waste = d.campaigns.flatMap((x) => x.items).filter((x) => x.spend >= 1 && !(x.ad_sum > 0));
+      const noStart = d.campaigns.filter((x) => x.need_start);
+      const step = st.g === '7' || (st.g !== '1' && d.days.length > 45) ? 7 : 1;
+      box.innerHTML = `
+        ${camp ? `<div class="card ea-camp"><b>${esc(camp.title)}</b> <span class="small muted">ID ${esc(camp.id)} · ${camp.start ? `реклама з ${dd(camp.start)}` : 'дата старту не вказана'} · останній файл — ${dd(camp.last_to)}${canEdit() && camp.start ? ` · <a href="#" data-start="${esc(camp.id)}">змінити дату старту</a>` : ''}</span></div>` : ''}
+        <div class="card ea-per"><div class="ea-chips">${PERS.map(([k, n]) => `<button class="chip ${st.p === k ? 'on' : ''}" data-p="${k}">${n}</button>`).join('')}</div>
+          <div class="ea-dates"><label>з <input type="date" id="eaFrom" value="${d.from}" max="${d.today}"></label><label>до <input type="date" id="eaTill" value="${d.to}" max="${d.today}"></label></div></div>
+        ${noStart.map((x) => `<div class="alert warn small">Кампанія «${esc(x.title)}» — нова: вкажіть дату старту реклами, щоб порахувати продажі й витрати.${canEdit() ? ` <button class="btn sm primary" data-start="${esc(x.id)}">Вказати дату старту</button>` : ''}</div>`).join('')}
+        ${note()}${ordersNote(d, d.from)}
+        <div class="ea-hero">
+          ${hero('Витрати від продажів <b>з реклами</b> (ДРР)', t.drr, t.ad_sum > 0 ? `${ap}${u0(t.spend)} з ${ap}${u0(t.ad_sum)}` : 'За період продажів з реклами немає', 'Витрати ÷ сума замовлень, які Епіцентр зарахував рекламі')}
+          ${hero('Витрати від <b>усіх продажів</b> рекламованих товарів', t.share, `${ap}${u0(t.spend)} з ${u0(t.sum)}`, 'Витрати ÷ усі продажі цих товарів у магазині, з реклами й без')}
+          ${hero('Витрати від продажів <b>усього магазину</b>', t.shop.share, `${ap}${u0(t.spend)} з ${u0(t.shop.sum)} · ${n0(t.shop.orders)} замовл.`, 'Витрати ÷ усі продажі магазину Епіцентру за період')}
+        </div>
+        <div class="ea-kpi">
+          ${kpi('Витрати', ap + u0(t.spend), `${ap}${u0(t.per_day)} на день`)}
+          ${kpi('Продажі з реклами', ap + u0(t.ad_sum), `${ap}${n0(t.ad_orders)} замовл.`)}
+          ${kpi('Усі продажі товарів', u0(t.sum), `${n0(t.orders)} замовл.${up == null ? '' : ` · ${up > 0 ? '+' : ''}${up} % до попереднього періоду`}`, t.prev ? `Попередній період ${dd(t.prev.from)} – ${dd(t.prev.to)}: ${u0(t.prev.sum)}` : '')}
+          ${kpi('Частка реклами', t.ad_share == null ? '—' : ap + p1(t.ad_share), 'у продажах цих товарів')}
+          ${kpi('Ціна замовлення', t.cpo == null ? '—' : ap + u0(t.cpo), 'витрати на 1 замовлення з реклами')}
+          ${kpi('Кліки', ap + n0(t.clicks), `CTR ${pct(t.ctr)} · ${t.cpc == null ? '—' : uah(t.cpc)} за клік`)}
+        </div>
+        ${waste.length ? `<div class="small muted ea-waste">Без продажів з реклами за період: <b>${waste.length} тов.</b>, витрати ${ap}${u0(waste.reduce((s, x) => s + x.spend, 0))}.</div>` : ''}
+        <div class="card"><div class="ea-line"><b>Продажі та витрати</b><span class="ad-sw"><button class="chip ${step === 1 ? 'on' : ''}" data-g="1">Дні</button><button class="chip ${step === 7 ? 'on' : ''}" data-g="7">Тижні</button></span></div><div id="eaChart" class="ea-chart"></div></div>
+        <div class="ea-line ea-tabs"><span class="ad-sw">${[...(id ? [['prod', `Товари · ${camp.items.length}`]] : [['camp', `Кампанії · ${d.campaigns.length}`], ['prod', `Усі товари · ${d.campaigns.reduce((s, x) => s + x.items.length, 0)}`]]), ['file', 'Файли']].map(([k, n]) => `<button class="chip ${tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</span>
+          ${tab === 'file' ? '' : `<details class="ea-cols"><summary class="btn sm">Колонки ▾</summary><div class="card">${GROUPS.map(([k, n]) => `<label><input type="checkbox" data-col="${k}" ${st.cols.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div></details>`}</div>
+        <div id="eaTab"></div>${help}`;
+      chart($('#eaChart'), d, step);
+      drawTab();
+      $$('[data-p]', box).forEach((b) => (b.onclick = () => { st.p = b.dataset.p; save(); load(); }));
+      const dates = () => {
+        const a = $('#eaFrom').value; const b = $('#eaTill').value;
+        if (!a || !b) return;
+        if (a > b) { toast('Початок періоду пізніший за кінець.', true); return; }
+        st.p = ''; st.from = a; st.to = b; load();
+      };
+      $('#eaFrom').onchange = dates; $('#eaTill').onchange = dates;
+      $$('[data-g]', box).forEach((b) => (b.onclick = () => { st.g = b.dataset.g; draw(); }));
+      $$('[data-tab]', box).forEach((b) => (b.onclick = () => { tab = b.dataset.tab; const y = scrollY; draw(); scrollTo(0, y); }));
+      $$('[data-col]', box).forEach((b) => (b.onchange = () => { st.cols = GROUPS.map((g) => g[0]).filter((k) => (k === b.dataset.col ? b.checked : st.cols.includes(k))); save(); drawTab(); }));
+      $$('[data-start]', box).forEach((b) => (b.onclick = (e) => { e.preventDefault(); const k = d.campaigns.find((x) => x.id === b.dataset.start); askStart(k.id, k.title, k.start, load); }));
+    };
+
+    // Колонки: [ключ сортування, заголовок, вміст, числове значення]
+    const A = (x) => (x.approx ? '≈ ' : '');
+    const two = (sum, n, a = '') => (sum || n ? `<b class="nowrap">${a}${u0(sum)}</b><div class="small muted nowrap">${a}${n0(n)} замовл.</div>` : '<span class="muted">0</span>');
+    const per = (v) => `<b class="${drrCls(v)} nowrap">${p1(v)}</b>`;
+    const COLS = {
+      ad: ['ad-per', [['spend', 'Витрати', (x) => `<b class="nowrap">${A(x)}${u0(x.spend)}</b>`], ['views', 'Покази', (x) => A(x) + n0(x.views)], ['clicks', 'Кліки', (x) => A(x) + n0(x.clicks)], ['ctr', 'CTR', (x) => pct(x.ctr)], ['cpc', 'За клік', (x) => (x.cpc == null ? '—' : uah(x.cpc))]]],
+      sal: ['ad-res', [['ad_sum', 'З реклами', (x) => two(x.ad_sum, x.ad_orders, A(x))], ['sum', 'Усі продажі', (x) => two(x.sum, x.orders)], ['ad_share', 'Частка<br>реклами', (x) => p1(x.ad_share)]]],
+      res: ['ad-per', [['drr', 'від продажів<br>з реклами', (x) => per(x.drr)], ['share', 'від усіх<br>продажів', (x) => per(x.share)]]],
+      day: ['ad-day', [['td', 'Сьогодні', (x) => two(x.td.sum, x.td.orders), (x) => x.td.sum], ['yd', 'Вчора', (x) => two(x.yd.sum, x.yd.orders), (x) => x.yd.sum], ['d7', '7 днів', (x) => two(x.d7.sum, x.d7.orders), (x) => x.d7.sum]]],
+      life: ['', [['lsp', 'Витрати', (x) => u0(x.life.spend), (x) => x.life.spend], ['lad', 'З реклами', (x) => two(x.life.ad_sum, x.life.ad_orders), (x) => x.life.ad_sum], ['lsum', 'Усі продажі', (x) => two(x.life.sum, x.life.orders), (x) => x.life.sum], ['ldrr', '% від<br>реклами', (x) => per(x.life.drr), (x) => x.life.drr], ['lsh', '% від<br>усіх', (x) => per(x.life.share), (x) => x.life.share]]],
+    };
+    function drawTab() {
+      const el = $('#eaTab');
+      if (tab === 'file') { drawFiles(el); return; }
+      const g = GROUPS.filter(([k]) => st.cols.includes(k)).map(([k, n]) => [n, ...COLS[k]]);
+      const rows = tab === 'camp' ? [...d.campaigns] : d.campaigns.flatMap((k) => k.items.map((x) => ({ ...x, need_start: k.need_start, camp: k.title })));
+      const col = Object.values(COLS).flatMap((x) => x[1]).find((x) => x[0] === st.sort);
+      const val = col ? (col[3] || ((x) => x[col[0]])) : null;
+      const nm = (x) => x.title || x.name;
+      rows.sort((a, b) => (val ? st.dir * ((val(a) ?? -1) - (val(b) ?? -1)) : st.dir * nm(a).localeCompare(nm(b), 'uk')));
+      const arrow = (k) => (st.sort === k ? (st.dir > 0 ? ' ↑' : ' ↓') : '');
+      const cells = (x) => g.map(([, cls, cs]) => cs.map((q, i) => `<td class="r ${cls} ${i ? '' : 'ad-sep'}">${q[2](x)}</td>`).join('')).join('');
+      const first = (x) => (tab === 'camp' ? `<a href="#/mpepcads/${esc(x.id)}"><b>${esc(x.title)}</b></a><div class="small muted">${x.items.length} тов. · ${x.start ? `з ${dd(x.start)}` : 'без дати старту'}</div>`
+        : `<div class="ea-item">${x.photo ? `<img src="${esc(x.photo)}" alt="" width="40" height="40" loading="lazy">` : ''}<div>${/^https:\/\//.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener" class="ea-name" title="${esc(x.name)}">${esc(x.name)}</a>` : `<span class="ea-name" title="${esc(x.name)}">${esc(x.name)}</span>`}<div class="small muted">${uah(x.price)}${x.code ? ` · ${esc(x.code)}` : ''}${id ? '' : ` · ${esc(x.camp)}`}</div></div></div>`);
+      el.innerHTML = `<div class="table-wrap card ea-wrap"><table class="list no-cards ad-table ad-v1 ea-table"><thead>
+          <tr class="ad-gh"><th>${tab === 'camp' ? 'Кампанія' : 'Товар'}</th><th></th>${g.map(([n, cls, cs]) => `<th colspan="${cs.length}" class="${cls} ad-sep">${n}</th>`).join('')}</tr>
+          <tr><th><a href="#" class="ad-sort" data-s="name">Назва${arrow('name')}</a></th><th>Висновок</th>${g.map(([, cls, cs]) => cs.map((q, i) => `<th class="r ${cls} ${i ? '' : 'ad-sep'}"><a href="#" class="ad-sort" data-s="${q[0]}">${q[1]}${arrow(q[0])}</a></th>`).join('')).join('')}</tr></thead>
+        <tbody>${rows.map((x) => { const v = verdict(x); return `<tr><td>${first(x)}</td><td><span class="ad-v ${v[0]}" title="${esc(v[2])}">${v[1]}</span></td>${cells(x)}</tr>`; }).join('')}</tbody>
+        <tfoot><tr><td>Разом · ${rows.length}</td><td></td>${cells(d.total)}</tr></tfoot></table></div>
+        <div class="small muted ea-leg">Відсоток витрат: <span class="ad-g">до 10 % — добре</span> · <span class="ad-w">10–20 % — стежити</span> · <span class="ad-r">понад 20 % — дорого</span>. Продажі — без скасованих, відмов і повернень. Кількість замовлень з реклами по товарах приблизна: Епіцентр дає лише суму.</div>`;
+      $$('[data-s]', el).forEach((a) => (a.onclick = (e) => {
+        e.preventDefault();
+        const k = a.dataset.s; const pos = ['.ea-wrap', '.ea-table'].map((q) => [q, $(q, el).scrollLeft]); // на телефоні гортається сама таблиця
+        st.dir = st.sort === k ? -st.dir : (k === 'name' ? 1 : -1); st.sort = k; save(); drawTab();
+        for (const [q, x] of pos) $(q, el).scrollLeft = x;
+      }));
+    }
+    function drawFiles(el) {
+      el.innerHTML = `<div class="small muted">Витрати точні між будь-якими двома датами, на які є файл. Щоб видалити помилковий файл, натисніть ×.</div>
+        <div class="table-wrap card ea-wrap"><table class="list"><thead><tr><th>Кампанія</th><th>Файли станом на</th></tr></thead><tbody>${d.campaigns.map((k) => `<tr><td><b>${esc(k.title)}</b><div class="small muted">ID ${esc(k.id)}</div></td>
+          <td><div class="ea-files">${k.files.map((f) => `<span class="ea-file" title="Завантажив: ${esc(f.by || '—')}, ${dd(f.at)}">${dd(f.to)}${canEdit() ? `<button data-del="${f.id}" data-to="${f.to}" data-c="${esc(k.title)}" aria-label="Видалити файл станом на ${dd(f.to)}">×</button>` : ''}</span>`).join('')}</div></td></tr>`).join('')}</tbody></table></div>`;
+      $$('[data-del]', el).forEach((b) => (b.onclick = async () => {
+        if (!(await confirmDanger(`Файл «${b.dataset.c}» станом на ${dd(b.dataset.to)}`, 'Статистику з цього файлу буде видалено з порталу. У кабінеті Epicentr Ads нічого не зміниться.', 'Видалити'))) return;
+        try {
+          const r = await api('DELETE', `/api/mp/epc-ads/upload/${b.dataset.del}`);
+          toast('Файл видалено.');
+          if (id && !r.campaign_left) location.hash = '#/mpepcads'; else load();
+        } catch (e) { toast(e.message, true); }
+      }));
+    }
+    await load();
   }
 
-  return { viewMpEpcAds: (id) => (id ? viewCampaign(id) : viewList()).catch((e) => toast(e.message, true)) };
+  return { viewMpEpcAds: (id) => view(id || '').catch((e) => toast(e.message, true)) };
 }

@@ -12,6 +12,7 @@
 import { fail, need } from '../../core/common.js';
 import { shopAllowed } from '../../core/auth.js';
 import { logAudit } from '../../core/requisites.js';
+import { periodOf, adsStat } from './epcstat.js';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -187,6 +188,34 @@ export function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = (
     });
   });
 
+  // Статистика за період: ?account=&campaign=&p= (або from= і to=). Продажі — точно по днях (mp_orders), реклама — різниця між
+  // файлами на початок і кінець періоду (epcstat.js). Товари читаємо лише з тих файлів, що потрібні для меж періоду.
+  app.get('/api/mp/epc-ads/stat', async (c) => {
+    const acc = await accFor(c, c.req.query('account'));
+    const only = String(c.req.query('campaign') || '');
+    const today = kyivDay(now());
+    const [allCamps, ups, ordersFrom] = await Promise.all([
+      db.all(`SELECT campaign_id AS id, title, start_date AS start FROM mp_epc_ads_camp WHERE account_id = ? ORDER BY updated_at DESC`, [acc.id]),
+      db.all(`SELECT id, campaign_id AS camp, period_to AS "to", uploaded_at AS at, by, campaign,
+          COALESCE(spend, (SELECT SUM(json_extract(j.value, '$.spend')) FROM json_each(items) j), 0) AS spend
+        FROM mp_epc_ads_upload WHERE account_id = ? ORDER BY period_to, id`, [acc.id]),
+      firstOrder(acc),
+    ]);
+    const camps = allCamps.filter((k) => !only || k.id === only)
+      .map((k) => ({ ...k, files: ups.filter((u) => u.camp === k.id).map((u) => ({ ...u, total: { ...JSON.parse(u.campaign || '{}'), spend: u.spend } })) }))
+      .filter((k) => k.files.length);
+    if (only && !camps.length) throw fail(404, 'Кампанію не знайдено — завантажте її статистику.');
+    const base = { account: { id: acc.id, name: acc.name }, orders_from: ordersFrom, today };
+    if (!camps.length) return c.json({ ...base, campaigns: [] });
+    const per = periodOf({ p: c.req.query('p'), from: c.req.query('from'), to: c.req.query('to') }, camps, today);
+    const s = adsStat({ camps, from: per.from, to: per.to, today, nameKey });
+    const [rows, lines] = await Promise.all([
+      db.all(`SELECT id, items FROM mp_epc_ads_upload WHERE id IN (SELECT value FROM json_each(?))`, [JSON.stringify(s.need)]),
+      orderLines(acc, s.linesFrom, today),
+    ]);
+    return c.json({ ...base, ...per, ...s.run(new Map(rows.map((x) => [x.id, JSON.parse(x.items || '[]')])), lines) });
+  });
+
   // Кампанія: обране (або останнє) завантаження, товари з розрахунком і зміни від попереднього завантаження.
   app.get('/api/mp/epc-ads/:id{[0-9]+}', async (c) => {
     const acc = await accFor(c, c.req.query('account'));
@@ -237,15 +266,16 @@ export function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = (
     const known = await campOf(acc, campaign.id);
     const iso = new Date(now()).toISOString();
     const dup = await db.get(`SELECT id FROM mp_epc_ads_upload WHERE account_id = ? AND campaign_id = ? AND period_to = ?`, [acc.id, campaign.id, to]);
+    const spend = r2(items.reduce((s, x) => s + x.spend, 0));
     await db.batch([
       [`INSERT INTO mp_epc_ads_camp (account_id, campaign_id, title, start_date, updated_at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(account_id, campaign_id) DO UPDATE SET title = excluded.title, start_date = excluded.start_date, updated_at = excluded.updated_at`,
       [acc.id, campaign.id, campaign.title, start, iso]],
       dup
-        ? [`UPDATE mp_epc_ads_upload SET period_from = ?, uploaded_at = ?, by = ?, campaign = ?, items = ? WHERE id = ?`,
-          [start, iso, by, JSON.stringify(campaign), JSON.stringify(items), dup.id]]
-        : [`INSERT INTO mp_epc_ads_upload (account_id, campaign_id, period_from, period_to, uploaded_at, by, campaign, items) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [acc.id, campaign.id, start, to, iso, by, JSON.stringify(campaign), JSON.stringify(items)]],
+        ? [`UPDATE mp_epc_ads_upload SET period_from = ?, uploaded_at = ?, by = ?, campaign = ?, items = ?, spend = ? WHERE id = ?`,
+          [start, iso, by, JSON.stringify(campaign), JSON.stringify(items), spend, dup.id]]
+        : [`INSERT INTO mp_epc_ads_upload (account_id, campaign_id, period_from, period_to, uploaded_at, by, campaign, items, spend) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [acc.id, campaign.id, start, to, iso, by, JSON.stringify(campaign), JSON.stringify(items), spend]],
       // дату старту змінили — у всіх завантаженнях кампанії період рахуємо від нової
       ...((known?.start || '') !== start ? [[`UPDATE mp_epc_ads_upload SET period_from = ? WHERE account_id = ? AND campaign_id = ?`, [start, acc.id, campaign.id]]] : []),
     ]);
