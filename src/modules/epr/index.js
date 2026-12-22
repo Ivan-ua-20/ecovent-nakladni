@@ -9,6 +9,7 @@
 // Для складу: у «Накладних» таке замовлення позначене «обов'язково роздрукуйте експрес-накладну НП (A4)» (orderInfo нижче).
 import { fail, need, nowIso, loadSettings } from '../../core/common.js';
 import { can } from '../../core/auth.js';
+import { logAudit } from '../../core/requisites.js';
 import { addNewOrder, getOrdersBatch, phpSerialize, phpUrlencode } from '../../integrations/lpcrm.js';
 
 const s = (v, n = 200) => String(v ?? '').trim().slice(0, n);
@@ -20,15 +21,40 @@ const ref = (o) => (o && typeof o === 'object' && s(o.ref, 40) ? { ref: s(o.ref,
 // Опис відправлення з шаблону договору: «Замовлення № {номер} від {дата}» (дата — як у Епіцентрі: 2026-12-18).
 export const descOf = (tpl, o) => s(String(tpl || 'Замовлення № {номер} від {дата}').replace(/\{номер\}/g, o.num).replace(/\{дата\}/g, o.num_date || ''), 100);
 
-// Склад Епіцентру з форми налаштувань.
-function pointOf(p) {
+// Отримувач ТТН рітейлу — завжди Епіцентр (вимога власника): код і назва не залежать від форми й налаштувань.
+export const EPC = { edrpou: '32490244', orgName: 'ТОВ «ЕПІЦЕНТР К»' };
+const NAME_RE = /^[А-ЩЬЮЯҐЄІЇа-щьюяґєії'’ʼ-]{2,40}$/u;
+const phoneNorm = (v) => { const d = String(v ?? '').replace(/\D/g, ''); return (d.length === 10 && d[0] === '0' ? `38${d}` : d).slice(0, 12); };
+const newId = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+
+// Точка (склад) Епіцентру: куди везти й кому. name — необов'язкова позначка, адреса показується завжди.
+export function pointOf(p) {
   const x = p && typeof p === 'object' ? p : {};
   const type = ['doors', 'warehouse'].includes(x.type) ? x.type : 'doors';
   return {
+    id: s(x.id, 30) || newId(), gln: String(x.gln ?? '').replace(/\D/g, '').slice(0, 14), upd: x.upd?.at ? { at: s(x.upd.at, 30), who: s(x.upd.who, 80) } : null,
     name: s(x.name, 80), type, city: ref(x.city), street: type === 'doors' ? ref(x.street) : null, house: s(x.house, 20), flat: s(x.flat, 20),
     warehouse: type === 'warehouse' ? ref(x.warehouse) : null,
-    last: s(x.last, 40), first: s(x.first, 40), middle: s(x.middle, 40), phone: String(x.phone ?? '').replace(/\D/g, '').slice(0, 12),
+    last: s(x.last, 40), first: s(x.first, 40), middle: s(x.middle, 40), phone: phoneNorm(x.phone),
   };
+}
+// Точки договору з бази (старі записи без id отримують номер за порядком).
+const pointsOf = (a) => parse(a?.points, []).map((p, i) => ({ ...pointOf({ ...p, id: p.id || `p${i}` }) }));
+const pointAddr = (p) => [p.city?.name, p.type === 'warehouse' ? p.warehouse?.name : [p.street?.name, p.house, p.flat && `оф. ${p.flat}`].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+const pointWho = (p) => [p.last, p.first, p.middle].filter(Boolean).join(' ');
+// Що змінилося в точці — для історії: «телефон: … → …».
+export function pointDiff(a, b) {
+  return [['ПІБ', pointWho], ['телефон', (p) => p.phone], ['адреса', pointAddr], ['позначка', (p) => p.name], ['GLN', (p) => p.gln]]
+    .map(([t, f]) => [t, f(a), f(b)]).filter(([, x, y]) => x !== y).map(([t, x, y]) => `${t}: ${x || '—'} → ${y || '—'}`);
+}
+function checkPoint(p) {
+  if (!p.city) throw fail(400, 'Оберіть населений пункт точки зі списку Нової пошти.');
+  if (p.type === 'doors' && !p.street) throw fail(400, 'Оберіть вулицю точки зі списку Нової пошти.');
+  if (p.type === 'doors' && !p.house) throw fail(400, 'Вкажіть будинок точки.');
+  if (p.type === 'warehouse' && !p.warehouse) throw fail(400, 'Оберіть відділення точки зі списку Нової пошти.');
+  if (!NAME_RE.test(p.last) || !NAME_RE.test(p.first) || (p.middle && !NAME_RE.test(p.middle))) throw fail(400, 'Прізвище, ім’я й по батькові — українськими літерами.');
+  if (!/^380\d{9}$/.test(p.phone)) throw fail(400, 'Телефон точки: 0XXXXXXXXX.');
+  return p;
 }
 function tplOf(t) {
   const x = t && typeof t === 'object' ? t : {};
@@ -36,11 +62,11 @@ function tplOf(t) {
   return {
     sender: { contact: s(sn.contact, 40), from: sn.from === 'warehouse' ? 'warehouse' : 'doors', city: ref(sn.city), warehouse: ref(sn.warehouse), address: ref(sn.address) },
     payer: ['Sender', 'Recipient', 'ThirdPerson'].includes(x.payer) ? x.payer : 'Sender', method: x.method === 'Cash' ? 'Cash' : 'NonCash',
-    edrpou: String(x.edrpou ?? '').replace(/\D/g, '').slice(0, 10), orgName: s(x.orgName, 200), desc: s(x.desc, 100) || 'Замовлення № {номер} від {дата}',
+    ...EPC, desc: s(x.desc, 100) || 'Замовлення № {номер} від {дата}',
   };
 }
 const pubAcc = (a) => ({
-  id: a.id, name: a.name, np_account: a.np_account, tpl: tplOf(parse(a.tpl, {})), points: parse(a.points, []), crm_office: a.crm_office, crm_site: a.crm_site,
+  id: a.id, name: a.name, np_account: a.np_account, tpl: tplOf(parse(a.tpl, {})), points: pointsOf(a), crm_office: a.crm_office, crm_site: a.crm_site,
   crm_delivery: a.crm_delivery, crm_field1: a.crm_field1, require_doc: !!a.require_doc, active: !!a.active,
 });
 const pubOrder = (o, a) => ({
@@ -80,7 +106,7 @@ export function mountEpr(app, { db, fetchFn, services = {} }) {
     const f = {
       name: s(b.name ?? cur?.name, 100), np_account: Number(b.np_account ?? cur?.np_account) || null,
       tpl: JSON.stringify(tplOf(b.tpl ?? parse(cur?.tpl, {}))),
-      points: JSON.stringify((Array.isArray(b.points) ? b.points : parse(cur?.points, [])).slice(0, 50).map(pointOf).filter((p) => p.name && p.city)),
+      points: JSON.stringify((Array.isArray(b.points) ? b.points : pointsOf(cur)).slice(0, 200).map(pointOf).filter((p) => p.city)),
       crm_office: String(b.crm_office ?? cur?.crm_office ?? '').replace(/\D/g, '').slice(0, 10), crm_site: s(b.crm_site ?? cur?.crm_site, 100),
       crm_delivery: s(b.crm_delivery ?? cur?.crm_delivery, 40), crm_field1: s(b.crm_field1 ?? cur?.crm_field1, 120),
       require_doc: (b.require_doc ?? (cur ? !!cur.require_doc : true)) ? 1 : 0, active: (b.active ?? (cur ? !!cur.active : true)) ? 1 : 0,
@@ -97,6 +123,67 @@ export function mountEpr(app, { db, fetchFn, services = {} }) {
   }
   app.post('/api/epr/accounts', async (c) => c.json(pubAcc(await accOf(await saveAcc(c, null)))));
   app.put('/api/epr/accounts/:id', async (c) => c.json(pubAcc(await accOf(await saveAcc(c, await accOf(c.req.param('id')))))));
+
+  // ---------- точки Епіцентру (адресна книга): змінює той, хто створює ТТН; зміна діє для всіх ----------
+  const needPoints = (c) => { need(c, 'retail.edit'); need(c, 'np.ttn.create'); };
+  // Змінити список точок договору: fn(список) → новий список. Якщо його тим часом змінив хтось інший — повторюємо на свіжих даних.
+  async function editPoints(accId, fn) {
+    for (let i = 0; i < 4; i++) {
+      const a = await accOf(accId);
+      const next = fn(pointsOf(a));
+      const r = await db.run(`UPDATE epr_accounts SET points = ? WHERE id = ? AND points = ?`, [JSON.stringify(next), a.id, a.points]);
+      if (r.changes) return;
+    }
+    throw fail(409, 'Список точок щойно змінив хтось інший — спробуйте ще раз.');
+  }
+  const stamp = (c) => ({ at: nowIso(), who: who(c) });
+  // Зберегти точку: pid — змінити наявну, без pid — додати. Повертає { point, diff, added }.
+  async function savePoint(c, accId, pid, data) {
+    let out;
+    await editPoints(accId, (list) => {
+      if (!pid) {
+        if (list.length >= 200) throw fail(400, 'Не більше 200 точок в одному договорі.');
+        const point = checkPoint(pointOf({ ...data, id: '', upd: stamp(c) }));
+        if (list.some((x) => pointAddr(x) === pointAddr(point))) throw fail(409, `Точка з цією адресою вже є: ${pointAddr(point)}.`);
+        out = { point, diff: [], added: true };
+        return [...list, point];
+      }
+      const cur = list.find((x) => x.id === pid);
+      if (!cur) throw fail(404, 'Точку Епіцентру не знайдено — можливо, її прибрали.');
+      const point = checkPoint(pointOf({ ...cur, ...data, id: cur.id, upd: stamp(c) }));
+      const diff = pointDiff(cur, point);
+      out = { point: diff.length ? point : cur, diff, added: false };
+      return diff.length ? list.map((x) => (x.id === pid ? point : x)) : list;
+    });
+    if (out.added) await logPoint(c, accId, `додано точку: ${pointWho(out.point)}, ${out.point.phone}`, out.point);
+    else if (out.diff.length) await logPoint(c, accId, out.diff.join('; '), out.point);
+    return out;
+  }
+  // Журнал змін точок — у спільному журналі порталу (audit_log).
+  const logPoint = (c, accId, action, p) => logAudit(db, { user: c.get('user'), kind: 'epr_point', refId: String(accId), action: s(action, 600), changes: [{ field: 'Точка', from: '', to: pointAddr(p) }] });
+  app.get('/api/epr/accounts/:id{[0-9]+}/points-log', async (c) => {
+    need(c, 'retail.view');
+    const rows = await db.all(`SELECT at, user_name, action, changes FROM audit_log WHERE kind = 'epr_point' AND ref_id = ? ORDER BY id DESC LIMIT 50`, [c.req.param('id')]);
+    return c.json({ rows: rows.map((x) => ({ at: x.at, who: x.user_name, text: x.action, addr: parse(x.changes, [])[0]?.to || '' })) });
+  });
+  app.post('/api/epr/accounts/:id{[0-9]+}/points', async (c) => {
+    needPoints(c);
+    const r = await savePoint(c, c.req.param('id'), '', await c.req.json().catch(() => ({})));
+    return c.json(r.point);
+  });
+  app.put('/api/epr/accounts/:id{[0-9]+}/points/:pid', async (c) => {
+    needPoints(c);
+    const r = await savePoint(c, c.req.param('id'), c.req.param('pid'), await c.req.json().catch(() => ({})));
+    return c.json(r.point);
+  });
+  app.delete('/api/epr/accounts/:id{[0-9]+}/points/:pid', async (c) => {
+    needPoints(c);
+    const pid = c.req.param('pid');
+    let gone = null;
+    await editPoints(c.req.param('id'), (list) => { gone = list.find((x) => x.id === pid); if (!gone) throw fail(404, 'Точку вже прибрали.'); return list.filter((x) => x.id !== pid); });
+    await logPoint(c, c.req.param('id'), `прибрано точку: ${pointWho(gone)}, ${gone.phone}`, gone);
+    return c.json({ ok: true });
+  });
 
   // ================================================================ замовлення
   const FILTERS = {
@@ -157,13 +244,26 @@ export function mountEpr(app, { db, fetchFn, services = {} }) {
     if (o.ttn) throw fail(400, `У замовленні вже є ТТН ${o.ttn}.`);
     if (!services.npttn?.create) throw fail(400, 'Модуль створення ТТН не підключено.');
     const body = await c.req.json().catch(() => ({}));
-    const r = await services.npttn.create(c, { ...body, order_ref: o.num, remember: false }, { source: 'epr', sourceId: String(o.id), log: false });
+    // Отримувач — завжди Епіцентр, хоч би що прийшло з форми.
+    const recipient = { ...(body.recipient || {}), kind: 'org', ...EPC };
+    const r = await services.npttn.create(c, { ...body, recipient, order_ref: o.num, remember: false }, { source: 'epr', sourceId: String(o.id), log: false });
     const info = r.recipient_info;
     await db.run(`UPDATE epr_orders SET ttn = ?, ttn_id = ?, ttn_at = ?, place = ?, customer = ?, phone = ?, declared = ?, updated_at = ? WHERE id = ?`,
       [r.ttn, r.id, nowIso(), s(`${r.recipient} · ${r.place}`, 300), s(info.contact, 120), info.phone, r.declared, nowIso(), o.id]);
     const o2 = await orderOf(o.id);
     await note(c, o2, 'ttn', `створено ТТН ${r.ttn} (Нова пошта, ${r.recipient}, ${r.place})`, { ttn: r.ttn });
-    return c.json({ ok: true, ttn: r.ttn, id: r.id, cost: r.cost, estimated: r.estimated, service: r.service, account: r.account_id });
+    // Виправлене у формі зберігаємо в точку (save_point). ТТН уже створена, тож збій тут її не скасовує — лише попереджаємо.
+    let point = null;
+    if (body.save_point && ['doors', 'warehouse'].includes(body.to?.type)) {
+      try {
+        const { last, first, middle, phone } = recipient;
+        const { type, city, street, house, flat, warehouse } = body.to;
+        const sp = await savePoint(c, o.account_id, s(body.point_id, 30), { last, first, middle, phone, type, city, street, house, flat, warehouse });
+        point = { saved: sp.added || sp.diff.length > 0, added: sp.added };
+        if (point.saved) await note(c, await orderOf(o.id), 'edit', sp.added ? `додано точку Епіцентру: ${pointAddr(sp.point)}` : `оновлено точку Епіцентру — ${sp.diff.join('; ')}`);
+      } catch (e) { point = { saved: false, error: e.message }; }
+    }
+    return c.json({ ok: true, ttn: r.ttn, id: r.id, cost: r.cost, estimated: r.estimated, service: r.service, account: r.account_id, point });
   });
   app.delete('/api/epr/orders/:id{[0-9]+}/ttn', async (c) => {
     need(c, 'retail.edit');
