@@ -1,6 +1,7 @@
 // Модуль «Рітейл → Епіцентр»: відправки на склади Епіцентру (ТОВ «ЕПІЦЕНТР К»).
 // Порядок, як просив власник:
-//  1) менеджер додає замовлення — номер і дата замовлення Епіцентру (номер — без повторів);
+//  1) менеджер завантажує PDF замовлення (або вписує номер і дату) — точка й товари підбираються самі, бухгалтеру
+//     йде запит на рахунок і накладну (docs.js); номер — без повторів;
 //  2) одразу створює ТТН Нової пошти за шаблоном договору (відправник, забір з адреси складу, отримувач-юрособа й склад
 //     Епіцентру з контактною особою, платить відправник безготівкою, опис «Замовлення № … від …») — через модуль npttn;
 //  3) ПІБ і телефон покупця для LP-CRM беруться з ТТН (контактна особа отримувача);
@@ -10,6 +11,7 @@
 import { fail, need, nowIso, loadSettings } from '../../core/common.js';
 import { can } from '../../core/auth.js';
 import { logAudit } from '../../core/requisites.js';
+import { mountEprDocs, pdfOf } from './docs.js';
 import { addNewOrder, getOrdersBatch, phpSerialize, phpUrlencode } from '../../integrations/lpcrm.js';
 
 const s = (v, n = 200) => String(v ?? '').trim().slice(0, n);
@@ -74,9 +76,10 @@ const pubOrder = (o, a) => ({
   place: o.place, customer: o.customer, phone: o.phone, declared: o.declared, products: parse(o.products, []), total: o.total, crm_id: o.crm_id, crm_at: o.crm_at,
   doc_printed_at: o.doc_printed_at, mark_printed_at: o.mark_printed_at, log: parse(o.log, []), user: o.user_name, created_at: o.created_at,
   require_doc: a ? !!a.require_doc : true, np_account: a?.np_account || null,
+  delivery_date: o.delivery_date || '', gln: o.gln || '', point_id: o.point_id || '', fin_at: o.fin_at || '', docs: o.docs ? String(o.docs).split(',') : [],
 });
 
-export function mountEpr(app, { db, fetchFn, services = {} }) {
+export function mountEpr(app, { db, fetchFn, services = {}, onCleanup }) {
   const who = (c) => s(c.get('user')?.name || c.get('user')?.login, 80);
   const accOf = async (id) => {
     const a = await db.get(`SELECT * FROM epr_accounts WHERE id = ?`, [Number(id)]);
@@ -187,7 +190,7 @@ export function mountEpr(app, { db, fetchFn, services = {} }) {
 
   // ================================================================ замовлення
   const FILTERS = {
-    nottn: `o.ttn = ''`, noprod: `o.ttn != '' AND o.products = '[]'`, nocrm: `o.crm_id = '' AND o.products != '[]'`,
+    nottn: `o.ttn = ''`, noprod: `o.products = '[]'`, nodocs: `o.fin_at != '' AND (SELECT COUNT(DISTINCT f.kind) FROM epr_files f WHERE f.order_id = o.id AND f.kind != 'order') < 2`, nocrm: `o.crm_id = '' AND o.products != '[]'`,
     noprint: `o.ttn != '' AND o.doc_printed_at = '' AND a.require_doc = 1`,
   };
   app.get('/api/epr/orders', async (c) => {
@@ -198,7 +201,7 @@ export function mountEpr(app, { db, fetchFn, services = {} }) {
     const p = [];
     if (FILTERS[f]) w.push(FILTERS[f]);
     if (q) { w.push(`(o.num LIKE ? OR o.ttn LIKE ? OR o.phone LIKE ? OR o.customer LIKE ? OR o.crm_id = ?)`); p.push(`%${q}%`, `%${q}%`, `%${q.replace(/\D/g, '') || q}%`, `%${q}%`, q); }
-    const rows = await db.all(`SELECT o.*, a.name AS acc_name, a.require_doc AS acc_doc, a.np_account AS acc_np FROM epr_orders o LEFT JOIN epr_accounts a ON a.id = o.account_id WHERE ${w.join(' AND ')} ORDER BY o.created_at DESC LIMIT 300`, p);
+    const rows = await db.all(`SELECT o.*, a.name AS acc_name, a.require_doc AS acc_doc, a.np_account AS acc_np, (SELECT GROUP_CONCAT(DISTINCT f.kind) FROM epr_files f WHERE f.order_id = o.id) AS docs FROM epr_orders o LEFT JOIN epr_accounts a ON a.id = o.account_id WHERE ${w.join(' AND ')} ORDER BY o.created_at DESC LIMIT 300`, p);
     const counts = await db.get(`SELECT COUNT(*) AS all_n, ${Object.entries(FILTERS).map(([k, x]) => `SUM(CASE WHEN ${x} THEN 1 ELSE 0 END) AS ${k}`).join(', ')}
       FROM epr_orders o LEFT JOIN epr_accounts a ON a.id = o.account_id WHERE o.status != 'cancelled' AND o.created_at >= ?`, [new Date(Date.now() - 60 * 86400000).toISOString()]);
     return c.json({ rows: rows.map((o) => pubOrder(o, { name: o.acc_name, require_doc: o.acc_doc ?? 1, np_account: o.acc_np })), counts });
@@ -207,11 +210,20 @@ export function mountEpr(app, { db, fetchFn, services = {} }) {
     need(c, 'retail.view');
     const o = await orderOf(c.req.param('id'));
     const a = await db.get(`SELECT * FROM epr_accounts WHERE id = ?`, [o.account_id]);
-    return c.json({ ...pubOrder(o, a), acc: a ? pubAcc(a) : null, ttn_row: o.ttn_id ? await services.npttn?.byId?.(o.ttn_id).then((r) => (r ? { id: r.id, service: r.service, cost: r.cost, estimated: r.estimated, send_date: r.send_date, account_id: r.account_id, seats: r.seats, weight: r.weight, recipient: r.recipient, deleted_at: r.deleted_at } : null)) : null });
+    return c.json({ ...pubOrder(o, a), files: await docs.filesOf(o.id), acc: a ? pubAcc(a) : null, ttn_row: o.ttn_id ? await services.npttn?.byId?.(o.ttn_id).then((r) => (r ? { id: r.id, service: r.service, cost: r.cost, estimated: r.estimated, send_date: r.send_date, account_id: r.account_id, seats: r.seats, weight: r.weight, recipient: r.recipient, deleted_at: r.deleted_at } : null)) : null });
   });
-  app.post('/api/epr/orders', async (c) => {
-    need(c, 'retail.edit');
-    const b = await c.req.json().catch(() => ({}));
+  // Рядки товарів з форми чи PDF: товар LP-CRM, кількість, ціна; barcode — штрихкод Епіцентру (якщо замовлення з PDF).
+  function productsOf(raw) {
+    const list = (Array.isArray(raw) ? raw : []).slice(0, 50).map((p) => ({
+      product_id: String(p?.product_id ?? '').replace(/\D/g, '').slice(0, 12), name: s(p?.name, 200), sku: s(p?.sku, 60),
+      qty: Math.max(0, Math.round(num(p?.qty))), price: num(p?.price), ...(/^\d{8,14}$/.test(String(p?.barcode || '')) ? { barcode: String(p.barcode) } : {}),
+    }));
+    const bad = list.findIndex((p) => !p.product_id || !(p.qty > 0) || !(p.price > 0));
+    if (bad >= 0) throw fail(400, `Рядок ${bad + 1}: оберіть товар LP-CRM, кількість і ціну.`);
+    return { list, total: Math.round(list.reduce((t, p) => t + p.qty * p.price, 0) * 100) / 100 };
+  }
+  const itemsText = (list, total) => `товари: ${list.map((p) => `${p.name || `ID ${p.product_id}`} × ${p.qty} по ${p.price}`).join('; ')} — разом ${total} грн`;
+  async function createOrder(c, b, how = '') {
     const a = await accOf(b.account_id);
     if (!a.active) throw fail(400, 'Цей договір Епіцентру вимкнено.');
     const n = s(b.num, 40).replace(/\s/g, '');
@@ -220,10 +232,33 @@ export function mountEpr(app, { db, fetchFn, services = {} }) {
     if (!d) throw fail(400, 'Вкажіть дату замовлення Епіцентру.');
     const dup = await db.get(`SELECT id, status FROM epr_orders WHERE num = ?`, [n]);
     if (dup) throw Object.assign(fail(409, `Замовлення Епіцентру № ${n} уже додано${dup.status === 'cancelled' ? ' (скасоване)' : ''}.`), { extra: { id: dup.id } });
-    await db.run(`INSERT INTO epr_orders (account_id, num, num_date, user_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`, [a.id, n, d, who(c), nowIso(), nowIso()]);
-    const o = await db.get(`SELECT * FROM epr_orders WHERE num = ?`, [n]);
-    await note(c, o, 'create', `додано замовлення Епіцентру № ${n} від ${uaDate(d)}`);
-    return c.json(pubOrder(o, a));
+    const { list, total } = productsOf(b.products);
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(b.delivery_date || '')) ? String(b.delivery_date) : '';
+    const pt = pointsOf(a).find((p) => p.id === s(b.point_id, 30));
+    const r = await db.run(`INSERT INTO epr_orders (account_id, num, num_date, delivery_date, gln, point_id, products, total, user_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(num) DO NOTHING`,
+      [a.id, n, d, day, String(b.gln ?? '').replace(/\D/g, '').slice(0, 14), pt?.id || '', JSON.stringify(list), total, who(c), nowIso(), nowIso()]);
+    if (!r.changes) throw fail(409, `Замовлення Епіцентру № ${n} уже додано.`);
+    await note(c, await db.get(`SELECT * FROM epr_orders WHERE num = ?`, [n]), 'create', `додано замовлення Епіцентру № ${n} від ${uaDate(d)}${how}${list.length ? `; ${itemsText(list, total)}` : ''}`);
+    // Товар, який портал не впізнав, а менеджер обрав, — запам'ятовуємо за штрихкодом.
+    const learn = (Array.isArray(b.products) ? b.products : []).slice(0, 50).filter((p) => p?.remember && /^\d{8,14}$/.test(String(p.barcode || '')));
+    if (learn.length) await db.batch(learn.map((p) => [`INSERT INTO epr_barcodes (barcode, product_id, user_name, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(barcode) DO UPDATE SET product_id = excluded.product_id, user_name = excluded.user_name, updated_at = excluded.updated_at`, [String(p.barcode), Number(String(p.product_id).replace(/\D/g, '')), who(c), nowIso()]]));
+    return db.get(`SELECT * FROM epr_orders WHERE num = ?`, [n]);
+  }
+  const docs = mountEprDocs(app, { db, services, onCleanup, orderOf, note, createOrder, pointsOf, epc: EPC });
+  // pdf — файл замовлення, request — одразу запит у «Фінансові питання», tg_id — PDF узято з групи (посилання бота).
+  app.post('/api/epr/orders', async (c) => {
+    need(c, 'retail.edit');
+    const b = await c.req.json().catch(() => ({}));
+    const pdf = b.pdf ? pdfOf(b.pdf) : null;
+    const o = await createOrder(c, b, pdf ? ' з PDF' : '');
+    // Замовлення вже є: збій файлу чи Telegram його не скасовує, лише попереджаємо.
+    let warning = '';
+    try {
+      if (pdf) await docs.store(c, o, 'order', pdf, { number: o.num, date: o.num_date, total: o.total });
+      if (!(b.tg_id && await docs.fromTg(c, b.tg_id, o, !!b.request)) && b.request) await docs.request(c, o.id);
+    } catch (e) { warning = e.message; }
+    const o2 = await orderOf(o.id);
+    return c.json({ ...pubOrder(o2, await accOf(o2.account_id)), warning });
   });
   app.post('/api/epr/orders/:id{[0-9]+}/cancel', async (c) => {
     need(c, 'retail.edit');
@@ -232,6 +267,7 @@ export function mountEpr(app, { db, fetchFn, services = {} }) {
     if (o.ttn) throw fail(400, 'Спершу видаліть ТТН (кнопка «Видалити ТТН»), потім скасовуйте замовлення.');
     await db.run(`UPDATE epr_orders SET status = 'cancelled', updated_at = ? WHERE id = ?`, [nowIso(), o.id]);
     await note(c, o, 'cancel', 'замовлення скасовано');
+    await docs.cancelled(o);
     return c.json({ ok: true });
   });
 
@@ -282,18 +318,11 @@ export function mountEpr(app, { db, fetchFn, services = {} }) {
     need(c, 'retail.edit');
     const o = await orderOf(c.req.param('id'));
     if (o.crm_id) throw fail(400, 'Замовлення вже в LP-CRM — товари змінюйте там.');
-    if (!o.ttn) throw fail(400, 'Спершу створіть ТТН — з неї беруться дані покупця.');
     const b = await c.req.json().catch(() => ({}));
-    const list = (Array.isArray(b.products) ? b.products : []).slice(0, 50).map((p) => ({
-      product_id: String(p?.product_id ?? '').replace(/\D/g, '').slice(0, 12), name: s(p?.name, 200), sku: s(p?.sku, 60),
-      qty: Math.max(0, Math.round(num(p?.qty))), price: num(p?.price),
-    }));
+    const { list, total } = productsOf(b.products);
     if (!list.length) throw fail(400, 'Додайте хоча б один товар.');
-    const bad = list.findIndex((p) => !p.product_id || !(p.qty > 0) || !(p.price > 0));
-    if (bad >= 0) throw fail(400, `Рядок ${bad + 1}: оберіть товар LP-CRM, кількість і ціну.`);
-    const total = Math.round(list.reduce((a, p) => a + p.qty * p.price, 0) * 100) / 100;
     await db.run(`UPDATE epr_orders SET products = ?, total = ?, updated_at = ? WHERE id = ?`, [JSON.stringify(list), total, nowIso(), o.id]);
-    await note(c, { ...o, total }, 'edit', `товари: ${list.map((p) => `${p.name || `ID ${p.product_id}`} × ${p.qty} по ${p.price}`).join('; ')} — разом ${total} грн`);
+    await note(c, { ...o, total }, 'edit', itemsText(list, total));
     return c.json({ ok: true, total });
   });
 
@@ -369,7 +398,8 @@ export function mountEpr(app, { db, fetchFn, services = {} }) {
     if (!o && t.length >= 10) o = await db.get(`SELECT * FROM epr_orders WHERE status != 'cancelled' AND ttn = ? ORDER BY created_at DESC LIMIT 1`, [t]);
     if (!o) return null;
     const a = await db.get(`SELECT name, require_doc, np_account FROM epr_accounts WHERE id = ?`, [o.account_id]);
-    return { id: o.id, num: o.num, num_date: o.num_date, ttn: o.ttn, account: a?.name || '', require_doc: a ? !!a.require_doc : true, np_account: a?.np_account || null, doc_printed_at: o.doc_printed_at, place: o.place, crm_id: o.crm_id };
+    return { id: o.id, num: o.num, num_date: o.num_date, ttn: o.ttn, account: a?.name || '', require_doc: a ? !!a.require_doc : true, np_account: a?.np_account || null, doc_printed_at: o.doc_printed_at, mark_printed_at: o.mark_printed_at, place: o.place, crm_id: o.crm_id, total: o.total, products: parse(o.products, []), fin_at: o.fin_at || '',
+      files: (await docs.filesOf(o.id)).filter((f) => f.kind !== 'order') };
   }
   // Для головної сторінки: що в Епіцентрі чекає дій.
   async function attention(u) {
@@ -381,5 +411,5 @@ export function mountEpr(app, { db, fetchFn, services = {} }) {
       { key: 'epr_nocrm', level: 'info', count: r?.nocrm || 0, label: 'Епіцентр: ще не передано в LP-CRM', link: '#/eprorders' },
     ].filter((x) => x.count > 0);
   }
-  return { orderInfo, attention };
+  return { orderInfo, attention, tgFile: docs.tgFile, tgCallback: docs.tgCallback };
 }

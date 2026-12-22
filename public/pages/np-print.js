@@ -64,9 +64,37 @@ export function pickupDialog(pre0) {
 }
 
 
+// Кілька PDF одним файлом — щоб складу друкувати все одразу. Бібліотеку вантажимо лише тут (вона велика).
+async function mergePdf(list) {
+  const { PDFDocument } = await import('../vendor/pdf-lib.js');
+  const out = await PDFDocument.create();
+  for (const data of list) {
+    const src = await PDFDocument.load(data, { ignoreEncryption: true });
+    (await out.copyPages(src, src.getPageIndices())).forEach((p) => out.addPage(p));
+  }
+  return new Blob([await out.save()], { type: 'application/pdf' });
+}
+const getPdf = async (url) => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Файл не отримано.');
+  return res.arrayBuffer();
+};
+// Відкрити для друку збережені PDF (одним файлом). true — відкрито.
+export async function printFiles(urls, title = 'Документ') {
+  const win = window.open('', '_blank');
+  try {
+    const list = await Promise.all(urls.map(getPdf));
+    const url = URL.createObjectURL(list.length === 1 ? new Blob([list[0]], { type: 'application/pdf' }) : await mergePdf(list));
+    if (win) win.location.href = url; else window.open(url, '_blank');
+    toast(title);
+    return true;
+  } catch (e) { win?.close(); toast(e.message, true); return false; }
+}
+
 // Надрукувати документ ТТН. kind: 'mark' — маркування 100×100, 'doc' — експрес-накладна A4.
+// before — адреси PDF, які йдуть перед документом НП (рахунок, накладна) — усе одним файлом.
 // order — № замовлення для «Історії обробки». Повертає true, якщо PDF відкрито.
-export async function printNp(ttn, { kind = 'mark', account = '', order = '', pickup = true } = {}) {
+export async function printNp(ttn, { kind = 'mark', account = '', order = '', pickup = true, before = [] } = {}) {
   const win = window.open('', '_blank'); // одразу, у відповідь на натискання — інакше браузер заблокує вкладку
   if (win) win.document.write('<p style="font:16px sans-serif;padding:24px">Готую документ Нової пошти…</p>');
   try {
@@ -85,7 +113,12 @@ export async function printNp(ttn, { kind = 'mark', account = '', order = '', pi
     const q = new URLSearchParams({ ...(order ? { order } : {}), ...(acc ? { account: acc } : {}) }).toString();
     const res = await fetch(`/api/np/${kind === 'doc' ? 'document' : 'marking'}/${encodeURIComponent(ttn)}${q ? `?${q}` : ''}`);
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Документ Нової пошти не отримано.');
-    const url = URL.createObjectURL(await res.blob());
+    let blob = await res.blob();
+    if (before.length) {
+      const own = await Promise.all(before.map(getPdf));
+      try { blob = await mergePdf([...own, await blob.arrayBuffer()]); } catch { throw new Error('Не вдалося з’єднати документи в один файл — надрукуйте кожен окремою кнопкою.'); }
+    }
+    const url = URL.createObjectURL(blob);
     if (win) win.location.href = url; else window.open(url, '_blank');
     toast(`${kind === 'doc' ? 'Експрес-накладна' : 'Маркування'} · ТТН ${ttn}`);
     return true;

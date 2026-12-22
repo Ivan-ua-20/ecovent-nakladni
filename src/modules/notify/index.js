@@ -113,7 +113,7 @@ export function mountTg(app, { db, fetchFn, services = {} }) {
       const cq = upd.callback_query;
       const u = await db.get(`SELECT * FROM users WHERE tg_chat_id = ? AND active = 1`, [String(cq.from?.id || '')]);
       let note = '';
-      try { note = (await services.b2b?.tgCallback?.(cq, u || null, base)) || ''; } catch (e) { note = String(e.message || e).slice(0, 150); }
+      try { note = (await (String(cq.data || '').startsWith('ed:') ? services.epr : services.b2b)?.tgCallback?.(cq, u || null, base)) || ''; } catch (e) { note = String(e.message || e).slice(0, 150); }
       await tg(s.tg_token, 'answerCallbackQuery', { callback_query_id: cq.id, text: typeof note === 'string' ? note : '' }).catch(() => {});
       return c.json({ ok: true });
     }
@@ -127,7 +127,8 @@ export function mountTg(app, { db, fetchFn, services = {} }) {
       if (msg.left_chat_member?.is_bot && msg.left_chat_member.username === s.tg_bot) { await b2b?.tgGroupLeft?.(String(chat)); await services.checks?.tgGroupLeft?.(String(chat)); return c.json({ ok: true }); }
       // Файл у групі: маркування (відповідь боту в групі партнера) або рахунок / накладна («Фінансові питання»).
       if (msg.document || msg.photo) {
-        try { await services.b2b?.tgGroupMessage?.(msg, base); } catch (e) { console.error('tg group file', e); }
+        // Епіцентр: PDF замовлення або документ до нього; решту забирає B2B (pre — вже завантажений файл)
+        try { const r = (await services.epr?.tgFile?.(msg, base)) || {}; if (!r.done) await services.b2b?.tgGroupMessage?.(msg, base, r.pre); } catch (e) { console.error('tg group file', e); }
         return c.json({ ok: true });
       }
       const g = /^\/(?:link|start)(?:@\w+)?\s+([0-9a-f]{12,24})\b/i.exec(String(msg.text || ''));

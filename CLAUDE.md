@@ -179,6 +179,6 @@ for t in tests/*.test.mjs; do node --no-warnings "$t" || break; done   # усі 
 | B2B «Новини» (статті, файли D1/R2, Telegram-групи партнерів) | `src/modules/b2b/news.js`, сторінки — `public/pages/b2b-news.js` |
 | B2B «ТТН створює Ековент» (отримувач НП, створення ТТН через API НП) | `src/modules/b2b/npttn.js`, API НП — `src/integrations/novaposhta.js`, сторінки — `public/pages/np-picker.js`, `b2b-npttn.js` |
 | «Нова пошта»: створення ТТН менеджерами (право `np.ttn.create`, повна форма, поштомати, список ТТН), друк A4 / маркування з перевіркою забору | `src/modules/npttn/index.js`, сторінки — `public/pages/npttn.js`, `np-print.js` |
-| Рітейл → Епіцентр (замовлення → ТТН за шаблоном договору → покупець з ТТН → товари → LP-CRM; обов'язкова експрес-накладна A4 у «Накладних») | `src/modules/epr/index.js`, сторінка — `public/pages/epr.js` |
+| Рітейл → Епіцентр (замовлення → ТТН за шаблоном договору → покупець з ТТН → товари → LP-CRM; обов'язкова експрес-накладна A4 у «Накладних»); PDF замовлення, запит бухгалтеру й документи з «Фінансових питань» — `docs.js` (кнопки бота `ed:`) | `src/modules/epr/index.js`, `docs.js`, сторінка — `public/pages/epr.js` |
 | Змінні середовища Cloudflare | `README.md` → «Cloudflare Pages» |
 | Опис для користувачів | `README.md` |
