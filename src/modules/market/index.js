@@ -1,6 +1,6 @@
 // Модуль «Маркетплейси»: замовлення магазинів Розетки (кабінет продавця), Prom, Епіцентру і сайту iHunt (WordPress, site.js) — в одному місці.
 // Магазини й доступи — у модулі «Маркування» (Налаштування → Доставка), звідси — через services.marking.
-// Замовлення зберігаються в базі (45 днів): фонова задача раз на кілька хвилин забирає змінені з часу останньої
+// Замовлення зберігаються в базі (Розетка — 4 роки, Епіцентр — 2 роки, Prom — 45 днів): фонова задача раз на кілька хвилин забирає змінені з часу останньої
 // синхронізації — по кілька сторінок за раз; незавершений прохід продовжується з наступної сторінки.
 import { fail, need, nowIso } from '../../core/common.js';
 import { shopAllowed, accessOf } from '../../core/auth.js';
@@ -22,7 +22,10 @@ import { mountMarketSite, siteRow, bankTx, BANK_SQL } from './site.js';
 const KEEP_DAYS = 45;
 const HISTORY_YEARS = 4; // Розетка: історія типово за 4 роки (період можна обрати), зберігається весь цей час
 const HIST_MIN_DAY = '2010-01-01';
-const KEEP_DAYS_BY_MP = { rozetka: HISTORY_YEARS * 366 + 31, site: 400 };
+// Епіцентр — 2 роки: «Усі замовлення» в «Рекламі Епіцентру» рахуються від старту кампанії, а кампанії тривають місяцями.
+const KEEP_DAYS_BY_MP = { rozetka: HISTORY_YEARS * 366 + 31, epc: 731, site: 400 };
+const EPC_HIST_KEY = 'mp_epc_hist'; // стан разового завантаження старих замовлень Епіцентру: { магазин: { from, cursor, done, saved, error, error_at } }
+const EPC_HIST_RETRY_MS = 3600e3; // після помилки — наступна спроба через годину
 const HIST_PAGES_PER_RUN = 5;
 // Скільки замовлень історії записувати за добу: ліміт записів D1 (100 тис. рядків на день, з індексами) спільний
 // для всього сайту — історія розтягується на кілька днів, щоб рахунки й накладні не зупинились.
@@ -416,6 +419,45 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     return out.shops ? out : { skipped: 'історія не завантажується' };
   }
 
+  // Епіцентр: старі замовлення (змінені від межі зберігання) — один раз для кожного магазину, по кілька сторінок за запуск.
+  // Звичайна синхронізація бере лише 30 днів і нові зміни. Товари в довідник (mp_items) звідси не додаємо: давні позиції там не потрібні.
+  async function epcHistAll() {
+    const shops = ((await shopsOf()).epc || []).filter((a) => a.active);
+    if (!shops.length) return { skipped: 'магазинів Епіцентру немає' };
+    const all = await getSetting(EPC_HIST_KEY, {});
+    const todo = shops.filter((a) => { const h = all[a.id]; return !h?.done && !(h?.error && Date.now() - Date.parse(h.error_at) < EPC_HIST_RETRY_MS); });
+    if (!todo.length) return { skipped: shops.every((a) => all[a.id]?.done) ? 'старі замовлення Епіцентру вже завантажено' : 'після помилки — повтор за годину' };
+    const out = { shops: 0, saved: 0, done: 0, errors: 0 };
+    const budget = await histBudget();
+    let spent = 0;
+    for (const acc of todo) {
+      const h = { from: borderOf(KEEP_DAYS_BY_MP.epc), cursor: '', saved: 0, ...all[acc.id], done: false, error: '', error_at: '' };
+      let stop = null;
+      try {
+        for (let p = 0; p < HIST_PAGES_PER_RUN && !h.done && budget.used + spent < HIST_DAY_CAP; p++) {
+          const page = await fetchPage('epc', acc, `${h.from}T00:00:00Z`, h.cursor);
+          const rows = page.rows.filter((r) => r.created_at >= h.from).map((r) => ({ ...r, goods: [] }));
+          await saveRows('epc', acc.id, rows);
+          h.saved += rows.length; out.saved += rows.length; spent += rows.length;
+          h.cursor = page.next;
+          if (!h.cursor) { h.done = true; out.done++; }
+        }
+      } catch (e) {
+        if (e.pending) stop = e;
+        else { // курсор міг застаріти — наступна спроба з початку (незмінені замовлення не перезаписуються)
+          Object.assign(h, { cursor: '', saved: 0, error: String(e.message || e).slice(0, 300), error_at: nowIso() });
+          out.errors++;
+        }
+      }
+      out.shops++;
+      all[acc.id] = h;
+      await putSetting(EPC_HIST_KEY, all);
+      if (stop) break;
+    }
+    if (spent) await histSpend(budget.day, budget.used + spent);
+    return out;
+  }
+
   // ---------- відгуки на товари Розетки ----------
   const getSetting = async (key, def) => {
     try { return JSON.parse((await db.get(`SELECT value FROM settings WHERE key = ?`, [key]))?.value || 'null') ?? def; } catch { return def; }
@@ -579,6 +621,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
   }
   onCron('market', 'Замовлення маркетплейсів (Розетка, Prom, Епіцентр, сайт iHunt)', syncAll);
   onCron('market-history', 'Історія замовлень Розетки за обраний період (поки не завантажено)', histAll);
+  onCron('market-epc-history', 'Старі замовлення Епіцентру для «Реклами Епіцентру» (один раз)', epcHistAll);
   onCron('market-reviews', 'Відгуки на товари Розетки (раз на 3 год)', reviewsAll);
   // shared.clock — лише для тестів (робочий час).
   onCron('market-msgs', 'Повідомлення покупців Розетки → Telegram менеджерам (Пн–Пт 9–18, Сб 10–17)', () => rzMsgNotify({ now: shared.clock ? shared.clock() : Date.now() }));
