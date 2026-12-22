@@ -22339,9 +22339,11 @@ function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared: shared
     const b = await c.req.json().catch(() => ({}));
     const acc = await accEdit(c, b);
     const id = Number(c.req.param("id"));
-    if (!["active", "paused"].includes(b.status)) throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0441\u0442\u0430\u0442\u0443\u0441.");
-    await put(c, acc, `raising-campaigns/${id}`, { id, status: AD_STATUS[b.status] });
-    await audit(c, acc, id, `\u0440\u0435\u043A\u043B\u0430\u043C\u0430: \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u044E ${b.title ? `\xAB${String(b.title).slice(0, 80)}\xBB ` : ""}${b.status === "paused" ? "\u043F\u0440\u0438\u0437\u0443\u043F\u0438\u043D\u0435\u043D\u043E" : "\u0437\u0430\u043F\u0443\u0449\u0435\u043D\u043E"}`);
+    if (!["active", "paused", "finished"].includes(b.status)) throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0441\u0442\u0430\u0442\u0443\u0441.");
+    if (b.status === "finished") await put(c, acc, `raising-campaigns/finish-campaign/${id}`, {});
+    else await put(c, acc, `raising-campaigns/${id}`, { id, status: AD_STATUS[b.status] });
+    forget(acc, id);
+    await audit(c, acc, id, `\u0440\u0435\u043A\u043B\u0430\u043C\u0430: \u043A\u0430\u043C\u043F\u0430\u043D\u0456\u044E ${b.title ? `\xAB${String(b.title).slice(0, 80)}\xBB ` : ""}${b.status === "finished" ? "\u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E" : b.status === "paused" ? "\u043F\u0440\u0438\u0437\u0443\u043F\u0438\u043D\u0435\u043D\u043E" : "\u0437\u0430\u043F\u0443\u0449\u0435\u043D\u043E"}`);
     return c.json({ ok: true });
   });
   app.post("/api/mp/ads/campaigns/:id{[0-9]+}/budget", async (c) => {
@@ -29110,7 +29112,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "e1bac9859403" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "2057e3627fb0" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
