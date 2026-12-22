@@ -427,14 +427,16 @@ export function mountMarketAds(app, { db, fetchFn, rzAct, rzCall, accOf, shared 
   const forget = (acc, campaignId = null) => { for (const k of [...cache.keys()]) if (k.startsWith(campaignId == null ? `ci|${acc.id}|` : `ci|${acc.id}|${campaignId}|`)) cache.delete(k); };
   const audit = (c, acc, refId, action) => logAudit(db, { user: c.get('user'), kind: 'rz-ads', refId: `${acc.id}:${refId}`, action, changes: [] }).catch(() => 0);
 
-  // Кампанія: пауза / запуск.
+  // Кампанія: пауза / запуск / завершення (finished — назавжди, як «Завершити кампанію» в кабінеті; Розетка завершує у фоні).
   app.post('/api/mp/ads/campaigns/:id{[0-9]+}/status', async (c) => {
     const b = await c.req.json().catch(() => ({}));
     const acc = await accEdit(c, b);
     const id = Number(c.req.param('id'));
-    if (!['active', 'paused'].includes(b.status)) throw fail(400, 'Невідомий статус.');
-    await put(c, acc, `raising-campaigns/${id}`, { id, status: AD_STATUS[b.status] });
-    await audit(c, acc, id, `реклама: кампанію ${b.title ? `«${String(b.title).slice(0, 80)}» ` : ''}${b.status === 'paused' ? 'призупинено' : 'запущено'}`);
+    if (!['active', 'paused', 'finished'].includes(b.status)) throw fail(400, 'Невідомий статус.');
+    if (b.status === 'finished') await put(c, acc, `raising-campaigns/finish-campaign/${id}`, {});
+    else await put(c, acc, `raising-campaigns/${id}`, { id, status: AD_STATUS[b.status] });
+    forget(acc, id);
+    await audit(c, acc, id, `реклама: кампанію ${b.title ? `«${String(b.title).slice(0, 80)}» ` : ''}${b.status === 'finished' ? 'завершено' : b.status === 'paused' ? 'призупинено' : 'запущено'}`);
     return c.json({ ok: true });
   });
   // Кампанія: бюджет на день (інші поля — як зараз у Розетці).
