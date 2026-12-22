@@ -19,7 +19,7 @@
 | Аналітика | Дашборд продажів з LP-CRM, таргети, «Питання до ШІ», оплати | `analytics` | `an.js`, `anpay.js`, `pages/anai.js` |
 | B2B партнери | Партнери, бренди й маржа, каталог, закупівлі, рахунки, обміни, кабінет партнера | `b2b` | `pages/b2b*.js`, `pages/partner.js` |
 | Рітейл | Розетка — кабінет постачальника (дропшипінг); Епіцентр — замовлення, ТТН, LP-CRM | `retail`, `epr` | `pages/retail.js`, `pages/epr.js` |
-| Маркетплейси | Замовлення Розетки (кабінет продавця), Prom, Епіцентру; дзвінки Binotel; зв'язок з LP-CRM | `market` (+ `crm.js`), `telephony` | `pages/market.js` |
+| Маркетплейси | Замовлення Розетки (кабінет продавця), Prom, Епіцентру і сайту iHunt (WordPress); дзвінки Binotel; зв'язок з LP-CRM | `market` (+ `crm.js`), `telephony` | `pages/market.js` |
 | Повернення | Посилки, що повертаються | `returns` | `pages/returns.js` |
 | Перевірка | Звірка оплат, наложки й чеків Checkbox | `checks` | `pages/checks.js` |
 | Нова пошта / маркування | Кабінети НП, друк маркування 100×100 і експрес-накладної A4; створення ТТН менеджерами | `marking`, `npttn` | `pages/np.js`, `pages/npttn.js` |
@@ -169,6 +169,7 @@ for t in tests/*.test.mjs; do node --no-warnings "$t" || break; done   # усі 
 | Запит до API з браузера, діалоги | `public/core/ui.js` |
 | Меню й маршрути | `public/app.js` |
 | Маркетплейси ↔ LP-CRM | `src/modules/market/crm.js` |
+| Маркетплейси → «Сайт iHunt» (WooCommerce): замовлення, оплата в банку за Opendatabot | `src/modules/market/site.js`, клієнт — `src/integrations/wpshop.js`, плагін для сайту — `wp-plugin/ecovent-orders/` (після змін: `node scripts/wp-plugin.mjs` → `public/files/ecovent-orders.zip`) |
 | «Передзвонити», «Подзвонив», ранкове нагадування в Telegram | `src/modules/market/remind.js` |
 | Товари маркетплейсів ↔ товари LP-CRM (довідник, правила прив'язки) | `src/modules/market/items.js`, словник LP-CRM — `src/modules/catalog/index.js` |
 | «Історія»: журнал дій із замовленнями. Нова дія із замовленням у будь-якому модулі — обов'язково `services.activity.log(c, {...})` | `src/modules/activity/index.js`, перенесення з інших журналів — `sync.js` |

@@ -712,5 +712,14 @@ export function mountOdb(app, { db, fetchFn, services = {}, base = ODB_BASE, not
     [code, new Date(Date.now() - days * 86400000).toISOString().slice(0, 10)],
   );
 
-  return { linkForRahunok, txs, txByPayer, refresh };
+  // Для замовлень сайту iHunt («Маркетплейси»): надходження в гривні — нові після запису after або від дня from; amount — лише ця сума (±1 грн).
+  // Без умови link_id: оплата за нашим посиланням з QR — теж оплата замовлення.
+  const txFeed = ({ after = 0, from = '', amount = 0 } = {}) => db.all(
+    `SELECT ${TX_COLS} FROM odb_tx WHERE ${after ? 'rowid > ? AND +date >= ?' : 'date >= ?'} AND currency = 'UAH'${amount ? ' AND ABS(amount - ?) <= 1' : ''} ORDER BY date LIMIT 20000`,
+    [...(after ? [after] : []), from, ...(amount ? [amount] : [])]);
+  const txTop = async () => (await db.get(`SELECT MAX(rowid) AS n FROM odb_tx`))?.n || 0;
+  const txByIds = (ids) => db.all(`SELECT ${TX_COLS} FROM odb_tx WHERE id IN (SELECT value FROM json_each(?)) ORDER BY date`, [JSON.stringify(ids)]);
+  const connected = async () => { const s = await settings(); return Boolean(s.odb_key && s.odb_name); };
+
+  return { linkForRahunok, txs, txByPayer, refresh, txFeed, txTop, txByIds, connected };
 }
