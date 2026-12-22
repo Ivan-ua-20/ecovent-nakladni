@@ -47,7 +47,8 @@ function autocomplete(inp, res, { url, render, pick, minLen = 2, onFocus = false
 }
 
 // Форма ТТН у el. v — початкові дані (як тіло запиту); submit(body) → відповідь сервера; onDone(r) — після створення.
-// banner — HTML над формою (напр. «Шаблон Епіцентру»); onBanner(el, st, apply) — обробники банера.
+// banner — HTML над формою (напр. «Шаблон Епіцентру»); onBanner(el, st, { setTo }) — обробники банера, може повернути функцію,
+// яку форма викликає з тілом запиту після кожної зміни. v.lockOrg — отримувач-юрособа незмінна (Епіцентр).
 export async function renderTtnForm(el, { v = {}, submit, onDone, banner = '', onBanner = null, title = 'Нова ТТН', back = '' } = {}) {
   el.innerHTML = '<div class="card empty"><span class="spinner"></span> Завантажую кабінети Нової пошти…</div>';
   let boot;
@@ -98,10 +99,10 @@ export async function renderTtnForm(el, { v = {}, submit, onDone, banner = '', o
     </section>
 
     <section class="card tt-sec"><h3><span class="tt-num">2</span> Отримувач</h3>
-      <div class="tt-seg" data-seg="rec"><button type="button" data-v="person">Фізична особа</button><button type="button" data-v="org">Юридична особа / ФОП</button></div>
+      <div class="tt-seg" data-seg="rec" ${v.lockOrg ? 'hidden' : ''}><button type="button" data-v="person">Фізична особа</button><button type="button" data-v="org">Юридична особа / ФОП</button></div>
       <div data-box="org" class="grid2">
-        <label class="f"><span>ЄДРПОУ / ІПН *</span><input name="edrpou" inputmode="numeric" value="${esc(rv.edrpou || '')}" placeholder="8 цифр (ФОП — 10)"></label>
-        <label class="f"><span>Назва (для себе; Нова пошта підставить свою)</span><input name="orgName" value="${esc(rv.orgName || '')}"></label>
+        <label class="f"><span>ЄДРПОУ / ІПН *</span><input name="edrpou" inputmode="numeric" value="${esc(rv.edrpou || '')}" placeholder="8 цифр (ФОП — 10)" ${v.lockOrg ? 'readonly' : ''}></label>
+        <label class="f"><span>${v.lockOrg ? 'Отримувач' : 'Назва (для себе; Нова пошта підставить свою)'}</span><input name="orgName" value="${esc(rv.orgName || '')}" ${v.lockOrg ? 'readonly' : ''}></label>
       </div>
       <div class="small muted" data-box="orgHint" style="margin:-2px 0 6px">Контактна особа отримувача — хто забере посилку</div>
       <div class="grid3">
@@ -299,8 +300,10 @@ export async function renderTtnForm(el, { v = {}, submit, onDone, banner = '', o
     return out;
   };
   const svc = () => `${st.from === 'doors' ? 'Doors' : 'Warehouse'}${st.to === 'doors' ? 'Doors' : 'Warehouse'}`;
+  let onChange = null;
   function drawSide() {
     const b = body();
+    onChange?.(b);
     const tw = Math.round(st.seats.reduce((a, x) => a + nm(x.weight), 0) * 100) / 100;
     const tv = Math.round(st.seats.reduce((a, x) => a + volW(x), 0) * 10) / 10;
     $('#ttSeatTotal', el).textContent = `Разом: ${st.seats.length} місц${st.seats.length === 1 ? 'е' : st.seats.length < 5 ? 'я' : 'ь'}, вага ${tw} кг${tv ? `, об’ємна ${tv} кг` : ''}`;
@@ -338,7 +341,16 @@ export async function renderTtnForm(el, { v = {}, submit, onDone, banner = '', o
   }
   drawSeats();
   draw();
-  if (onBanner) onBanner(el, st, { f, draw, drawSeats, inp });
+  // Підставити отримувача й адресу (точка Епіцентру), не чіпаючи вагу, вартість та інші вже заповнені поля.
+  const setTo = (rcp, to) => {
+    for (const k of ['last', 'first', 'middle', 'phone']) f[k].value = rcp[k] || '';
+    st.to = to.type || 'doors'; st.city = to.city || null; st.street = to.street || null; st.wh = to.warehouse || null;
+    inp('city').value = st.city?.name || ''; inp('street').value = st.street?.name || ''; inp('wh').value = st.wh?.name || '';
+    f.house.value = to.house || ''; f.flat.value = to.flat || '';
+    st.price = null;
+    draw();
+  };
+  if (onBanner) { onChange = onBanner(el, st, { setTo }) || null; drawSide(); }
   loadSender();
 
   $('#ttCalc', el).onclick = async (e) => {
