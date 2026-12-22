@@ -24192,7 +24192,9 @@ function mountMarketInbox(app, { done = () => {
 var KEEP_DAYS4 = 45;
 var HISTORY_YEARS = 4;
 var HIST_MIN_DAY = "2010-01-01";
-var KEEP_DAYS_BY_MP = { rozetka: HISTORY_YEARS * 366 + 31 };
+var KEEP_DAYS_BY_MP = { rozetka: HISTORY_YEARS * 366 + 31, epc: 731 };
+var EPC_HIST_KEY = "mp_epc_hist";
+var EPC_HIST_RETRY_MS = 36e5;
 var HIST_PAGES_PER_RUN = 5;
 var HIST_DAY_CAP = 15e3;
 var COUNTS_TTL_MS = 30 * 6e4;
@@ -24647,6 +24649,50 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
     }
     return out.shops ? out : { skipped: "\u0456\u0441\u0442\u043E\u0440\u0456\u044F \u043D\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0454\u0442\u044C\u0441\u044F" };
   }
+  async function epcHistAll() {
+    const shops = ((await shopsOf()).epc || []).filter((a) => a.active);
+    if (!shops.length) return { skipped: "\u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0456\u0432 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u043D\u0435\u043C\u0430\u0454" };
+    const all = await getSetting(EPC_HIST_KEY, {});
+    const todo = shops.filter((a) => {
+      const h10 = all[a.id];
+      return !h10?.done && !(h10?.error && Date.now() - Date.parse(h10.error_at) < EPC_HIST_RETRY_MS);
+    });
+    if (!todo.length) return { skipped: shops.every((a) => all[a.id]?.done) ? "\u0441\u0442\u0430\u0440\u0456 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u0432\u0436\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E" : "\u043F\u0456\u0441\u043B\u044F \u043F\u043E\u043C\u0438\u043B\u043A\u0438 \u2014 \u043F\u043E\u0432\u0442\u043E\u0440 \u0437\u0430 \u0433\u043E\u0434\u0438\u043D\u0443" };
+    const out = { shops: 0, saved: 0, done: 0, errors: 0 };
+    const budget = await histBudget();
+    let spent = 0;
+    for (const acc of todo) {
+      const h10 = { from: borderOf(KEEP_DAYS_BY_MP.epc), cursor: "", saved: 0, ...all[acc.id], done: false, error: "", error_at: "" };
+      let stop = null;
+      try {
+        for (let p = 0; p < HIST_PAGES_PER_RUN && !h10.done && budget.used + spent < HIST_DAY_CAP; p++) {
+          const page = await fetchPage("epc", acc, `${h10.from}T00:00:00Z`, h10.cursor);
+          const rows = page.rows.filter((r) => r.created_at >= h10.from).map((r) => ({ ...r, goods: [] }));
+          await saveRows("epc", acc.id, rows);
+          h10.saved += rows.length;
+          out.saved += rows.length;
+          spent += rows.length;
+          h10.cursor = page.next;
+          if (!h10.cursor) {
+            h10.done = true;
+            out.done++;
+          }
+        }
+      } catch (e) {
+        if (e.pending) stop = e;
+        else {
+          Object.assign(h10, { cursor: "", saved: 0, error: String(e.message || e).slice(0, 300), error_at: nowIso() });
+          out.errors++;
+        }
+      }
+      out.shops++;
+      all[acc.id] = h10;
+      await putSetting2(EPC_HIST_KEY, all);
+      if (stop) break;
+    }
+    if (spent) await histSpend(budget.day, budget.used + spent);
+    return out;
+  }
   const getSetting = async (key2, def) => {
     try {
       return JSON.parse((await db.get(`SELECT value FROM settings WHERE key = ?`, [key2]))?.value || "null") ?? def;
@@ -24850,6 +24896,7 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
   }
   onCron("market", "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0456\u0432 (\u0420\u043E\u0437\u0435\u0442\u043A\u0430, Prom, \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440)", syncAll);
   onCron("market-history", "\u0406\u0441\u0442\u043E\u0440\u0456\u044F \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C \u0420\u043E\u0437\u0435\u0442\u043A\u0438 \u0437\u0430 \u043E\u0431\u0440\u0430\u043D\u0438\u0439 \u043F\u0435\u0440\u0456\u043E\u0434 (\u043F\u043E\u043A\u0438 \u043D\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E)", histAll);
+  onCron("market-epc-history", "\u0421\u0442\u0430\u0440\u0456 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443 \u0434\u043B\u044F \xAB\u0420\u0435\u043A\u043B\u0430\u043C\u0438 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443\xBB (\u043E\u0434\u0438\u043D \u0440\u0430\u0437)", epcHistAll);
   onCron("market-reviews", "\u0412\u0456\u0434\u0433\u0443\u043A\u0438 \u043D\u0430 \u0442\u043E\u0432\u0430\u0440\u0438 \u0420\u043E\u0437\u0435\u0442\u043A\u0438 (\u0440\u0430\u0437 \u043D\u0430 3 \u0433\u043E\u0434)", reviewsAll);
   onCron("market-msgs", "\u041F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u043F\u043E\u043A\u0443\u043F\u0446\u0456\u0432 \u0420\u043E\u0437\u0435\u0442\u043A\u0438 \u2192 Telegram \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u0430\u043C (\u041F\u043D\u2013\u041F\u0442 9\u201318, \u0421\u0431 10\u201317)", () => rzMsgNotify({ now: shared2.clock ? shared2.clock() : Date.now() }));
   const RZ_CABINET2 = "https://seller.rozetka.com.ua/main/messages";
@@ -28296,7 +28343,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "33db6bf17c67" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "89f44e9cc0cd" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
