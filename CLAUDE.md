@@ -168,7 +168,7 @@ for t in tests/*.test.mjs; do node --no-warnings "$t" || break; done   # усі 
 | Ролі й права | `src/core/auth.js` |
 | Запит до API з браузера, діалоги | `public/core/ui.js` |
 | Меню й маршрути | `public/app.js` |
-| Маркетплейси ↔ LP-CRM | `src/modules/market/crm.js` |
+| Маркетплейси ↔ LP-CRM (Розетка й сайт iHunt: `mp` = `rozetka` / `site`) | `src/modules/market/crm.js`, індекс замовлень LP-CRM — `crmindex.js` |
 | Маркетплейси → «Сайт iHunt» (WooCommerce): замовлення, оплата в банку за Opendatabot | `src/modules/market/site.js`, клієнт — `src/integrations/wpshop.js`, плагін для сайту — `wp-plugin/ecovent-orders/` (після змін: `node scripts/wp-plugin.mjs` → `public/files/ecovent-orders.zip`) |
 | «Передзвонити», «Подзвонив», ранкове нагадування в Telegram | `src/modules/market/remind.js` |
 | Товари маркетплейсів ↔ товари LP-CRM (довідник, правила прив'язки) | `src/modules/market/items.js`, словник LP-CRM — `src/modules/catalog/index.js` |

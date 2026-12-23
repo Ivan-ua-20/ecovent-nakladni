@@ -855,7 +855,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     }
     // LP-CRM: no — ще не внесені/не прив'язані, yes — прив'язані
     const CRM = { no: `(crm_id = '' AND crm_code = '')`, yes: `(crm_id != '' OR crm_code != '')` };
-    const crmF = rz && CRM[c.req.query('crm')] ? c.req.query('crm') : '';
+    const crmF = (rz || site) && CRM[c.req.query('crm')] ? c.req.query('crm') : '';
     // Контакт з покупцем (Розетка): дзвінок Binotel з номером замовлення або позначка «Подзвонив»; повідомлення магазину в чаті замовлення.
     // «none» — ні того, ні іншого (скасовані не показуємо).
     const telSql = withCalls ? (await services.telephony?.calledSql?.('mp_orders').catch(() => '')) || '' : '';
@@ -892,8 +892,8 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base.join(' AND ')} AND ${DUPS_SQL}`, baseParams) : null,
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base.join(' AND ')} AND ${RECALL_SQL}`, [...baseParams, recallSince]) : null,
       counted ? db.get(`SELECT COUNT(*) AS n, SUM(${CONTACT.none}) AS none, SUM(${CALLED}) AS cl, SUM(${CHAT}) AS ch FROM mp_orders WHERE ${[...core, ...(crmF ? [CRM[crmF]] : []), ...(bank ? [BANK_SQL[bank]] : [])].join(' AND ')}`, coreParams) : null,
-      counted && rz ? db.get(`SELECT COUNT(*) AS n, SUM(${CRM.no}) AS no FROM mp_orders WHERE ${[...core, ...(contact ? [CONTACT[contact]] : [])].join(' AND ')}`, coreParams) : null,
-      counted && site ? db.get(`SELECT COUNT(*) AS n, SUM(${BANK_SQL.no}) AS no, SUM(${BANK_SQL.check}) AS chk, SUM(${BANK_SQL.ok}) AS ok FROM mp_orders WHERE ${[...core, ...(contact ? [CONTACT[contact]] : [])].join(' AND ')}`, coreParams) : null,
+      counted ? db.get(`SELECT COUNT(*) AS n, SUM(${CRM.no}) AS no FROM mp_orders WHERE ${[...core, ...(contact ? [CONTACT[contact]] : []), ...(bank ? [BANK_SQL[bank]] : [])].join(' AND ')}`, coreParams) : null,
+      counted && site ? db.get(`SELECT COUNT(*) AS n, SUM(${BANK_SQL.no}) AS no, SUM(${BANK_SQL.check}) AS chk, SUM(${BANK_SQL.ok}) AS ok FROM mp_orders WHERE ${[...core, ...(crmF ? [CRM[crmF]] : []), ...(contact ? [CONTACT[contact]] : [])].join(' AND ')}`, coreParams) : null,
     ]).then((x) => { callN = x[5]?.n || 0; dupsN = x[6]?.n || 0; recallN = x[7]?.n || 0; contactN = x[8]; crmN = x[9]; bankN = x[10]; return x; });
     // статуси (для фільтра) — по коду; групи й «хто скасував» — з кодів і status_group
     const okSet = new Set(JSON.parse(okIds));
@@ -995,7 +995,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
   // «Історія»: дія із замовленням Розетки (by — контекст запиту або null, якщо зробив сам портал).
   const ev = (o, act, text, more = {}) => ({ area: 'mp', otype: 'mp', act, text, crm: o.crm_id, ref: o.number || o.id, refId: o.id, party: o.customer || o.recipient, total: o.total, ttn: o.ttn, shop: `${o.mp || 'rozetka'}:${o.account_id}`, ...more });
   const done = (by, o, act, text, more) => services.activity?.log(by, ev(o, act, text, more));
-  mountMarketCrm(app, { ev, db, fetchFn, services, onCron, onCleanup, rzOrderOf, items, shopsOf, payInfo });
+  mountMarketCrm(app, { ev, db, fetchFn, services, onCron, onCleanup, orderOf, items, shopsOf, payInfo });
   mountMarketRemind(app, { done, db, services, onCron, shopsOf, kyivDT, failed: RZ_FAILED, orderOf, shared, clock: shared.clock });
   const site = mountMarketSite(app, { db, services, onCron, done, orderOf });
   const markAsked = async (o, user, via) => {

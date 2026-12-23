@@ -206,9 +206,9 @@ export function createMarketPages({ can }) {
           </div></div>
           <div id="mpGrpHead"></div>
           <div id="mpStatuses" class="f-chips"></div>
-          ${rz ? `<div class="f-chips" id="mpCrmF" style="align-items:center"><span class="small muted">LP-CRM:</span>
+          ${tels ? `<div class="f-chips" id="mpCrmF" style="align-items:center"><span class="small muted">LP-CRM:</span>
             ${[['', 'Усі'], ['no', 'Не в LP-CRM'], ['yes', 'У LP-CRM']].map(([k, t]) => `<button class="chip ${state.crm === k ? 'on' : ''}" data-crmf="${k}">${t}<span data-crmn="${k}"></span></button>`).join('')}
-            ${can('market.edit') ? '<button class="btn sm" id="mpCrmFind" title="Знайти в LP-CRM замовлення Розетки, внесені туди не через сервіс (вручну), за обраний період: за ТТН — прив\'язуються одразу, за телефоном — пропозиції. Статуси LP-CRM: від «Новый» до «Завершено», а також відмови на пошті й повернення на склад">Знайти в LP-CRM…</button>' : ''}</div>` : ''}
+            ${can('market.edit') ? '<button class="btn sm" id="mpCrmFind" title="Знайти в LP-CRM замовлення, внесені туди не через сервіс (вручну), за обраний період: точні збіги прив\'язуються одразу, схожі за телефоном — пропозиції. Статуси LP-CRM: від «Новый» до «Завершено», а також відмови на пошті й повернення на склад">Знайти в LP-CRM…</button>' : ''}</div>` : ''}
           ${rz ? `<div id="mpRvBox"><div class="f-chips" style="align-items:center"><span class="small muted">Відгуки:</span><span id="mpRv" class="f-chips"></span>
             ${can('api') ? '<button class="btn sm" id="mpRvSet">Текст нагадування</button>' : ''}</div><div id="mpRvStats" class="small muted"></div></div>` : ''}
           ${site ? `<div class="f-chips" id="mpBank" style="align-items:center"><span class="small muted">Оплата в банку:</span>
@@ -297,8 +297,8 @@ export function createMarketPages({ can }) {
       byKey.set(keyOf(o), o);
       const it = o.items[0];
       const ph = intlPhone(o.phone);
-      // Колонка «LP-CRM» (Розетка): номер замовлення в LP-CRM (копіюється) і його статус там.
-      const crm = !rz ? '' : o.crm_id ? `<span class="mp3-c mp3-crmc"><span class="num" title="${esc(o.crm_by || '')}">№${esc(o.crm_id)}${cp(o.crm_id, 'Номер у LP-CRM')}</span>${o.crm_status ? `<span class="muted small ell" title="Статус у LP-CRM">${esc(o.crm_status)}</span>` : ''}</span>`
+      // Колонка «LP-CRM» (Розетка, сайт iHunt): номер замовлення в LP-CRM (копіюється) і його статус там.
+      const crm = !tels ? '' : o.crm_id ? `<span class="mp3-c mp3-crmc"><span class="num" title="${esc(o.crm_by || '')}">№${esc(o.crm_id)}${cp(o.crm_id, 'Номер у LP-CRM')}</span>${o.crm_status ? `<span class="muted small ell" title="Статус у LP-CRM">${esc(o.crm_status)}</span>` : ''}</span>`
         : o.crm_code ? `<span class="mp3-c mp3-crmc"><span class="muted small" title="${esc(o.crm_by || '')}">передається…</span></span>`
           : '<span class="mp3-c mp3-crmc"><span><span class="mp-tag warn">Не в LP-CRM</span></span></span>';
       const status = rz && String(o.status) === '1' && Number(o.status_group) !== 3 ? `<b>Нове</b> ${waitOf(o)}` : esc(o.status_name || o.status || '—');
@@ -461,7 +461,7 @@ export function createMarketPages({ can }) {
     const REASONS = [[31, 'Створено дублююче замовлення (дубль)'], [50, 'Клієнт не оплатив'], [40, 'Клієнт передумав'], [18, 'Не вдалося зв\'язатися'],
       [42, 'Немає в наявності'], [28, 'Неправильні контактні дані'], [44, 'Фейкове замовлення']];
     // ---------- LP-CRM: прив'язка, пошук, створення ----------
-    const canCrm = () => rz && can('market.edit');
+    const canCrm = () => tels && can('market.edit');
     function crmBox(o) {
       if (o.crm_id || o.crm_code) {
         return `<div class="btn-row" style="align-items:center;flex-wrap:wrap"><span>Замовлення LP-CRM <b>№${esc(o.crm_id || '…')}</b>${cp(o.crm_id, 'Номер LP-CRM')}</span>
@@ -470,7 +470,7 @@ export function createMarketPages({ can }) {
       }
       if (!canCrm()) return '<span class="muted">Не прив\'язано до LP-CRM</span>';
       return `<div class="btn-row" style="align-items:center;flex-wrap:wrap">
-          ${String(o.status) === '26' ? '<button type="button" class="btn primary sm" id="mpCrmNew">Створити в LP-CRM…</button>' : '<span class="small muted" title="Створити в LP-CRM можна, коли замовлення в статусі «Обробляється менеджером»">Створити — з «Обробляється менеджером»</span>'}
+          ${(site ? Number(o.status_group) !== 3 : String(o.status) === '26') ? '<button type="button" class="btn primary sm" id="mpCrmNew">Створити в LP-CRM…</button>' : site ? '<span class="small muted">Скасоване на сайті — у LP-CRM не створюємо</span>' : '<span class="small muted" title="Створити в LP-CRM можна, коли замовлення в статусі «Обробляється менеджером»">Створити — з «Обробляється менеджером»</span>'}
           <button type="button" class="btn sm" id="mpCrmSearch">Знайти в LP-CRM</button>
           <span style="display:inline-flex;gap:6px;align-items:center;margin-left:auto"><input id="mpCrmNum" inputmode="numeric" placeholder="№ замовлення LP-CRM" style="width:170px"><button type="button" class="btn sm" id="mpCrmLink">Прив'язати</button></span>
         </div><div id="mpCrmHits"></div>`;
@@ -486,7 +486,7 @@ export function createMarketPages({ can }) {
     };
     const crmWhen = (y) => [y.day ? dDay(y.day) : '', y.status ? `«${y.status}»` : ''].filter(Boolean).join(', ');
     const linkCrm = async (o, crm) => {
-      const r = await api('PUT', '/api/mp/crm/link', { account: o.account_id, id: o.id, crm });
+      const r = await api('PUT', '/api/mp/crm/link', { mp, account: o.account_id, id: o.id, crm });
       toast(crm ? `Прив'язано до LP-CRM №${r.crm_id}` : 'Відв\'язано від LP-CRM');
       load();
     };
@@ -499,7 +499,7 @@ export function createMarketPages({ can }) {
         const b = e.currentTarget;
         b.disabled = true; b.innerHTML = '<span class="spinner"></span> Шукаю…';
         try {
-          const find = () => api('POST', '/api/mp/crm/find', { orders: [{ account: o.account_id, id: o.id }] });
+          const find = () => api('POST', '/api/mp/crm/find', { mp, orders: [{ account: o.account_id, id: o.id }] });
           let r = await find();
           // не знайшли за ТТН серед уже відомих — освіжити замовлення LP-CRM і пошукати ще раз
           if (!r.linked.length && r.checked) {
@@ -507,17 +507,17 @@ export function createMarketPages({ can }) {
             if (!document.body.contains(b)) return;
             r = await find();
           }
-          if (r.linked.length) { toast(`Знайдено за ТТН і прив'язано: LP-CRM №${r.linked[0].crm_id}`); load(); return; }
+          if (r.linked.length) { toast(`Знайдено${site ? '' : ' за ТТН'} і прив'язано: LP-CRM №${r.linked[0].crm_id}`); load(); return; }
           const s = r.suggest[0];
-          $('#mpCrmHits').innerHTML = s ? `<div class="small" style="margin-top:8px">Схожі замовлення в LP-CRM:</div>${s.crm.map((x) => `<div class="mp-dup"><span><b>№${esc(x.id)}</b> ${esc(x.name || '')}${x.ttn ? ` · ТТН ${esc(x.ttn)}` : ''}${crmWhen(x) ? ` · ${esc(crmWhen(x))}` : ''}</span><span class="mp-tag">збіг: ${esc(x.by)}</span><button type="button" class="btn sm" style="margin-left:auto" data-crmpick="${esc(x.id)}">Прив'язати</button></div>`).join('')}`
-            : '<div class="small muted" style="margin-top:8px">У LP-CRM не знайдено замовлень з цим телефоном чи ТТН (за телефоном — серед замовлень за останні 60 днів).</div>';
+          $('#mpCrmHits').innerHTML = s ? `<div class="small" style="margin-top:8px">Схожі замовлення в LP-CRM:</div>${s.crm.map((x) => `<div class="mp-dup"><span><b>№${esc(x.id)}</b> ${esc(x.name || '')}${x.ttn ? ` · ТТН ${esc(x.ttn)}` : ''}${x.total ? ` · ${uah(x.total)}` : ''}${crmWhen(x) ? ` · ${esc(crmWhen(x))}` : ''}</span><span class="mp-tag">збіг: ${esc(x.by)}</span><button type="button" class="btn sm" style="margin-left:auto" data-crmpick="${esc(x.id)}">Прив'язати</button></div>`).join('')}`
+            : `<div class="small muted" style="margin-top:8px">У LP-CRM не знайдено замовлень з цим телефоном${site ? '' : ' чи ТТН'} (за телефоном — серед замовлень за останні 60 днів).</div>`;
           $$('[data-crmpick]', $('#mpCrmHits')).forEach((x) => (x.onclick = () => linkCrm(o, x.dataset.crmpick).catch((er) => toast(er.message, true))));
         } catch (er) { toast(er.message, true); }
         b.disabled = false; b.textContent = 'Знайти в LP-CRM';
       };
     }
     // «Створити в LP-CRM»: перше підтвердження товарів, перевірка даних (вікна — у mpcrm.js) і створення.
-    const crmCreate = (o) => crmCreateFlow(o, { can, done: load });
+    const crmCreate = (o) => crmCreateFlow(o, { can, done: load, link: (id) => linkCrm(o, id) });
     // дубль можна скасувати лише в межах магазину відкритого замовлення
     const cancelIn = (x, o) => canCancel(x) && x.account_id === o.account_id;
     // перейти до замовлення (і в іншому магазині): сторінка магазину, пошук за номером за весь час, картка відкрита
@@ -659,7 +659,7 @@ export function createMarketPages({ can }) {
               : `${site ? '' : '<div class="small muted">ТТН ще не створено</div>'}${rz && can('market.edit') && Number(o.status_group) === 1 ? '<div style="margin-top:6px"><button type="button" class="btn sm primary" id="mpDTtn">Створити ТТН</button></div>' : ''}`}</div>
           ${tels ? `<div class="mp-box"><div class="mp-cap">${site ? 'Оплата: спосіб' : 'Оплата'}</div><b>${esc(o.pay_type || '—')}</b><div class="small ${o.paid ? '' : 'muted'}">${site ? esc(o.pay_status || 'на сайті не позначено оплаченим') : o.paid ? '<b style="color:var(--ok)">✓ Оплачено</b>' : esc(o.pay_status || (o.pay_type ? 'не оплачено' : 'ще не отримано з Розетки'))}</div><div style="margin-top:4px"><b>${uah(o.total)}</b>${cp(String(o.total), 'Сума')}</div></div>` : ''}
           ${site ? `<div class="mp-box mp-wide-box"><div class="mp-cap">Оплата в банку (Opendatabot)</div><div id="mpDBank" class="small">${bankChip(o) || '<span class="muted">Оплата при отриманні — платежу від покупця в банку не чекаємо</span>'} <span class="spinner"></span></div></div>` : ''}
-          ${rz ? `<div class="mp-box mp3-crm" id="mpDCrm"><div class="mp-cap">LP-CRM</div>${crmBox(o)}</div>` : ''}
+          ${tels ? `<div class="mp-box mp3-crm${site ? ' mp-wide-box' : ''}" id="mpDCrm"><div class="mp-cap">LP-CRM</div>${crmBox(o)}</div>` : ''}
           ${o.dups?.length || o.dup_of ? `<div class="mp-box mp-wide-box"><div class="mp-cap">Інші замовлення цього покупця</div>
             ${o.dup_of ? `<div class="small" style="margin-bottom:6px">Розетка позначила це замовлення дублем №${esc(o.dup_of)}${cp(o.dup_of, 'Номер')}</div>` : ''}
             ${(o.dups || []).map((x) => { const other = x.account_id !== o.account_id; return `<div class="mp-dup${other ? ' other' : ''}">
@@ -844,8 +844,8 @@ export function createMarketPages({ can }) {
     if ($('#mpCrmFind')) $('#mpCrmFind').onclick = () => {
       const today = todayKyiv();
       const md = modal('Знайти в LP-CRM', `<form id="crmFindF" class="form-stack">
-        <div class="small muted">Замовлення Розетки${acc ? ` магазину «${esc(acc.name)}»` : ''}, які ще не прив'язані до LP-CRM (менеджер вніс їх у LP-CRM вручну, не через сервіс).
-          За ТТН прив'язуються одразу, за телефоном — показуємо пропозиції. У LP-CRM нічого не змінюється.<br>
+        <div class="small muted">Замовлення ${site ? 'сайту' : 'Розетки'}${acc ? ` магазину «${esc(acc.name)}»` : ''}, які ще не прив'язані до LP-CRM (менеджер вніс їх у LP-CRM вручну, не через сервіс).
+          ${site ? 'Якщо збігаються телефон і сума (або в коментарі LP-CRM є номер замовлення сайту) — прив\'язуються одразу, схожі лише за телефоном — показуємо пропозиції.' : 'За ТТН прив\'язуються одразу, за телефоном — показуємо пропозиції.'} У LP-CRM нічого не змінюється.<br>
           Статуси LP-CRM: Новый, Ведеться переписка, Обработано менеджером, Принят, Отправлен, Ожидает выкупа, Завершено, Відмова на пошті, Повернуто на склад. За телефоном — замовлення LP-CRM за останні 60 днів. Перший пошук може тривати кілька хвилин, наступні — швидше.</div>
         <div class="mp3-seg" role="group" aria-label="Період пошуку" style="align-self:flex-start">${PERIODS.map(([k, t]) => `<button type="button" data-fper="${k}">${t}</button>`).join('')}</div>
         <div class="btn-row" style="flex-wrap:wrap">
@@ -871,12 +871,12 @@ export function createMarketPages({ can }) {
           let before = '';
           do {
             out.innerHTML = `<span class="spinner"></span> Шукаю… перевірено ${sum.checked}`;
-            const r = await api('POST', '/api/mp/crm/find', { period: true, from: f.from.value, to: f.to.value, before, ...(acc ? { account: acc.id } : {}) });
+            const r = await api('POST', '/api/mp/crm/find', { mp, period: true, from: f.from.value, to: f.to.value, before, ...(acc ? { account: acc.id } : {}) });
             sum.checked += r.checked; sum.linked.push(...r.linked); sum.suggest.push(...r.suggest); sum.notFound += r.notFound;
             before = r.next;
           } while (before && document.body.contains(out));
-          out.innerHTML = `Перевірено замовлень без LP-CRM: ${sum.checked}.<br>За ТТН прив'язано одразу: <b>${sum.linked.length}</b>${sum.linked.length ? ` (${sum.linked.slice(0, 50).map((x) => `№${esc(x.number)} → ${esc(x.crm_id)}`).join(', ')}${sum.linked.length > 50 ? '…' : ''})` : ''}.<br>
-            Схожі за телефоном (прив'язати вручну в картці): <b>${sum.suggest.length}</b>${sum.suggest.length ? `<div style="margin-top:6px;max-height:220px;overflow:auto">${sum.suggest.map((x) => `№${esc(x.number)}${x.customer ? ` · ${esc(x.customer)}` : ''} — LP-CRM ${x.crm.map((y) => `№${esc(y.id)}${crmWhen(y) ? ` (${esc(crmWhen(y))})` : ''}`).join(', ')}`).join('<br>')}</div>` : ''}
+          out.innerHTML = `Перевірено замовлень без LP-CRM: ${sum.checked}.<br>${site ? 'Точний збіг, прив\'язано' : 'За ТТН прив\'язано'} одразу: <b>${sum.linked.length}</b>${sum.linked.length ? ` (${sum.linked.slice(0, 50).map((x) => `№${esc(x.number)} → ${esc(x.crm_id)}`).join(', ')}${sum.linked.length > 50 ? '…' : ''})` : ''}.<br>
+            Схожі за телефоном (прив'язати вручну в картці): <b>${sum.suggest.length}</b>${sum.suggest.length ? `<div style="margin-top:6px;max-height:220px;overflow:auto">${sum.suggest.map((x) => `№${esc(x.number)}${x.customer ? ` · ${esc(x.customer)}` : ''} — LP-CRM ${x.crm.map((y) => `№${esc(y.id)}${crmWhen(y) || y.total ? ` (${[esc(crmWhen(y)), y.total ? uah(y.total) : ''].filter(Boolean).join(', ')})` : ''}`).join(', ')}`).join('<br>')}</div>` : ''}
             Не знайдено в LP-CRM: <b>${sum.notFound}</b>${sum.notFound ? ' — їх видно у фільтрі «Не в LP-CRM».' : ''}${warn.length ? `<br><span class="muted">LP-CRM віддала не все: ${esc([...new Set(warn)].join('; '))}. Спробуйте ще раз за 10 хвилин.</span>` : ''}`;
           if (sum.linked.length) load();
         } catch (er) { out.innerHTML = ''; toast(er.message, true); }
