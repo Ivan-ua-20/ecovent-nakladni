@@ -29989,7 +29989,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "62e12c2d5518" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "ba8b63db8ed2" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);

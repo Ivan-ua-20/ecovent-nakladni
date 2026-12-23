@@ -1,4 +1,5 @@
 // Оболонка інтерфейсу: вхід, меню розділів, роутер. Сторінки — у pages/, спільні функції — у core/ui.js.
+import { tableLabels } from './core/tablelabels.js';
 import { esc } from './invoice.js';
 import { iconize } from './core/icons.js';
 import { createAnalyticsUI } from './an.js';
@@ -492,7 +493,7 @@ window.addEventListener('hashchange', () => { if (document.body.classList.contai
 // Таблиці на телефоні показуються картками (app.css): кожна клітинка отримує підпис зі свого заголовка.
 function labelTables() {
   for (const t of main.querySelectorAll('table.list:not(.an-table):not(.no-cards)')) {
-    const heads = [...t.querySelectorAll(':scope > thead th')].map((th) => th.textContent.trim().replace(/\s*↕\s*$/, ''));
+    const heads = tableLabels(t);
     if (!heads.length) continue;
     for (const tr of t.querySelectorAll(':scope > tbody > tr')) {
       let i = 0;
