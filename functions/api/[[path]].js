@@ -20903,6 +20903,44 @@ function deliveryKey(delivery) {
   return "";
 }
 var COD_BY = { rd: ["15", "ROZETKA Delivery"], np: ["16", "NovaPay (\u041D\u043E\u0432\u0430 \u043F\u043E\u0448\u0442\u0430)"], ukr: ["17", "\u0423\u043A\u0440\u043F\u043E\u0448\u0442\u0430"], me: ["18", "Meest"] };
+var SITE_PAY_NAMES = {
+  1: "\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E",
+  2: "\u041F\u0435\u0440\u0435\u0434\u043E\u043F\u043B\u0430\u0442\u0430",
+  6: "\u041E\u043F\u043B\u0430\u0442\u0430 \u043D\u0430 \u043A\u0430\u0440\u0442\u043A\u0443",
+  7: "\u041F\u0435\u0440\u0435\u0434\u043E\u043F\u043B\u0430\u0442\u0430 \u043D\u0430 \u043A\u0430\u0440\u0442\u043A\u0443",
+  30: "LiqPay",
+  26: "\u041E\u043F\u043B\u0430\u0442\u0430 \u0447\u0430\u0441\u0442\u0438\u043D\u0430\u043C\u0438",
+  34: "monobank",
+  32: "\u041F\u0440\u0438\u0432\u0430\u0442\u0411\u0430\u043D\u043A",
+  4: "\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430",
+  16: "\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 NovaPay",
+  17: "\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 \u0423\u043A\u0440\u043F\u043E\u0448\u0442\u0430",
+  18: "\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 Meest",
+  9: "\u041E\u043F\u043B\u0430\u0442\u0430 \u0433\u043E\u0442\u0456\u0432\u043A\u043E\u044E"
+};
+var PICKUP_RE = /самовив/i;
+function sitePayment(o, { accountPaid = false, by = "" } = {}) {
+  const how = String(o.pay_type || "").trim() || "\u0441\u043F\u043E\u0441\u0456\u0431 \u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E";
+  const sum = money3(o.total);
+  if (o.pay_kind === "cod" || !o.pay_kind && COD_RE.test(how)) {
+    if (PICKUP_RE.test(o.delivery)) return { payment: "9", cod: true, account: false, text: `\u041E\u043F\u043B\u0430\u0442\u0430 \u043F\u0440\u0438 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u0456 (\u0441\u0430\u043C\u043E\u0432\u0438\u0432\u0456\u0437), ${sum}` };
+    const k = deliveryKey(o.delivery);
+    const [payment, via] = COD_BY[k === "rd" || !k ? "np" : k];
+    return { payment, cod: true, account: false, text: `\u041F\u0456\u0441\u043B\u044F\u043F\u043B\u0430\u0442\u0430 (\u043D\u0430\u043B\u043E\u0436\u043A\u0430) ${sum} \u2014 \u043E\u043F\u043B\u0430\u0442\u0430 \u043F\u0440\u0438 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u0456, ${via}` };
+  }
+  if (o.bank_state === "ok") return { payment: "1", cod: false, account: false, text: `\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E (${how}), ${sum} \u2014 \u0433\u0440\u043E\u0448\u0456 \u043D\u0430\u0434\u0456\u0439\u0448\u043B\u0438 \u043D\u0430 \u0440\u0430\u0445\u0443\u043D\u043E\u043A: ${money3(o.bank_sum)}` };
+  if (o.paid && o.pay_kind === "online") return { payment: "1", cod: false, account: false, text: `\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E \u043D\u0430 \u0441\u0430\u0439\u0442\u0456 (${how}), ${sum}` };
+  if (accountPaid) return { payment: "1", cod: false, account: true, text: `\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E (${how}), ${sum} \u2014 \u043E\u043F\u043B\u0430\u0442\u0443 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432(\u043B\u0430) ${by || "\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440"}` };
+  return { payment: "2", cod: false, account: true, text: `${how}, ${sum} \u2014 \u043E\u043F\u043B\u0430\u0442\u0443 \u0449\u0435 \u043D\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E` };
+}
+var payOf = (o, opts) => o.mp === "site" ? sitePayment(o, opts) : crmPayment(o, opts);
+var siteHost = (o) => {
+  try {
+    return new URL(o.url).host.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
 function crmPayment(o, { info = null, accountPaid = false, by = "" } = {}) {
   const type = String(o.pay_type || "").trim();
   const code = String(info?.code || "");
@@ -20936,9 +20974,9 @@ function payInfoOf(raw2) {
     paid_at: st?.name === "paid" || /^оплачен/i.test(String(st?.title || "")) ? String(st?.created_at || "").slice(0, 19) : ""
   };
 }
-function crmComment(o, shop = "", pay = crmPayment(o)) {
+function crmComment(o, shop = "", pay = payOf(o)) {
   return [
-    `Rozetka ${o.number}${shop ? ` \xB7 ${shop}` : ""}`,
+    o.mp === "site" ? `\u0421\u0430\u0439\u0442 ${shop || "iHunt"}, \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${o.number}` : `Rozetka ${o.number}${shop ? ` \xB7 ${shop}` : ""}`,
     `\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0456\u0434 ${fmtAt(o.created_at)}`,
     `\u041E\u043F\u043B\u0430\u0442\u0430: ${pay.text}`,
     o.delivery ? `\u0414\u043E\u0441\u0442\u0430\u0432\u043A\u0430: ${o.delivery}` : "",
@@ -20962,7 +21000,7 @@ function partsToLines(parts, qty, price) {
 }
 function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCron = () => {
 }, onCleanup = () => {
-}, rzOrderOf, items, shopsOf = async () => ({}), payInfo = async () => null }) {
+}, orderOf, items, shopsOf = async () => ({}), payInfo = async () => null }) {
   const flowOf = async () => {
     try {
       return { ...FLOW_DEFAULT, ...JSON.parse((await db.get(`SELECT value FROM settings WHERE key = 'mp_crm_flow'`))?.value || "{}") };
@@ -20970,7 +21008,15 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
       return { ...FLOW_DEFAULT };
     }
   };
-  const shopName = async (acc) => String(((await shopsOf()).rozetka || []).find((a) => String(a.id) === String(acc))?.name || "");
+  const MPS = ["rozetka", "site"];
+  const mpOf = (v) => v === "site" ? "site" : "rozetka";
+  const mpName = (mp) => mp === "site" ? "\u0441\u0430\u0439\u0442\u0443 iHunt" : "\u0420\u043E\u0437\u0435\u0442\u043A\u0438";
+  const cfgKey = (o) => o.mp === "site" ? `site:${o.account_id}` : String(o.account_id);
+  const cfgOf = (all, o, shop) => {
+    const x = all[cfgKey(o)] || {};
+    return o.mp === "site" ? { ...x, site: x.site || siteHost(o), field1: x.field1 || shop } : x;
+  };
+  const shopName = async (mp, acc) => String(((await shopsOf())[mp] || []).find((a) => String(a.id) === String(acc))?.name || "");
   const userName9 = (u) => String(u?.name || u?.login || "").slice(0, 80);
   const creds = async () => {
     const s5 = await loadSettings(db);
@@ -20997,6 +21043,7 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     return { key: k, name: DELIVERY_NAMES[k] || String(o.delivery || ""), id: String(id), missing: Boolean(k && !map[k] && !cfg.delivery) };
   };
   const freshPay = async (o) => {
+    if (o.mp === "site") return null;
     try {
       return await payInfo(o);
     } catch (e) {
@@ -21023,7 +21070,8 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
   app.put("/api/mp/crm/settings/:account", async (c) => {
     need(c, "api");
     const b = await c.req.json().catch(() => ({}));
-    const acc = String(Number(c.req.param("account")) || "");
+    const m = /^(site:)?(\d{1,10})$/.exec(c.req.param("account"));
+    const acc = m && Number(m[2]) ? `${m[1] || ""}${Number(m[2])}` : "";
     if (!acc) throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u043C\u0430\u0433\u0430\u0437\u0438\u043D.");
     const office = String(b.office ?? "").trim();
     if (office && !/^\d{1,10}$/.test(office)) throw fail(400, "ID \u0432\u0456\u0434\u0434\u0456\u043B\u0443 LP-CRM \u2014 \u043B\u0438\u0448\u0435 \u0446\u0438\u0444\u0440\u0438.");
@@ -21070,13 +21118,13 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     const seen = /* @__PURE__ */ new Set();
     return [...k, ...a, ...b].filter((p) => p.id && !seen.has(p.id) && seen.add(p.id)).map((p) => ({ id: p.id, name: p.name, price: Number(p.price) || 0 })).slice(0, limit);
   };
-  const userAllowed = (c, acc) => {
+  const userAllowed = (c, mp, acc) => {
     const u = c.get("user");
-    return !u || shopAllowed(u, "rozetka", Number(acc));
+    return !u || shopAllowed(u, mp, Number(acc));
   };
   async function orderGoods(o) {
     const list = JSON.parse(o.items || "[]");
-    const [found, rec] = await Promise.all([items.resolve("rozetka", o.account_id, list), items.recipes("rozetka", o.account_id, list.map((it) => String(it.id || "")))]);
+    const [found, rec] = await Promise.all([items.resolve(o.mp, o.account_id, list), items.recipes(o.mp, o.account_id, list.map((it) => String(it.id || "")))]);
     const out = list.map((it) => {
       const id = String(it.id || "");
       const r = rec.get(id);
@@ -21107,18 +21155,26 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
   });
   app.get("/api/mp/crm/prefill/:account/:id", async (c) => {
     need(c, "market.edit");
-    const o = await rzOrderOf({ account: c.req.param("account"), id: c.req.param("id") }, c);
-    const [goods, all, flow, configured, shop, dmap, info] = await Promise.all([orderGoods(o), shopCfgAll(), flowOf(), creds(), shopName(o.account_id), delivMap(), freshPay(o)]);
-    const cfg = all[String(o.account_id)] || {};
-    const pay = crmPayment(o, { info });
-    const paid = pay.account ? crmPayment(o, { info, accountPaid: true, by: userName9(c.get("user")) }) : null;
+    const o = await orderOf({ mp: mpOf(c.req.query("mp")), account: c.req.param("account"), id: c.req.param("id") }, c);
+    const [goods, all, flow, configured, shop, dmap, info] = await Promise.all([orderGoods(o), shopCfgAll(), flowOf(), creds(), shopName(o.mp, o.account_id), delivMap(), freshPay(o)]);
+    const cfg = cfgOf(all, o, shop);
+    const pay = payOf(o, { info });
+    const paid = pay.account ? payOf(o, { info, accountPaid: true, by: userName9(c.get("user")) }) : null;
     return c.json({
       items: goods,
       shop: cfg,
       shop_name: shop,
       configured: Boolean(configured),
       flow,
-      pay: { id: pay.payment, name: PAY_NAMES[pay.payment], cod: pay.cod, account: pay.account, text: pay.text, ...paid ? { paid: { id: paid.payment, name: PAY_NAMES[paid.payment], text: paid.text } } : {} },
+      pay: {
+        id: pay.payment,
+        name: PAY_NAMES[pay.payment] || SITE_PAY_NAMES[pay.payment],
+        cod: pay.cod,
+        account: pay.account,
+        text: pay.text,
+        ...paid ? { paid: { id: paid.payment, name: PAY_NAMES[paid.payment], text: paid.text } } : {},
+        ...o.mp === "site" ? { options: Object.entries(SITE_PAY_NAMES).map(([id, name]) => ({ id, name })) } : {}
+      },
       delivery: crmDelivery(o, dmap, cfg),
       office: { id: MP_OFFICE, name: "\u041C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0438" },
       created_at: o.created_at,
@@ -21137,33 +21193,38 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
   app.post("/api/mp/crm/confirm", async (c) => {
     need(c, "market.edit");
     const b = await c.req.json().catch(() => ({}));
+    const mp = mpOf(b.mp);
     const acc = Number(b.account) || 0;
     if (!acc) throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u043C\u0430\u0433\u0430\u0437\u0438\u043D.");
-    if (!userAllowed(c, acc)) throw fail(403, "\u041D\u0435\u043C\u0430\u0454 \u0434\u043E\u0441\u0442\u0443\u043F\u0443 \u0434\u043E \u0446\u044C\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443.");
+    if (!userAllowed(c, mp, acc)) throw fail(403, "\u041D\u0435\u043C\u0430\u0454 \u0434\u043E\u0441\u0442\u0443\u043F\u0443 \u0434\u043E \u0446\u044C\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443.");
     const list = (Array.isArray(b.items) ? b.items : []).slice(0, 50);
     if (!list.length) throw fail(400, "\u041D\u0435\u043C\u0430\u0454 \u0442\u043E\u0432\u0430\u0440\u0456\u0432.");
     if (list.some((x) => !Array.isArray(x.parts) || !x.parts.length || x.parts.some((p) => !Number(p.product_id)))) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0442\u043E\u0432\u0430\u0440 LP-CRM \u0434\u043B\u044F \u043A\u043E\u0436\u043D\u043E\u0433\u043E \u0442\u043E\u0432\u0430\u0440\u0443 \u043C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0443.");
-    const n = await items.confirm("rozetka", acc, list, userName9(c.get("user")));
+    const n = await items.confirm(mp, acc, list, userName9(c.get("user")));
     return c.json({ ok: true, confirmed: n });
   });
   app.get("/api/mp/items", async (c) => {
     need(c, "market.view");
     const u = c.get("user");
-    const shops = ((await shopsOf()).rozetka || []).filter((a) => !u || shopAllowed(u, "rozetka", a.id));
-    const acc = Number(c.req.query("account")) || 0;
-    const accounts = acc ? shops.filter((a) => a.id === acc).map((a) => a.id) : shops.map((a) => a.id);
-    const r = await items.list({ mp: "rozetka", accounts, q: c.req.query("q") || "", only: c.req.query("only") || "", limit: Number(c.req.query("limit")) || 100, offset: Number(c.req.query("offset")) || 0 });
-    return c.json({ ...r, shops: shops.map((a) => ({ id: a.id, name: a.name })) });
+    const all = await shopsOf();
+    const shops = MPS.flatMap((mp) => (all[mp] || []).filter((a) => !u || shopAllowed(u, mp, a.id)).map((a) => ({ mp, id: a.id, name: a.name, key: cfgKey({ mp, account_id: a.id }) })));
+    const acc = String(c.req.query("account") || "");
+    const pick2 = acc ? shops.filter((a) => a.key === acc) : shops;
+    const r = await items.list({ scopes: MPS.map((mp) => ({ mp, accounts: pick2.filter((a) => a.mp === mp).map((a) => a.id) })), q: c.req.query("q") || "", only: c.req.query("only") || "", limit: Number(c.req.query("limit")) || 100, offset: Number(c.req.query("offset")) || 0 });
+    return c.json({ ...r, shops });
   });
   app.post("/api/mp/crm/create", async (c) => {
     need(c, "market.edit");
     const b = await c.req.json().catch(() => ({}));
-    const o = await rzOrderOf(b, c);
+    const o = await orderOf(b, c);
     if (o.crm_id || o.crm_code) throw fail(400, `\u0423\u0436\u0435 \u0432 LP-CRM${o.crm_id ? `: \u2116 ${o.crm_id}` : ""}.`);
-    if (String(o.status) !== CRM_FROM_STATUS) throw fail(400, "\u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0432 LP-CRM \u043C\u043E\u0436\u043D\u0430 \u043B\u0438\u0448\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432 \u0441\u0442\u0430\u0442\u0443\u0441\u0456 \xAB\u041E\u0431\u0440\u043E\u0431\u043B\u044F\u0454\u0442\u044C\u0441\u044F \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u043E\u043C\xBB.");
+    if (o.mp === "site") {
+      if (Number(o.status_group) === 3) throw fail(400, `\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043D\u0430 \u0441\u0430\u0439\u0442\u0456 \u0443 \u0441\u0442\u0430\u0442\u0443\u0441\u0456 \xAB${o.status_name || o.status}\xBB \u2014 \u0443 LP-CRM \u0439\u043E\u0433\u043E \u043D\u0435 \u0441\u0442\u0432\u043E\u0440\u044E\u0454\u043C\u043E.`);
+    } else if (String(o.status) !== CRM_FROM_STATUS) throw fail(400, "\u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0432 LP-CRM \u043C\u043E\u0436\u043D\u0430 \u043B\u0438\u0448\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432 \u0441\u0442\u0430\u0442\u0443\u0441\u0456 \xAB\u041E\u0431\u0440\u043E\u0431\u043B\u044F\u0454\u0442\u044C\u0441\u044F \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440\u043E\u043C\xBB.");
     const cr = await creds();
     if (!cr) throw fail(400, "\u041D\u0435 \u043D\u0430\u043B\u0430\u0448\u0442\u043E\u0432\u0430\u043D\u043E LP-CRM \u0443 \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445\xBB.");
-    const cfg = (await shopCfgAll())[String(o.account_id)] || {};
+    const shop = await shopName(o.mp, o.account_id) || String(b.shop_name || "").slice(0, 80);
+    const cfg = cfgOf(await shopCfgAll(), o, shop);
     const [info, dmap] = await Promise.all([freshPay(o), delivMap()]);
     let lines = (Array.isArray(b.items) ? b.items : []).slice(0, 50).map((x) => ({
       item_id: String(x.item_id || ""),
@@ -21181,13 +21242,13 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     if (lines.some((l) => !l.product_id || l.price < 0) || !lines.some((l) => l.price > 0)) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0442\u043E\u0432\u0430\u0440 LP-CRM \u0456 \u0432\u043A\u0430\u0436\u0456\u0442\u044C \u0446\u0456\u043D\u0443 \u0434\u043B\u044F \u043A\u043E\u0436\u043D\u043E\u0433\u043E \u0440\u044F\u0434\u043A\u0430 (\u0446\u0456\u043D\u0430 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0433\u043E \u0442\u043E\u0432\u0430\u0440\u0443 \u043D\u0435 \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u043C\u0435\u043D\u0448\u0435 \u043D\u0443\u043B\u044F).");
     const over = (k, max) => typeof b[k] === "string" ? b[k].trim().slice(0, max) : null;
     const code = newCode3();
-    const claim = await db.run(`UPDATE mp_orders SET crm_code = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ? AND crm_code = '' AND crm_id = ''`, [code, o.account_id, o.id]);
+    const claim = await db.run(`UPDATE mp_orders SET crm_code = ? WHERE mp = ? AND account_id = ? AND id = ? AND crm_code = '' AND crm_id = ''`, [code, o.mp, o.account_id, o.id]);
     if (!claim.changes) throw fail(409, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0436\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u0454\u0442\u044C\u0441\u044F \u0432 LP-CRM.");
-    const shop = await shopName(o.account_id) || String(b.shop_name || "").slice(0, 80);
     const by = userName9(c.get("user"));
-    const pay = crmPayment(o, { info, accountPaid: b.account_paid === true, by });
+    const pay = payOf(o, { info, accountPaid: b.account_paid === true, by });
+    const payId = o.mp === "site" && SITE_PAY_NAMES[b.payment] ? String(b.payment) : pay.payment;
     let comment = over("comment", 3e3) || crmComment(o, shop, pay);
-    if (pay.payment === "1" && !comment.includes(pay.text)) comment = `${comment}
+    if (pay.payment === "1" && (o.mp !== "site" || pay.account) && !comment.includes(pay.text)) comment = `${comment}
 \u041E\u043F\u043B\u0430\u0442\u0430: ${pay.text}`.slice(0, 3e3);
     const phone = (over("phone", 30) ?? "").replace(/\D/g, "") || String(o.phone || o.recipient_phone || "").replace(/\D/g, "");
     const host = cfg.site || new URL(c.req.url).host;
@@ -21196,7 +21257,7 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
       res = await addNewOrder(fetchFn, { subdomain: cr.subdomain, key: cr.inKey }, {
         code,
         office: MP_OFFICE,
-        payment: pay.payment,
+        payment: payId,
         bayer_name: over("bayer_name", 120) || o.customer || o.recipient || "",
         phone,
         comment,
@@ -21207,12 +21268,12 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
         products: lines.map((l) => ({ product_id: l.product_id, price: l.price, count: l.count }))
       });
     } catch (e) {
-      await db.run(`UPDATE mp_orders SET crm_code = '' WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [o.account_id, o.id]);
+      await db.run(`UPDATE mp_orders SET crm_code = '' WHERE mp = ? AND account_id = ? AND id = ?`, [o.mp, o.account_id, o.id]);
       if (e.pending) throw e;
       throw fail(502, e.message);
     }
     if (!res.ok) {
-      await db.run(`UPDATE mp_orders SET crm_code = '' WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [o.account_id, o.id]);
+      await db.run(`UPDATE mp_orders SET crm_code = '' WHERE mp = ? AND account_id = ? AND id = ?`, [o.mp, o.account_id, o.id]);
       throw fail(400, `LP-CRM \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u043B\u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F: ${res.error}`);
     }
     let crmId = res.crmId || "";
@@ -21221,13 +21282,13 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
       crmId = String(found.find((x) => String(x.order_id) === code)?.id || "");
     }
     const st = [[
-      `UPDATE mp_orders SET crm_id = ?, crm_at = ?, crm_by = ?, crm_status = '\u041D\u043E\u0432\u0456', crm_checked_at = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`,
-      [crmId, nowIso(), `\u0441\u0442\u0432\u043E\u0440\u0438\u0432(\u043B\u0430) ${by}`, nowIso(), o.account_id, o.id]
+      `UPDATE mp_orders SET crm_id = ?, crm_at = ?, crm_by = ?, crm_status = '\u041D\u043E\u0432\u0456', crm_checked_at = ? WHERE mp = ? AND account_id = ? AND id = ?`,
+      [crmId, nowIso(), `\u0441\u0442\u0432\u043E\u0440\u0438\u0432(\u043B\u0430) ${by}`, nowIso(), o.mp, o.account_id, o.id]
     ]];
     await db.batch(st);
     const ordered = JSON.parse(o.items || "[]");
     const single = lines.filter((l) => l.item_id && lines.filter((x) => x.item_id === l.item_id).length === 1 && ordered.some((i) => String(i.id) === l.item_id));
-    await items.linkMany("rozetka", o.account_id, single.map((l) => {
+    await items.linkMany(o.mp, o.account_id, single.map((l) => {
       const it = ordered.find((i) => String(i.id) === l.item_id);
       return { item_id: l.item_id, name: it?.name || "", article: it?.article || "", offer: it?.offer || "", product_id: l.product_id, source: "manual" };
     }), by, { onlyEmpty: true });
@@ -21242,6 +21303,21 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     if (!cr) throw fail(400, "\u041D\u0435 \u043D\u0430\u043B\u0430\u0448\u0442\u043E\u0432\u0430\u043D\u043E LP-CRM \u0443 \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445\xBB.");
     return c.json(await index.step(cr));
   });
+  const SITE_DAYS = 5;
+  const dayNo = (d) => Date.parse(`${String(d).slice(0, 10)}T00:00:00Z`) / 864e5;
+  function siteHit(r, ps, cand, twins) {
+    const num9 = new RegExp(`(?<!\\d)${String(r.number).replace(/[^\w-]/g, "")}(?!\\d)`);
+    const byNum = String(r.number).length >= 4 ? cand.filter((o) => num9.test(String(o.raw.comment || ""))) : [];
+    if (byNum.length === 1) return { o: byNum[0], by: "\u0437\u0430 \u043D\u043E\u043C\u0435\u0440\u043E\u043C \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0439 \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u043E\u043C" };
+    const bySum = cand.filter((o) => {
+      const d = dayNo(o.day) - dayNo(r.created_at);
+      const ch = String(o.raw.additional_1 || "");
+      return Math.abs(o.total - Number(r.total)) < 0.01 && d >= 0 && d <= SITE_DAYS && (!ch.trim() || /hunt/i.test(ch));
+    });
+    if (bySum.length !== 1) return null;
+    const twin = twins.some((x) => !(x.account_id === r.account_id && x.id === r.id) && ps.includes(x.p9) && Math.abs(Number(x.total) - Number(r.total)) < 0.01 && Math.abs(dayNo(x.created_at) - dayNo(r.created_at)) <= SITE_DAYS && !(Number(x.status_group) === 3 && Number(r.status_group) !== 3));
+    return twin ? null : { o: bySum[0], by: "\u0437\u0430 \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u043E\u043C \u0456 \u0441\u0443\u043C\u043E\u044E" };
+  }
   const FIND_BATCH = 150;
   async function findCrm(rows, by = null) {
     rows = rows.filter((r) => !r.crm_id && !r.crm_code);
@@ -21277,9 +21353,13 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
       phone: phone92(o.phone),
       name: String(o.bayer_name ?? ""),
       day: String(o.datetime || "").slice(0, 10),
+      total: normalizeAnOrder(o)?.total || 0,
       status: statusName(o.status),
       raw: o
     })).filter((o) => /^\d+$/.test(o.id) && o.code);
+    const sp = list.length ? [...new Set(rows.filter((x2) => x2.mp === "site").map((x2) => phone92(x2.phone)).filter((p) => p.length === 9))] : [];
+    const twins = sp.length ? await db.all(`SELECT account_id, id, substr(phone, -9) AS p9, total, created_at, status_group FROM mp_orders
+      WHERE mp = 'site' AND crm_id = '' AND crm_code = '' AND status != 'trash' AND substr(phone, -9) IN (SELECT value FROM json_each(?))`, [J4(sp)]) : [];
     const linkedEv = [];
     const taken = /* @__PURE__ */ new Set();
     const now = nowIso();
@@ -21290,19 +21370,32 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
       if (hit.length === 1) {
         taken.add(hit[0].code);
         st.push([
-          `UPDATE mp_orders SET crm_id = ?, crm_code = ?, crm_at = ?, crm_by = ?, crm_checked_at = '' WHERE mp = 'rozetka' AND account_id = ? AND id = ? AND crm_id = '' AND crm_code = ''`,
-          [hit[0].id, hit[0].code, now, `\u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0437\u0430 \u0422\u0422\u041D ${t}`, r.account_id, r.id]
+          `UPDATE mp_orders SET crm_id = ?, crm_code = ?, crm_at = ?, crm_by = ?, crm_checked_at = '' WHERE mp = ? AND account_id = ? AND id = ? AND crm_id = '' AND crm_code = ''`,
+          [hit[0].id, hit[0].code, now, `\u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0437\u0430 \u0422\u0422\u041D ${t}`, r.mp, r.account_id, r.id]
         ]);
         linkedEv.push(ev(r, "crm", `\u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0432 LP-CRM \u0437\u0430 \u0422\u0422\u041D: \u2116 ${hit[0].id}`, { crm: hit[0].id }));
         out.linked.push({ key: key2(r), number: r.number, crm_id: hit[0].id });
-        await learn("rozetka", r, hit[0].raw).catch(() => {
+        await learn(r.mp, r, hit[0].raw).catch(() => {
         });
         continue;
       }
       const ps = [phone92(r.phone), phone92(r.recipient_phone)].filter((p) => p.length === 9);
+      const own = r.mp === "site" ? siteHit(r, ps, list.filter((o) => ps.includes(o.phone) && !taken.has(o.code)), twins) : null;
+      if (own) {
+        taken.add(own.o.code);
+        st.push([
+          `UPDATE mp_orders SET crm_id = ?, crm_code = ?, crm_at = ?, crm_by = ?, crm_checked_at = '' WHERE mp = ? AND account_id = ? AND id = ? AND crm_id = '' AND crm_code = ''`,
+          [own.o.id, own.o.code, now, `\u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E ${own.by}`, r.mp, r.account_id, r.id]
+        ]);
+        linkedEv.push(ev(r, "crm", `\u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0432 LP-CRM ${own.by}: \u2116 ${own.o.id}`, { crm: own.o.id }));
+        out.linked.push({ key: key2(r), number: r.number, crm_id: own.o.id });
+        await learn(r.mp, r, own.o.raw).catch(() => {
+        });
+        continue;
+      }
       const gap = (o) => Math.abs(Date.parse(o.day) - Date.parse(String(r.created_at).slice(0, 10))) || 0;
       const maybe = [...hit, ...list.filter((o) => ps.includes(o.phone) && !hit.includes(o)).sort((p, q) => gap(p) - gap(q))].filter((o) => !taken.has(o.code)).slice(0, 5);
-      if (maybe.length) out.suggest.push({ key: key2(r), number: r.number, customer: r.customer, crm: maybe.map((o) => ({ id: o.id, name: o.name, ttn: o.ttn, day: o.day, status: o.status, by: o.ttn && o.ttn === t ? "\u0422\u0422\u041D" : "\u0442\u0435\u043B\u0435\u0444\u043E\u043D" })) });
+      if (maybe.length) out.suggest.push({ key: key2(r), number: r.number, customer: r.customer, crm: maybe.map((o) => ({ id: o.id, name: o.name, ttn: o.ttn, day: o.day, status: o.status, ...r.mp === "site" ? { total: o.total } : {}, by: o.ttn && o.ttn === t ? "\u0422\u0422\u041D" : "\u0442\u0435\u043B\u0435\u0444\u043E\u043D" })) });
       else out.notFound++;
     }
     if (st.length) await db.batch(st);
@@ -21314,18 +21407,20 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     const b = await c.req.json().catch(() => ({}));
     if (b.period) {
       const isDay5 = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
-      const where = [`mp = 'rozetka'`, `crm_id = ''`, `crm_code = ''`];
-      const params = [];
+      const mp = mpOf(b.mp);
+      const where = ["mp = ?", `crm_id = ''`, `crm_code = ''`];
+      const params = [mp];
+      if (mp === "site") where.push(`status != 'trash'`);
       const acc = Number(b.account) || 0;
       if (acc) {
-        if (!shopAllowed(c.get("user"), "rozetka", acc)) throw fail(403, "\u041D\u0435\u043C\u0430\u0454 \u0434\u043E\u0441\u0442\u0443\u043F\u0443 \u0434\u043E \u0446\u044C\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443.");
+        if (!shopAllowed(c.get("user"), mp, acc)) throw fail(403, "\u041D\u0435\u043C\u0430\u0454 \u0434\u043E\u0441\u0442\u0443\u043F\u0443 \u0434\u043E \u0446\u044C\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443.");
         where.push("account_id = ?");
         params.push(acc);
       } else {
         const a = accessOf(c.get("user"));
         if (a?.shops) {
           where.push("account_id IN (SELECT value FROM json_each(?))");
-          params.push(J4(a.shops.filter((x) => x.startsWith("rozetka:")).map((x) => Number(x.split(":")[1]))));
+          params.push(J4(a.shops.filter((x) => x.startsWith(`${mp}:`)).map((x) => Number(x.split(":")[1]))));
         }
       }
       if (isDay5(b.from)) {
@@ -21349,7 +21444,7 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     const rows = [];
     for (const x of list) {
       try {
-        rows.push(await rzOrderOf(x, c));
+        rows.push(await orderOf({ mp: b.mp, ...x }, c));
       } catch (e) {
         if (e.status === 403) throw e;
       }
@@ -21359,11 +21454,11 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
   app.put("/api/mp/crm/link", async (c) => {
     need(c, "market.edit");
     const b = await c.req.json().catch(() => ({}));
-    const o = await rzOrderOf(b, c);
+    const o = await orderOf(b, c);
     const val = String(b.crm ?? "").replace(/\s/g, "");
     const by = userName9(c.get("user"));
     if (!val) {
-      await db.run(`UPDATE mp_orders SET crm_id = '', crm_code = '', crm_at = '', crm_status = '', crm_by = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [`\u0432\u0456\u0434\u0432'\u044F\u0437\u0430\u0432(\u043B\u0430) ${by}`, o.account_id, o.id]);
+      await db.run(`UPDATE mp_orders SET crm_id = '', crm_code = '', crm_at = '', crm_status = '', crm_by = ? WHERE mp = ? AND account_id = ? AND id = ?`, [`\u0432\u0456\u0434\u0432'\u044F\u0437\u0430\u0432(\u043B\u0430) ${by}`, o.mp, o.account_id, o.id]);
       await services.activity?.log(c, ev(o, "crm", `\u0432\u0456\u0434\u0432'\u044F\u0437\u0430\u043D\u043E \u0432\u0456\u0434 LP-CRM${o.crm_id ? ` (\u0431\u0443\u043B\u043E \u2116 ${o.crm_id})` : ""}`));
       return c.json({ ok: true, crm_id: "" });
     }
@@ -21381,19 +21476,19 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
       else if (!id) throw fail(404, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0437 \u0442\u0430\u043A\u0438\u043C \u043A\u043E\u0434\u043E\u043C \u0443 LP-CRM \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
     }
     const other = await db.get(
-      `SELECT number FROM mp_orders WHERE NOT (mp = 'rozetka' AND account_id = ? AND id = ?) AND ((crm_id != '' AND crm_id = ?) OR (crm_code != '' AND crm_code = ?)) LIMIT 1`,
-      [o.account_id, o.id, id, code]
+      `SELECT mp, number FROM mp_orders WHERE NOT (mp = ? AND account_id = ? AND id = ?) AND ((crm_id != '' AND crm_id = ?) OR (crm_code != '' AND crm_code = ?)) LIMIT 1`,
+      [o.mp, o.account_id, o.id, id, code]
     );
-    if (other) throw fail(400, `\u0426\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F LP-CRM \u0443\u0436\u0435 \u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u043D\u0435 \u0434\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0420\u043E\u0437\u0435\u0442\u043A\u0438 \u2116${other.number}.`);
+    if (other) throw fail(400, `\u0426\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F LP-CRM \u0443\u0436\u0435 \u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u043D\u0435 \u0434\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${other.mp === "prom" ? "Prom" : other.mp === "epc" ? "\u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443" : mpName(other.mp)} \u2116${other.number}.`);
     await db.run(
-      `UPDATE mp_orders SET crm_id = ?, crm_code = ?, crm_at = ?, crm_by = ?, crm_status = '', crm_checked_at = '' WHERE mp = 'rozetka' AND account_id = ? AND id = ?`,
-      [id, code, nowIso(), `\u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u0432(\u043B\u0430) ${by}`, o.account_id, o.id]
+      `UPDATE mp_orders SET crm_id = ?, crm_code = ?, crm_at = ?, crm_by = ?, crm_status = '', crm_checked_at = '' WHERE mp = ? AND account_id = ? AND id = ?`,
+      [id, code, nowIso(), `\u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u0432(\u043B\u0430) ${by}`, o.mp, o.account_id, o.id]
     );
     await services.activity?.log(c, ev(o, "crm", `\u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u043D\u043E \u0434\u043E LP-CRM: \u2116 ${id || code}`, { crm: id }));
-    if (crmRaw) await learn("rozetka", o, crmRaw).catch(() => {
+    if (crmRaw) await learn(o.mp, o, crmRaw).catch(() => {
     });
-    if (code) await refreshStatus({ force: true, only: [{ account_id: o.account_id, id: o.id, crm_id: id, crm_code: code }] }).catch(() => 0);
-    const fresh = await db.get(`SELECT crm_id, crm_status FROM mp_orders WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [o.account_id, o.id]);
+    if (code) await refreshStatus({ force: true, only: [{ mp: o.mp, account_id: o.account_id, id: o.id, crm_id: id, crm_code: code }] }).catch(() => 0);
+    const fresh = await db.get(`SELECT crm_id, crm_status FROM mp_orders WHERE mp = ? AND account_id = ? AND id = ?`, [o.mp, o.account_id, o.id]);
     return c.json({ ok: true, crm_id: fresh.crm_id, crm_status: fresh.crm_status, code });
   });
   async function statusNames(cr) {
@@ -21413,7 +21508,7 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     if (!cr) return 0;
     const border = new Date(Date.now() - (force ? 0 : CHECK_MS)).toISOString();
     const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
-    const rows = only || await db.all(`SELECT account_id, id, crm_id, crm_code FROM mp_orders WHERE mp = 'rozetka' AND (crm_code != '' OR crm_id != '')
+    const rows = only || await db.all(`SELECT mp, account_id, id, crm_id, crm_code FROM mp_orders WHERE mp IN ('rozetka', 'site') AND (crm_code != '' OR crm_id != '')
       AND created_at >= ? AND crm_checked_at < ? ORDER BY crm_checked_at LIMIT 100`, [since, border]);
     if (!rows.length) return 0;
     for (const r of rows.filter((x) => !x.crm_code && x.crm_id)) {
@@ -21422,21 +21517,21 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     const known = rows.filter((r) => r.crm_code);
     const [found, names] = await Promise.all([known.length ? getOrdersBatch(fetchFn, cr, known.map((r) => r.crm_code)) : [], statusNames(cr).catch(() => ({}))]);
     const now = nowIso();
-    const st = rows.filter((r) => !r.crm_code).map((r) => [`UPDATE mp_orders SET crm_checked_at = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [now, r.account_id, r.id]]);
+    const st = rows.filter((r) => !r.crm_code).map((r) => [`UPDATE mp_orders SET crm_checked_at = ? WHERE mp = ? AND account_id = ? AND id = ?`, [now, r.mp, r.account_id, r.id]]);
     for (const r of known) {
       const o = found.find((x) => String(x.order_id) === r.crm_code);
       const sid = o ? String(o.status ?? o.status_id ?? "") : "";
       const name = o ? String((names[sid]?.name ?? names[sid]) || sid || "").trim() : "\u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u0432 LP-CRM";
       const num9 = o && /^\d+$/.test(String(o.id ?? "")) ? String(o.id) : r.crm_id;
       st.push([
-        `UPDATE mp_orders SET crm_status = ?, crm_checked_at = ?, crm_code = ?, crm_id = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`,
-        [name.slice(0, 80), now, r.crm_code, num9 || "", r.account_id, r.id]
+        `UPDATE mp_orders SET crm_status = ?, crm_checked_at = ?, crm_code = ?, crm_id = ? WHERE mp = ? AND account_id = ? AND id = ?`,
+        [name.slice(0, 80), now, r.crm_code, num9 || "", r.mp, r.account_id, r.id]
       ]);
     }
     if (st.length) await db.batch(st);
     return known.length;
   }
-  onCron("market-crm", "\u0421\u0442\u0430\u0442\u0443\u0441 \u0443 LP-CRM \u0434\u043B\u044F \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C \u0420\u043E\u0437\u0435\u0442\u043A\u0438 (\u043C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441), \u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u043D\u0438\u0445 \u0434\u043E LP-CRM", () => refreshStatus());
+  onCron("market-crm", "\u0421\u0442\u0430\u0442\u0443\u0441 \u0443 LP-CRM \u0434\u043B\u044F \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C \u0420\u043E\u0437\u0435\u0442\u043A\u0438 (\u043C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441) \u0456 \u0441\u0430\u0439\u0442\u0443 iHunt, \u043F\u0440\u0438\u0432'\u044F\u0437\u0430\u043D\u0438\u0445 \u0434\u043E LP-CRM", () => refreshStatus());
   return { refreshStatus, findCrm };
 }
 
@@ -24030,12 +24125,19 @@ function mountMarketItems({ db, services = {}, onCron = () => {
     if (st.length) await db.batch(st);
     return n;
   }
-  async function list({ mp = "rozetka", accounts = null, q = "", only = "", limit = 100, offset = 0 } = {}) {
-    const where = ["mp = ?"];
-    const args = [mp];
-    if (accounts) {
-      where.push("account_id IN (SELECT value FROM json_each(?))");
-      args.push(J5(accounts.map(Number)));
+  async function list({ mp = "rozetka", accounts = null, scopes = null, q = "", only = "", limit = 100, offset = 0 } = {}) {
+    const where = [];
+    const args = [];
+    if (scopes) {
+      where.push(`(${scopes.map(() => "(mp = ? AND account_id IN (SELECT value FROM json_each(?)))").join(" OR ")})`);
+      for (const x of scopes) args.push(x.mp, J5(x.accounts.map(Number)));
+    } else {
+      where.push("mp = ?");
+      args.push(mp);
+      if (accounts) {
+        where.push("account_id IN (SELECT value FROM json_each(?))");
+        args.push(J5(accounts.map(Number)));
+      }
     }
     const base2 = where.join(" AND ");
     const baseArgs = [...args];
@@ -24047,7 +24149,7 @@ function mountMarketItems({ db, services = {}, onCron = () => {
     }
     const [rows, cnt] = await Promise.all([
       db.all(
-        `SELECT account_id, item_id, name, article, offer_id, photo, url, last_seen, product_id, link_source, link_by, link_at, confirmed_at, confirmed_by
+        `SELECT mp, account_id, item_id, name, article, offer_id, photo, url, last_seen, product_id, link_source, link_by, link_at, confirmed_at, confirmed_by
         FROM mp_items WHERE ${where.join(" AND ")} ORDER BY (confirmed_at IS NULL OR confirmed_at = '') DESC, last_seen DESC, item_id LIMIT ? OFFSET ?`,
         [...args, Math.min(200, Number(limit) || 100), Number(offset) || 0]
       ),
@@ -24056,17 +24158,21 @@ function mountMarketItems({ db, services = {}, onCron = () => {
     ]);
     const byAcc = /* @__PURE__ */ new Map();
     for (const r of rows) {
-      if (!byAcc.has(r.account_id)) byAcc.set(r.account_id, []);
-      byAcc.get(r.account_id).push(r.item_id);
+      const k = `${r.mp}|${r.account_id}`;
+      if (!byAcc.has(k)) byAcc.set(k, []);
+      byAcc.get(k).push(r.item_id);
     }
     const rec = /* @__PURE__ */ new Map();
-    for (const [acc, ids] of byAcc) for (const [k, v] of await recipes(mp, acc, ids)) rec.set(`${acc}|${k}`, v);
+    for (const [key2, ids] of byAcc) {
+      const [m, acc] = key2.split("|");
+      for (const [k, v] of await recipes(m, Number(acc), ids)) rec.set(`${key2}|${k}`, v);
+    }
     const names = await namesOf2([...rec.values()].flatMap((v) => v.parts.map((p) => p.product_id)));
     return {
       total: Number(cnt?.n || 0),
       done: Number(cnt?.done || 0),
       none: Number(cnt?.none || 0),
-      items: rows.map((r) => ({ ...r, confirmed: Boolean(r.confirmed_at), parts: (rec.get(`${r.account_id}|${r.item_id}`)?.parts || []).map((p) => ({ ...p, name: names.get(p.product_id) || "" })) }))
+      items: rows.map((r) => ({ ...r, confirmed: Boolean(r.confirmed_at), parts: (rec.get(`${r.mp}|${r.account_id}|${r.item_id}`)?.parts || []).map((p) => ({ ...p, name: names.get(p.product_id) || "" })) }))
     };
   }
   async function autoLink(limit = AUTO_LIMIT) {
@@ -24925,6 +25031,8 @@ var siteRow = (kyivDT2) => (o) => {
       ...p.sku ? { article: text(p.sku, 120) } : {},
       ...httpUrl(p.photo) ? { photo: httpUrl(p.photo) } : {}
     })),
+    goods: (o.items || []).map((p) => ({ id: text(p.id, 40), name: text(p.name, 300), article: text(p.sku, 120), photo: httpUrl(p.photo) })),
+    // довідник товарів (прив'язка до LP-CRM)
     ...differs ? { recipient, recipient_phone: other } : { recipient: "", recipient_phone: "" },
     pay_type: text(o.pay_title || o.pay_code, 120),
     pay_status: paid ? "\u043D\u0430 \u0441\u0430\u0439\u0442\u0456 \u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u0438\u043C" : kind === "cod" ? "\u043F\u0440\u0438 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u0456" : "",
@@ -26058,7 +26166,7 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
       params.push(`%${q.toLowerCase()}%`, `%${q}%`, `%${q}%`, `%${q}%`, ...digits.length >= 5 ? [`%${digits.slice(-9)}%`, `%${digits.slice(-9)}%`] : []);
     }
     const CRM = { no: `(crm_id = '' AND crm_code = '')`, yes: `(crm_id != '' OR crm_code != '')` };
-    const crmF = rz && CRM[c.req.query("crm")] ? c.req.query("crm") : "";
+    const crmF = (rz || site2) && CRM[c.req.query("crm")] ? c.req.query("crm") : "";
     const telSql = withCalls ? await services.telephony?.calledSql?.("mp_orders").catch(() => "") || "" : "";
     const CALLED = `(called_at != ''${telSql ? ` OR ${telSql}` : ""})`;
     const CHAT = `(chat_at != '')`;
@@ -26091,8 +26199,8 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base2.join(" AND ")} AND ${DUPS_SQL}`, baseParams) : null,
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base2.join(" AND ")} AND ${RECALL_SQL}`, [...baseParams, recallSince]) : null,
       counted ? db.get(`SELECT COUNT(*) AS n, SUM(${CONTACT2.none}) AS none, SUM(${CALLED}) AS cl, SUM(${CHAT}) AS ch FROM mp_orders WHERE ${[...core, ...crmF ? [CRM[crmF]] : [], ...bank ? [BANK_SQL[bank]] : []].join(" AND ")}`, coreParams) : null,
-      counted && rz ? db.get(`SELECT COUNT(*) AS n, SUM(${CRM.no}) AS no FROM mp_orders WHERE ${[...core, ...contact ? [CONTACT2[contact]] : []].join(" AND ")}`, coreParams) : null,
-      counted && site2 ? db.get(`SELECT COUNT(*) AS n, SUM(${BANK_SQL.no}) AS no, SUM(${BANK_SQL.check}) AS chk, SUM(${BANK_SQL.ok}) AS ok FROM mp_orders WHERE ${[...core, ...contact ? [CONTACT2[contact]] : []].join(" AND ")}`, coreParams) : null
+      counted ? db.get(`SELECT COUNT(*) AS n, SUM(${CRM.no}) AS no FROM mp_orders WHERE ${[...core, ...contact ? [CONTACT2[contact]] : [], ...bank ? [BANK_SQL[bank]] : []].join(" AND ")}`, coreParams) : null,
+      counted && site2 ? db.get(`SELECT COUNT(*) AS n, SUM(${BANK_SQL.no}) AS no, SUM(${BANK_SQL.check}) AS chk, SUM(${BANK_SQL.ok}) AS ok FROM mp_orders WHERE ${[...core, ...crmF ? [CRM[crmF]] : [], ...contact ? [CONTACT2[contact]] : []].join(" AND ")}`, coreParams) : null
     ]).then((x) => {
       callN = x[5]?.n || 0;
       dupsN = x[6]?.n || 0;
@@ -26204,7 +26312,7 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
   const payInfo = async (o) => payInfoOf(await rzCall(await accOf("rozetka", o.account_id), (t) => rzGetOrder(fetchFn, t, o.id, "payment")));
   const ev = (o, act, text2, more = {}) => ({ area: "mp", otype: "mp", act, text: text2, crm: o.crm_id, ref: o.number || o.id, refId: o.id, party: o.customer || o.recipient, total: o.total, ttn: o.ttn, shop: `${o.mp || "rozetka"}:${o.account_id}`, ...more });
   const done = (by, o, act, text2, more) => services.activity?.log(by, ev(o, act, text2, more));
-  mountMarketCrm(app, { ev, db, fetchFn, services, onCron, onCleanup, rzOrderOf, items, shopsOf, payInfo });
+  mountMarketCrm(app, { ev, db, fetchFn, services, onCron, onCleanup, orderOf, items, shopsOf, payInfo });
   mountMarketRemind(app, { done, db, services, onCron, shopsOf, kyivDT, failed: RZ_FAILED, orderOf, shared: shared2, clock: shared2.clock });
   const site = mountMarketSite(app, { db, services, onCron, done, orderOf });
   const markAsked = async (o, user, via) => {
@@ -29881,7 +29989,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "dfe4cfc420ad" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "62e12c2d5518" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
