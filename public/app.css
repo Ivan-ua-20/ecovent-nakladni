@@ -1045,7 +1045,7 @@ main.mp-wide { max-width: none; }
 .mp3-day { display: flex; align-items: baseline; gap: 12px; padding: 8px 14px; background: #e9eeec; font-size: 13px; position: sticky; top: 0; z-index: 1; }
 .mp3-r { display: grid; grid-template-columns: 40px 112px minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1.2fr) 150px 96px; gap: 12px; align-items: center; padding: 8px 14px; border-bottom: 1px solid #eef1f0; cursor: pointer; font-size: 13px; }
 .mp3-list.rz .mp3-r { grid-template-columns: 40px 112px minmax(0, 1.7fr) minmax(0, 1.3fr) 112px minmax(0, 1.1fr) 112px 140px 160px 100px; }
-.mp3-list.site .mp3-r { grid-template-columns: 40px 112px minmax(0, 1.7fr) minmax(0, 1.4fr) minmax(0, 1.3fr) 130px 170px 100px; }
+.mp3-list.site .mp3-r { grid-template-columns: 40px 112px minmax(0, 1.7fr) minmax(0, 1.4fr) 112px minmax(0, 1.3fr) 130px 160px 100px; }
 .mp3-r.pick { grid-template-columns: 22px 40px 112px minmax(0, 1.7fr) minmax(0, 1.3fr) 112px minmax(0, 1.1fr) 112px 140px 160px 100px !important; }
 .mp3-rv { align-items: flex-start; }
 .mp3-rv .ell { max-width: 100%; }
@@ -1167,9 +1167,13 @@ main.mp-wide { max-width: none; }
   .mpc-arrow { height: auto; transform: rotate(90deg); }
   .mpc-prod { grid-template-columns: 1fr 1fr 32px; }
   .mpc-prod > div:first-child { grid-column: 1 / -1; }
-  .mpc-check { grid-template-columns: 1fr; }
   .mpc-shop { grid-template-columns: 1fr; }
   .mpc-foot-note { flex-basis: 100%; }
+  .modal-bg:has(.mpc-check, .mpc-list) { grid-template-columns: minmax(0, 1fr); padding: 10px; }
+  .modal-foot:has(.mpc-foot-note) { flex-wrap: wrap; }
+  .mpc-check { grid-template-columns: minmax(0, 1fr); }
+  .mpc-kv { grid-template-columns: 104px minmax(0, 1fr); }
+  .mpc-kv select { width: 100%; }
 }
 
 /* «Перевірка»: смужка етапів і картка перевірки замовлення */

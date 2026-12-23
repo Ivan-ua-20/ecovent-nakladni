@@ -41,6 +41,7 @@ export const siteRow = (kyivDT) => (o) => {
     customer: text(o.customer, 200), phone, total: round2(Number(o.total) || 0), delivery: text(o.delivery, 120), ttn: '',
     items: (o.items || []).map((p) => ({ id: text(p.id, 40), name: text(p.name, 300), qty: Number(p.qty) || 1, price: round2((Number(p.total) || 0) / (Number(p.qty) || 1)),
       ...(p.sku ? { article: text(p.sku, 120) } : {}), ...(httpUrl(p.photo) ? { photo: httpUrl(p.photo) } : {}) })),
+    goods: (o.items || []).map((p) => ({ id: text(p.id, 40), name: text(p.name, 300), article: text(p.sku, 120), photo: httpUrl(p.photo) })), // довідник товарів (прив'язка до LP-CRM)
     ...(differs ? { recipient, recipient_phone: other } : { recipient: '', recipient_phone: '' }),
     pay_type: text(o.pay_title || o.pay_code, 120), pay_status: paid ? 'на сайті позначено оплаченим' : kind === 'cod' ? 'при отриманні' : '', paid: paid ? 1 : 0, pay_known: 1,
     address: text(o.address, 300), comment: text(o.note, 1000), dup_of: '',

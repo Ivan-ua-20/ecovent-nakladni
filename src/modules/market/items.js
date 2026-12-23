@@ -187,10 +187,17 @@ export function mountMarketItems({ db, services = {}, onCron = () => {} }) {
   }
 
   // Довідник для «Маркетплейси → Налаштування → Товари»: товари магазинів зі складом і станом підтвердження.
-  async function list({ mp = 'rozetka', accounts = null, q = '', only = '', limit = 100, offset = 0 } = {}) {
-    const where = ['mp = ?'];
-    const args = [mp];
-    if (accounts) { where.push('account_id IN (SELECT value FROM json_each(?))'); args.push(J(accounts.map(Number))); }
+  async function list({ mp = 'rozetka', accounts = null, scopes = null, q = '', only = '', limit = 100, offset = 0 } = {}) {
+    // scopes — [{ mp, accounts }]: кілька маркетплейсів одразу
+    const where = [];
+    const args = [];
+    if (scopes) {
+      where.push(`(${scopes.map(() => '(mp = ? AND account_id IN (SELECT value FROM json_each(?)))').join(' OR ')})`);
+      for (const x of scopes) args.push(x.mp, J(x.accounts.map(Number)));
+    } else {
+      where.push('mp = ?'); args.push(mp);
+      if (accounts) { where.push('account_id IN (SELECT value FROM json_each(?))'); args.push(J(accounts.map(Number))); }
+    }
     const base = where.join(' AND ');
     const baseArgs = [...args];
     if (only === 'todo') where.push("(confirmed_at IS NULL OR confirmed_at = '')");
@@ -200,20 +207,20 @@ export function mountMarketItems({ db, services = {}, onCron = () => {} }) {
       args.push(`%${w}%`, `%${w}%`, w);
     }
     const [rows, cnt] = await Promise.all([
-      db.all(`SELECT account_id, item_id, name, article, offer_id, photo, url, last_seen, product_id, link_source, link_by, link_at, confirmed_at, confirmed_by
+      db.all(`SELECT mp, account_id, item_id, name, article, offer_id, photo, url, last_seen, product_id, link_source, link_by, link_at, confirmed_at, confirmed_by
         FROM mp_items WHERE ${where.join(' AND ')} ORDER BY (confirmed_at IS NULL OR confirmed_at = '') DESC, last_seen DESC, item_id LIMIT ? OFFSET ?`,
       [...args, Math.min(200, Number(limit) || 100), Number(offset) || 0]),
       db.get(`SELECT COUNT(*) AS n, SUM(CASE WHEN confirmed_at != '' THEN 1 ELSE 0 END) AS done, SUM(CASE WHEN product_id IS NULL THEN 1 ELSE 0 END) AS none
         FROM mp_items WHERE ${base}`, baseArgs),
     ]);
     const byAcc = new Map();
-    for (const r of rows) { if (!byAcc.has(r.account_id)) byAcc.set(r.account_id, []); byAcc.get(r.account_id).push(r.item_id); }
+    for (const r of rows) { const k = `${r.mp}|${r.account_id}`; if (!byAcc.has(k)) byAcc.set(k, []); byAcc.get(k).push(r.item_id); }
     const rec = new Map();
-    for (const [acc, ids] of byAcc) for (const [k, v] of await recipes(mp, acc, ids)) rec.set(`${acc}|${k}`, v);
+    for (const [key, ids] of byAcc) { const [m, acc] = key.split('|'); for (const [k, v] of await recipes(m, Number(acc), ids)) rec.set(`${key}|${k}`, v); }
     const names = await namesOf([...rec.values()].flatMap((v) => v.parts.map((p) => p.product_id)));
     return {
       total: Number(cnt?.n || 0), done: Number(cnt?.done || 0), none: Number(cnt?.none || 0),
-      items: rows.map((r) => ({ ...r, confirmed: Boolean(r.confirmed_at), parts: (rec.get(`${r.account_id}|${r.item_id}`)?.parts || []).map((p) => ({ ...p, name: names.get(p.product_id) || '' })) })),
+      items: rows.map((r) => ({ ...r, confirmed: Boolean(r.confirmed_at), parts: (rec.get(`${r.mp}|${r.account_id}|${r.item_id}`)?.parts || []).map((p) => ({ ...p, name: names.get(p.product_id) || '' })) })),
     };
   }
 
