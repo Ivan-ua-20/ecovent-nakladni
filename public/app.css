@@ -1056,6 +1056,10 @@ main.mp-wide { max-width: none; }
 }
 .mp3-crmc .num { color: #1d4ed8; }
 .mp3-r:hover { background: #f6f8f7; }
+.mp3-r.mp3-cols, .mp3-r.mp3-cols:hover { padding-top: 7px; padding-bottom: 7px; background: var(--surface); cursor: default; font-size: 12px; font-weight: 600; color: var(--muted); position: sticky; top: 0; z-index: 2; }
+.mp3-cols > :last-child { text-align: right; }
+.mp3-rvsel { width: auto; flex: none; height: 36px; padding: 0 8px; font-size: 13px; }
+@media (min-width: 1151px) { .mp3-list { overflow: clip; } .mp3-list .mp3-cols ~ .mp3-day { top: 31px; } }
 .mp3-r.on { background: #f0faf4; box-shadow: inset 3px 0 0 #00a046; }
 .mp3-r:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .mp3-thumb { width: 40px; height: 40px; border-radius: 8px; background: #eef1f0; object-fit: contain; display: block; }
@@ -1091,6 +1095,7 @@ main.mp-wide { max-width: none; }
 .mp3-nocall b { color: #9a3412; }
 @media (max-width: 1150px) {
   .mp3-r, .mp3-list.rz .mp3-r, .mp3-list.site .mp3-r, .mp3-r.pick { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 10px; }
+  .mp3-list .mp3-r.mp3-cols { display: none; }
   .mp3-r > * { order: 3; flex: 1 1 40%; min-width: 0; }
   .mp3-r > .mp-pick { order: 0; flex: 0 0 auto; }
   .mp3-r > .mp3-thumb { order: 0; flex: 0 0 40px; }
