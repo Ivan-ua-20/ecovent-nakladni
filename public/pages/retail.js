@@ -84,8 +84,9 @@ function blockedWhy(o, k) {
 }
 // ---------- Етапи замовлення: плитки над списком, стан у рядку, «наступна дія» ----------
 const TILES = [['todo', 'Підтвердити'], ['s_docs', 'Документи'], ['s_ttn', 'Створити ТТН'], ['s_hand', 'Передати НП'], ['ret_wait', 'Повернення']];
-const CHIPS = [['', 'Усі'], ['s_road', 'У дорозі'], ['s_done', 'Виконані'], ['nocrm', 'Не в LP-CRM']];
-const MORE = ['noinv', 'nottn', 'ttnwait', 'crmnew', 'docs'];
+// Панель «Фільтри» збоку. s_ttn, s_hand, s_road — ті самі умови, що й у плиток, тож числа завжди збігаються.
+const STAGE_F = [['', 'Усі'], ['todo', 'До підтвердження'], ['noinv', 'Чекає рахунок'], ['s_ttn', 'Можна створити ТТН'], ['nottn', 'Без ТТН'], ['s_hand', 'ТТН створена — не передано'], ['s_road', 'У дорозі'], ['nocrm', 'Не в LP-CRM'], ['crmnew', 'В LP-CRM — Нове'], ['docs', 'З документами']];
+const RET_F = [['ret_wait', 'Очікуємо отримання'], ['ret_got', 'Отримано']];
 const plural = (n, a, b, c) => { const d = n % 10, h = n % 100; return d === 1 && h !== 11 ? a : d >= 2 && d <= 4 && (h < 12 || h > 14) ? b : c; };
 const shortAt = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
 const agoText = (iso) => { const m = Math.floor((Date.now() - Date.parse(iso)) / 6e4); return m < 1 ? 'щойно' : m < 60 ? `${m} хв тому` : fmtDateTime(iso); };
@@ -199,7 +200,18 @@ export function createRetailPages(ctx) {
     const cnt = (k) => (RET_VIEWS.includes(k) || statuses[k] ? counts[k] : k ? stages[k] : stages.total) || 0;
     const isTile = (k) => filter.view === k || (k === 'ret_wait' && filter.view === 'ret_got');
     const late = stages.ttnwait && daysSince(stages.ttnwait_at) >= 3;
-    const more = [...MORE.map((k) => [k, VIEWS[k]]), ...Object.entries(statuses).map(([k, v]) => [k, `Статус Розетки: ${v}`])].filter(([k]) => cnt(k) || filter.view === k);
+    // «Документи» і «Чекає рахунок» — майже одне й те саме (плитка рахує ще й рахунки на звірці): підсвічуємо, лише коли збіглись.
+    const isF = (k) => filter.view === k || (k === 'noinv' && filter.view === 's_docs' && cnt(k) === cnt('s_docs'));
+    const fRow = ([k, t]) => fpBtn(`<span>${esc(t)}</span><span class="rzn-fn">${cnt(k)}</span>`, isF(k), `data-v="${esc(k)}" aria-pressed="${isF(k)}"${cnt(k) ? '' : ' data-zero'}${k === 's_hand' && cnt(k) ? ' data-alarm' : ''}`);
+    const tile = TILES.find(([k]) => k === filter.view), ret = RET_F.find(([k]) => k === filter.view);
+    const viewName = ret ? `Повернення: ${ret[1].toLowerCase()}` : (STAGE_F.find(([k]) => k === filter.view) || tile || [])[1] || (statuses[filter.view] ? `Статус Розетки: ${statuses[filter.view]}` : VIEWS[filter.view] || '');
+    const shown = filter.q ? rows.length : cnt(filter.view);
+    const layout = (body) => (ctl ? body : fpLayout(`${fpGroup('Пошук', `<input id="rzQ" type="search" placeholder="№, клієнт, телефон, ТТН…" value="${esc(filter.q)}" aria-label="Пошук замовлення: номер, клієнт, телефон, ТТН, рахунок">`)}
+        ${fpGroup('Етапи', STAGE_F.map(fRow).join(''))}
+        ${fpGroup('Повернення', RET_F.map(fRow).join(''))}
+        ${fpGroup('Статус Розетки', Object.entries(statuses).map(fRow).join(''))}`,
+      `<div class="rzn-cur"><b>${esc(viewName)}</b><span class="muted">${shown}${filter.q && rows.length >= 300 ? '+' : ''} ${plural(shown, 'замовлення', 'замовлення', 'замовлень')}${filter.q ? ` · пошук «${esc(filter.q)}»` : ''}</span>${filter.view || filter.q ? '<button type="button" class="btn rzn-link" id="rzReset">Скинути фільтр</button>' : ''}</div>${body}`,
+      { summary: `${viewName} · ${shown}` }).replace('class="fp"', 'class="fp rzn-fp"'));
     main.innerHTML = `
       <div class="head-row"><h2>${ctl ? 'Розетка: контроль LP-CRM' : 'Розетка: замовлення'}</h2><div class="btn-row">
         ${accounts.length ? `<button class="btn rzn-link" id="rzState"><span class="rzn-dot${failed.length ? ' bad' : ''}"></span>${failed.length ? 'Оновлення не вдалося' : lastSync ? `Оновлено ${esc(agoText(lastSync))}` : 'Ще не оновлювалось'}</button>` : ''}
@@ -207,12 +219,11 @@ export function createRetailPages(ctx) {
       ${accounts.length ? failed.map((a) => `<div class="alert warn small" style="margin-bottom:10px">Останнє оновлення з Розетки${accounts.length > 1 ? ` («${esc(a.name)}»)` : ''} не вдалося${a.sync_error_at ? ` (${esc(fmtDateTime(a.sync_error_at))})` : ''}: ${esc(a.sync_error)}. Натисніть «Оновити з Розетки» ще раз.</div>`).join('')
         : `<div class="alert warn" style="margin-bottom:12px">Кабінет постачальника Розетки ще не підключено${can('api') ? ' — «Налаштування Розетки»' : ' — зверніться до адміністратора'}.</div>`}
       ${ctl ? '' : `<div class="rzn-stages" aria-label="Що потрібно зробити">${TILES.map(([k, t]) => `<button class="rzn-stage${isTile(k) ? ' on' : ''}${cnt(k) ? '' : ' zero'}${k === 's_hand' && late ? ' al' : ''}" data-v="${k}" aria-pressed="${isTile(k)}"><b>${cnt(k)}</b>${t}</button>`).join('')}</div>`}
-      <div class="rzn-bar"><div class="rzn-chips">${ctl ? '' : CHIPS.map(([k, t]) => `<button class="chip${filter.view === k ? ' on' : ''}" data-v="${k}" aria-pressed="${filter.view === k}">${t} · ${cnt(k)}</button>`).join('')}
-          ${!ctl && more.length ? `<select id="rzMore" aria-label="Інші фільтри"><option value="">Інші фільтри</option>${more.map(([k, t]) => `<option value="${esc(k)}"${filter.view === k ? ' selected' : ''}>${esc(t)} · ${cnt(k)}</option>`).join('')}</select>` : ''}</div>
-        <input id="rzQ" type="search" placeholder="Номер, клієнт, телефон, ТТН, рахунок" value="${esc(filter.q)}" aria-label="Пошук замовлення"></div>
+      ${ctl ? `<div class="rzn-bar"><input id="rzQ" type="search" placeholder="Номер, клієнт, телефон, ТТН, рахунок" value="${esc(filter.q)}" aria-label="Пошук замовлення"></div>` : ''}
+      ${layout(`
       ${ctl ? `<div class="card btn-row rzn-info"><b style="margin-right:auto${rows.length ? ';color:var(--bad)' : ''}">${rows.length ? `Потребують дій: ${rows.length}` : 'Усе гаразд'}</b><button class="btn" id="rzCtlCheck" title="Перечитати ТТН у замовленнях LP-CRM і знайти за ТТН ще не прив’язані">Перевірити в LP-CRM зараз</button>
         <div class="small muted" style="flex-basis:100%">Замовлення Розетки з ТТН за 30 днів, яких <b>немає в LP-CRM</b> (не знайдено за ТТН) або в замовленні LP-CRM <b>не внесена ТТН</b> чи внесена інша (не передано на відправку). Перевіряємо саме ТТН, не статус LP-CRM; автоматично — кожні 10 хв. Виправте в LP-CRM (або «У LP-CRM» тут) — замовлення зникне зі списку після перевірки.</div></div>` : ''}
-      ${RET_VIEWS.includes(filter.view) ? `<div class="card btn-row rzn-info"><div class="rzn-chips" style="margin-right:auto">${RET_VIEWS.map((k) => `<button class="chip${filter.view === k ? ' on' : ''}" data-v="${k}" aria-pressed="${filter.view === k}">${k === 'ret_wait' ? 'Чекаємо посилку' : 'Отримали'} · ${cnt(k)}</button>`).join('')}</div><button class="btn" id="rzRetXls" title="Обидва статуси повернень — окремими аркушами">ТТН повернень (Excel)</button><button class="btn" id="rzRetCopy">Копіювати ТТН (${rows.length})</button><button class="btn" id="rzRetCheck" title="Статус ЕН повернення в Новій пошті">Перевірити в НП</button>
+      ${RET_VIEWS.includes(filter.view) ? `<div class="card btn-row rzn-info"><button class="btn" id="rzRetXls" title="Обидва статуси повернень — окремими аркушами">ТТН повернень (Excel)</button><button class="btn" id="rzRetCopy">Копіювати ТТН (${rows.length})</button><button class="btn" id="rzRetCheck" title="Статус ЕН повернення в Новій пошті">Перевірити в НП</button>
         <div class="small muted" style="flex-basis:100%">Повернення — замовлення з ТТН повернення від Розетки, статусом «Відмова від отримання» або відмовою в трекінгу НП (за 120 днів). «Отримали» — за статусом ЕН повернення в Новій пошті (перевірка щогодини) або позначено вручну.</div></div>` : ''}
       <div id="rzBulk" class="btn-row card rzn-bulk" hidden></div>
       ${rows.length ? `<div class="card rzn-tw"><table class="rzn-list"><thead><tr><th style="width:40px"><input type="checkbox" id="rzAll" aria-label="Обрати всі"></th>
@@ -229,7 +240,8 @@ export function createRetailPages(ctx) {
           <td class="c6">${o.crm_id ? `<span class="nowrap">№ ${esc(o.crm_id)}${cp(o.crm_id, '№ LP-CRM')}</span>` : o.crm_code ? 'передано' : '<span class="muted">немає</span>'}${o.crm_status ? `<div class="small muted">${esc(o.crm_status)}</div>` : ''}${ctlWhy(o) && (o.crm_id || o.crm_code) ? `<div class="small rzn-bad">${esc(ctlWhy(o))}</div>` : ''}</td>
           <td class="c7" data-nosel>${a ? `<button class="btn rzn-act${a.bad ? ' bad' : ''}" data-act="${a.k}" data-id="${esc(o.id)}">${esc(a.label)}</button>` : '<span class="small muted">дій не потрібно</span>'}</td></tr>`;
         }).join('')}</tbody></table></div>${rows.length >= 300 ? '<div class="small muted" style="margin-top:8px">Показано перші 300 — скористайтесь пошуком.</div>' : ''}`
-        : `<div class="card empty"><div class="big">Замовлень немає</div>${filter.view || filter.q ? 'Змініть фільтр або пошук.' : 'Нові замовлення Розетки з’являються тут автоматично або кнопкою «Оновити з Розетки».'}</div>`}`;
+        : `<div class="card empty"><div class="big">Замовлень немає</div>${filter.view || filter.q ? 'Змініть фільтр або пошук.' : 'Нові замовлення Розетки з’являються тут автоматично або кнопкою «Оновити з Розетки».'}</div>`}`)}`;
+    if (!ctl) wireFp();
     $('#rzState') && ($('#rzState').onclick = () => stateDialog(d));
     $('#rzSync').onclick = async (e) => {
       e.currentTarget.disabled = true;
@@ -237,14 +249,18 @@ export function createRetailPages(ctx) {
       try { const r = await api('POST', '/api/rzs/sync', { force: true }); const err = r.results?.find((x) => x.error); const lk = r.results?.reduce((t, x) => t + (x.crm || 0), 0) || 0; toast(err ? err.error : `Оновлено: ${r.results?.reduce((t, x) => t + (x.saved || 0), 0) || 0} замовлень${lk ? ` · знайдено в LP-CRM за ТТН: ${lk}` : ''}`, !!err); } catch (er) { toast(er.message, true); }
       refresh();
     };
-    const setView = async (v) => {
+    const setView = async (v, focus) => {
       filter.view = v;
+      const box = $('.rzn-fp .fp-f'), top = box?.scrollTop || 0;
+      if (box && !window.matchMedia?.('(min-width: 901px)').matches) box.open = false; // телефон: вибрали — показуємо список
       if (v === 'crmnew') { toast('Перевіряю статуси в LP-CRM…'); await api('POST', '/api/rzs/crm-status', {}).catch((e) => toast(e.message, true)); }
       await viewOrders();
+      if ($('.rzn-fp .fp-f')) $('.rzn-fp .fp-f').scrollTop = top; // панель перемальована — лишаємось на тому ж місці
+      if (focus) $(`.fp-f [data-v="${v}"]`)?.focus({ preventScroll: true });
       if (RET_VIEWS.includes(filter.view)) retCheck(true);
     };
-    $$('[data-v]').forEach((b) => (b.onclick = () => setView(filter.view === b.dataset.v && b.classList.contains('rzn-stage') ? '' : b.dataset.v)));
-    $('#rzMore') && ($('#rzMore').onchange = (e) => setView(e.target.value));
+    $$('[data-v]').forEach((b) => (b.onclick = () => setView(filter.view === b.dataset.v && b.classList.contains('rzn-stage') ? '' : b.dataset.v, b.classList.contains('an7-per'))));
+    $('#rzReset') && ($('#rzReset').onclick = () => { filter.q = ''; setView(''); });
     $('#rzFind') && ($('#rzFind').onclick = () => findCrm(null));
     $('#rzCtlCheck') && ($('#rzCtlCheck').onclick = async (e) => {
       e.currentTarget.disabled = true;
