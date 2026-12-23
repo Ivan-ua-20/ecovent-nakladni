@@ -801,6 +801,23 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     })));
   });
 
+  // Пошук за товаром: усі слова запиту — в назві одного товару замовлення, у будь-якому порядку й регістрі; лише цифри (5+) — код товару.
+  // instr, а не LIKE: D1 не приймає довгих зразків LIKE (до 50 байтів ≈ 25 українських літер). lower() у SQLite міняє
+  // лише латиницю, тому кирилицю шукаємо в трьох варіантах: осушувач / Осушувач / ОСУШУВАЧ.
+  const goodsSql = (q) => {
+    if (/^\d+$/.test(q)) return q.length >= 5 ? { sql: `instr(items, ?) > 0`, params: [`"id":"${q}`] } : null;
+    if (q.length < 3 || !/\p{L}/u.test(q)) return null;
+    const words = [...new Set(q.toLowerCase().split(/[\s,;"«»()]+/).filter(Boolean))].slice(0, 12);
+    if (!words.length) return null;
+    const cyrUp = (s) => s.replace(/[^\x00-\x7f]+/g, (x) => x.toUpperCase());
+    const forms = words.map((w) => [...new Set([w, cyrUp(w[0]) + w.slice(1), cyrUp(w)])]);
+    const has = (hay, f) => `(${f.map(() => `instr(${hay}, ?) > 0`).join(' OR ')})`;
+    // спершу дешева перевірка першого слова в усьому рядку, і лише для схожих — розбір товарів
+    return {
+      sql: `CASE WHEN ${has('lower(items)', forms[0])} THEN EXISTS (SELECT 1 FROM json_each(mp_orders.items) g WHERE ${forms.map((f) => has(`lower(json_extract(g.value, '$.name'))`, f)).join(' AND ')}) ELSE 0 END`,
+      params: [...forms[0], ...forms.flat()],
+    };
+  };
   app.get('/api/mp/orders', async (c) => {
     need(c, 'market.view');
     const mp = c.req.query('mp');
@@ -846,12 +863,15 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     if (cancel === 'client') where.push(`status IN (${inList(RZ_CANCEL_CLIENT)})`);
     if (cancel === 'auto') where.push(`status IN (${inList(RZ_CANCEL_AUTO)})`);
     if (cancel === 'manager') where.push(`status NOT IN (${inList([...RZ_CANCEL_CLIENT, ...RZ_CANCEL_AUTO])})`);
-    const q = String(c.req.query('q') || '').trim();
+    const q = String(c.req.query('q') || '').trim().slice(0, 300);
     if (q) {
-      const digits = q.replace(/\D/g, '');
+      // телефон — лише якщо в запиті самі цифри й розділювачі (у назві товару теж бувають цифри)
+      const digits = /\p{L}/u.test(q) ? '' : q.replace(/\D/g, '');
+      const goods = goodsSql(q);
+      const has = (col) => `instr(${col}, ?) > 0`;
       // search — малими літерами (кирилиця без урахування регістру); старі рядки без search — за колонками
-      where.push(`(search LIKE ? OR number LIKE ? OR customer LIKE ? OR ttn LIKE ?${digits.length >= 5 ? ' OR phone LIKE ? OR search LIKE ?' : ''})`);
-      params.push(`%${q.toLowerCase()}%`, `%${q}%`, `%${q}%`, `%${q}%`, ...(digits.length >= 5 ? [`%${digits.slice(-9)}%`, `%${digits.slice(-9)}%`] : []));
+      where.push(`(${[has('search'), has('number'), has('customer'), has('ttn'), ...(digits.length >= 5 ? [has('phone'), has('search')] : []), ...(goods ? [goods.sql] : [])].join(' OR ')})`);
+      params.push(q.toLowerCase(), q, q, q, ...(digits.length >= 5 ? [digits.slice(-9), digits.slice(-9)] : []), ...(goods?.params || []));
     }
     // LP-CRM: no — ще не внесені/не прив'язані, yes — прив'язані
     const CRM = { no: `(crm_id = '' AND crm_code = '')`, yes: `(crm_id != '' OR crm_code != '')` };

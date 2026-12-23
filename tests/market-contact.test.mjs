@@ -111,4 +111,15 @@ assert.deepEqual(d.contact, { all: 5, none: 1, call: 2, chat: 1 }, 'лічиль
 // Без періоду для старої кнопки — як раніше (список замовлень).
 assert.equal((await call('POST', '/api/mp/crm/find', {})).status, 400);
 
+// 4) Пошук за товаром: слова назви в будь-якому порядку й регістрі, код товару; довга назва (D1 не приймає довгих LIKE) — без LIKE.
+const LONG = 'Осушувач повітря Evoair Aquaquid, 1 л/24 год, до 20 м², цифровий дисплей, RGB-підсвітка, таймер';
+const goods = (id, items) => db.run(`UPDATE mp_orders SET items = ? WHERE id = ?`, [JSON.stringify(items), id]);
+await goods('A1', [{ id: '634277000', name: LONG, qty: 1, price: 3599 }]);
+await goods('A2', [{ id: '453463376', name: 'Зволожувач повітря LEVOIT OasisMist', qty: 1, price: 9899 }, { id: '602005459', name: 'ФІЛЬТР Core 300', qty: 2, price: 100 }]);
+await db.run(`UPDATE mp_orders SET review_n = 1 WHERE id = 'A1'`);
+for (const [q, want] of [['осушувач', ['A1']], ['ПОВІТРЯ', ['A1', 'A2']], ['evoair осушувач', ['A1']], [LONG, ['A1']], ['фільтр core', ['A2']], ['634277000', ['A1']],
+  ['levoit фільтр', []], ['name', []], ["д'артаньян", []], ['380671000003', ['A3']], ['Покупець', ['A1', 'A2', 'A3', 'A4', 'A5', 'A6']]]) assert.deepEqual(ids(await list({ q })), want, q);
+assert.deepEqual(ids(await list({ q: 'повітря', rv: 'has' })), ['A1'], 'товар + є відгук');
+assert.equal((await list({ q: 'повітря' })).total.n, 2);
+
 console.log('market-contact: ok');

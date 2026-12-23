@@ -199,7 +199,8 @@ export function createMarketPages({ can }) {
         <div class="mp3-head">
           <div class="mp3-top"><div class="mp3-title"><h2 id="mpTitle">${esc(m.title)}</h2><span id="mpTotal" class="muted"></span></div>
           <div class="mp3-tools">
-            <label class="mp3-search"><span class="sr-only">Пошук</span>${ico('search', 16)}<input id="mpQ" type="search" placeholder="№ замовлення, клієнт, телефон або ТТН" value="${esc(state.q)}"></label>
+            <label class="mp3-search"><span class="sr-only">Пошук</span>${ico('search', 16)}<input id="mpQ" type="search" placeholder="№, клієнт, телефон, ТТН або назва товару" title="Номер замовлення, клієнт, телефон, ТТН, назва або код товару. Слова назви — у будь-якому порядку" value="${esc(state.q)}"></label>
+            ${rz ? `<select id="mpRvSel" class="mp3-rvsel" aria-label="Відгук на товар">${[['', 'Відгук: усі'], ['has', 'Є відгук'], ['none', 'Немає відгуку'], ['ask', 'Можна нагадати'], ['asked', 'Нагадали, чекаємо']].map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>` : ''}
             <div class="mp3-seg" role="group" aria-label="Період">${PERIODS.filter(([k]) => k !== '365' || tels).map(([k, t]) => `<button type="button" data-per="${k}">${t}</button>`).join('')}</div>
             <label class="small muted mp3-date">з <input type="date" id="mpFrom" value="${esc(state.from)}"></label>
             <label class="small muted mp3-date">по <input type="date" id="mpTo" value="${esc(state.to)}"></label>
@@ -321,10 +322,17 @@ export function createMarketPages({ can }) {
       const nocall = tels ? rows.filter(noContact).length : 0;
       return `<div class="mp3-day"><b>${esc(dayLabel(day))}</b><span class="muted">${rows.length} замовл. · ${uah(sum)}</span>${nocall ? `<span class="muted" style="margin-left:auto" title="Ні дзвінка Binotel, ні позначки «Подзвонив», ${rz ? 'ні повідомлення магазину в чаті Розетки ' : ''}(скасовані не враховано)">без дзвінка${rz ? ' і без чату' : ''} ${nocall}</span>` : ''}</div>`;
     };
+    // Назви колонок над списком — та сама сітка, що в рядку (на вузькому екрані рядки складаються в картки, і заголовок ховається).
+    const colHead = (rows) => {
+      const cols = [['Фото'], ['Замовлення', 'Номер і час замовлення'], ['Товар', 'Назва, кількість і код товару'], ['Покупець і доставка', 'Ім\'я, телефон, служба доставки і ТТН'],
+        ...(tels ? [['LP-CRM', 'Номер і статус замовлення в LP-CRM']] : []), ['Оплата', 'Спосіб і стан оплати'], ...(rz ? [['Відгук', 'Відгук покупця на товар або нагадування про нього']] : []),
+        ['Статус', `Статус замовлення: ${m.title}`], ...(tels ? [[rz ? 'Дзвінок / чат' : 'Дзвінок', rz ? 'Дзвінки Binotel і повідомлення в чаті Розетки' : 'Дзвінки Binotel']] : []), ['Сума', 'Сума замовлення']];
+      return `<div class="mp3-r mp3-cols${canPick(rows[0]) ? ' pick' : ''}">${canPick(rows[0]) ? '<span></span>' : ''}${cols.map(([t, tip]) => `<span${tip ? ` title="${esc(tip)}"` : ''}>${t}</span>`).join('')}</div>`;
+    };
     let lastDay = '';
     const listHtml = (rows, cont = false) => {
       if (!cont) lastDay = '';
-      const out = [];
+      const out = cont ? [] : [colHead(rows)];
       let i = 0;
       while (i < rows.length) {
         const day = String(rows[i].created_at).slice(0, 10);
@@ -352,6 +360,7 @@ export function createMarketPages({ can }) {
       $$('#mpStatuses [data-st]').forEach((b) => (b.onclick = () => { state.status = b.dataset.st; load(); }));
       $('#mpGrpHead').innerHTML = grpHead(d);
       $$('#mpGrpHead [data-cancel]').forEach((b) => (b.onclick = () => { state.cancel = b.dataset.cancel; state.status = ''; load(); }));
+      if ($('#mpRvSel')) $('#mpRvSel').value = state.rv;
       if ($('#mpRvBox')) $('#mpRvBox').hidden = state.grp !== 'success'; // відгуки — у «Успішних» (і «Відгуки: можна нагадати»)
       if (rz && d.reviews) {
         const s = d.reviews.stats;
@@ -815,6 +824,7 @@ export function createMarketPages({ can }) {
     };
     let t = 0;
     $('#mpQ').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { state.q = e.target.value.trim(); load(); }, 300); };
+    if ($('#mpRvSel')) $('#mpRvSel').onchange = (e) => { state.rv = e.target.value; load(); };
     $('#mpFrom').onchange = (e) => { state.from = e.target.value; load(); };
     $('#mpTo').onchange = (e) => { state.to = e.target.value; load(); };
     $$('[data-per]').forEach((b) => (b.onclick = () => {
