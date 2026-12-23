@@ -596,6 +596,7 @@ table.list tr.grp td { background: var(--accent-soft); padding-top: 7px; padding
   table.list:not(.an-table):not(.no-cards) > tbody > tr > td[data-label] > * { grid-column: 2; justify-self: start; max-width: 100%; }
   table.list:not(.an-table):not(.no-cards) > tbody > tr > td.r { text-align: left; }
   table.list:not(.an-table):not(.no-cards) > tbody > tr > td, table.list:not(.an-table):not(.no-cards) > tbody > tr > td *:not(.btn):not(.badge) { white-space: normal; }
+  table.list:not(.an-table):not(.no-cards) .ad-item { min-width: 0; }
   /* Галочка вибору — компактно, без підпису */
   table.list:not(.an-table):not(.no-cards) > tbody > tr > td:has(> input[type="checkbox"]:only-child) { flex: 0 0 auto; order: -1; }
   table.list:not(.an-table):not(.no-cards) > tbody > tr > td:has(> input[type="checkbox"]:only-child)::before { display: none; }
