@@ -24888,7 +24888,8 @@ var SITE_STATUS = {
   trash: "\u0412\u0438\u0434\u0430\u043B\u0435\u043D\u043E \u043D\u0430 \u0441\u0430\u0439\u0442\u0456"
 };
 var groupOf = (s5) => s5 === "completed" ? 2 : ["cancelled", "refunded", "failed", "trash"].includes(s5) ? 3 : 1;
-var payKind = (code) => code === "cod" ? "cod" : ["bacs", "cheque"].includes(code) ? "bank" : code ? "online" : "";
+var isTransfer = (title) => /реквізит|реквизит|рахунок|сч[её]т|переказ|перевод|на карт(ку|у)|iban/i.test(String(title || ""));
+var payKind = (code, title) => code === "cod" ? "cod" : ["bacs", "cheque"].includes(code) || isTransfer(title) ? "bank" : code ? "online" : "";
 var phoneOf = (p) => {
   const d = String(p || "").replace(/\D/g, "");
   if (d.length === 10 && d.startsWith("0")) return `38${d}`;
@@ -24899,7 +24900,7 @@ var httpUrl = (v) => /^https?:\/\//.test(String(v || "")) ? String(v).slice(0, 3
 var siteRow = (kyivDT2) => (o) => {
   const phone = phoneOf(o.phone);
   const other = phoneOf(o.recipient_phone);
-  const kind = payKind(String(o.pay_code || ""));
+  const kind = payKind(String(o.pay_code || ""), o.pay_title);
   const paid = Boolean(o.paid_at) && kind !== "cod";
   const recipient = text(o.recipient, 200);
   const differs = recipient && recipient.toLowerCase() !== text(o.customer, 200).toLowerCase() || other && other.slice(-9) !== phone.slice(-9);
@@ -24950,7 +24951,7 @@ function matchPay(o, txs) {
   const day3 = String(o.created_at).slice(0, 10);
   const nameTo = new Date(Date.parse(`${day3}T00:00:00Z`) + NAME_DAYS * 864e5).toISOString().slice(0, 10);
   const surname = norm3(o.customer).split(/\s+/)[0] || "";
-  const fits2 = (a) => same(a, total, 1) || o.pay_kind === "online" && a < total && a >= total * (1 - FEE);
+  const fits2 = (a) => same(a, total, 1) || o.pay_kind === "online" && !isTransfer(o.pay_type) && a < total && a >= total * (1 - FEE);
   const strong = [];
   const other = [];
   let maybe = null;
@@ -25003,7 +25004,7 @@ function mountMarketSite(app, { db, services = {}, onCron = () => {
   async function payStep() {
     if (!services.payments?.txFeed) return { skipped: "\u043E\u043F\u043B\u0430\u0442\u0438 \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E" };
     const since = new Date(Date.now() - OPEN_DAYS * 864e5).toISOString().slice(0, 10);
-    const open = await db.all(`SELECT account_id, id, number, created_at, customer, total, pay_kind, pay_ref, bank_state, bank_at, bank_by, bank_skip FROM mp_orders
+    const open = await db.all(`SELECT account_id, id, number, created_at, customer, total, pay_kind, pay_type, pay_ref, bank_state, bank_at, bank_by, bank_skip FROM mp_orders
       WHERE mp = 'site' AND created_at >= ? AND bank_state != 'ok' AND bank_by = ''`, [since]);
     const mark = (await db.get(`SELECT value FROM settings WHERE key = 'mp_site_bank'`))?.value;
     const last = Number(mark) || 0;
@@ -29880,7 +29881,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "825c14f003e9" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "dfe4cfc420ad" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);

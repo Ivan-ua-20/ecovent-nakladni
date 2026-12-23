@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Ековент: замовлення на портал
  * Description: Передає замовлення WooCommerce на внутрішній портал «Ековент накладні» (розділ «Маркетплейси → Сайт iHunt»). На сайті нічого не змінює, лише віддає замовлення за секретним ключем.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Requires at least: 5.8
  * Requires PHP: 7.2
  * Author: Ековент
@@ -85,7 +85,7 @@ function ecovent_orders_rest( WP_REST_Request $request ) {
 	update_option( ECOVENT_ORDERS_SEEN, time(), false );
 	return rest_ensure_response( array(
 		'shop'    => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
-		'version' => '1.0.0',
+		'version' => '1.0.1',
 		'pages'   => $last ? 1 : (int) $found->max_num_pages,
 		'orders'  => $orders,
 	) );
@@ -147,8 +147,14 @@ function ecovent_orders_row( WC_Order $order ) {
 // ---------------------------------------------------------------- підказка покупцю (вимкнено, доки не ввімкнете)
 // Для оплати на рахунок: просимо вказати номер замовлення в призначенні — за ним портал знаходить платіж.
 
+// Оплата на рахунок: стандартний спосіб WooCommerce (bacs) або власний, упізнаний за назвою.
+function ecovent_orders_is_transfer( $order ) {
+	return 'bacs' === $order->get_payment_method()
+		|| 1 === preg_match( '/реквізит|реквизит|рахунок|сч[её]т|переказ|перевод|на карт(ку|у)|iban/iu', (string) $order->get_payment_method_title() );
+}
+
 function ecovent_orders_hint_text( $order ) {
-	if ( 'yes' !== get_option( ECOVENT_ORDERS_HINT, 'no' ) || ! $order instanceof WC_Order || 'bacs' !== $order->get_payment_method() ) {
+	if ( 'yes' !== get_option( ECOVENT_ORDERS_HINT, 'no' ) || ! $order instanceof WC_Order || ! ecovent_orders_is_transfer( $order ) ) {
 		return '';
 	}
 	return sprintf( 'У призначенні платежу вкажіть, будь ласка: «Оплата замовлення %s». Так ми швидше побачимо вашу оплату.', $order->get_order_number() );

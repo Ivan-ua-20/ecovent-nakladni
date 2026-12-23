@@ -36,7 +36,12 @@ assert.equal(st({ number: '12' }, T('a', 1500, 'замовлення №12')), '
 assert.equal(st({ pay_kind: 'online', pay_ref: '2412345678' }, T('a', 1458.75, 'LIQPAY ID 2412345678')), 'ok', 'LiqPay: мінус комісія');
 assert.equal(st({}, T('a', 1458.75, 'замовлення 48211')), 'sum', 'на рахунок — без знижки на комісію');
 
+assert.equal(st({ pay_kind: 'online', pay_type: 'Оплата за реквізитами на рахунок' }, T('a', 1458.75, 'замовлення 48211')), 'sum', 'власний спосіб «за реквізитами» — без знижки на комісію');
+
 const row = siteRow((v) => v);
+const kind = (pay_code, pay_title) => row({ id: 1, status: 'x', pay_code, pay_title }).pay_kind;
+assert.deepEqual([kind('x1', 'Оплата за реквізитами на рахунок'), kind('x2', 'Оплата переказом на картку'), kind('x3', 'Оплата картою (Visa, MasterCard)'), kind('x4', 'Покупка частинами monobank'), kind('x5', 'PrivatBank (оплата частинами)'), kind('cod', 'Оплата при отриманні')],
+  ['bank', 'bank', 'online', 'online', 'online', 'cod']);
 assert.equal(row({ id: 1, status: 'processing', pay_code: 'cod', paid_at: 'x', total: 1 }).paid, 0, 'при отриманні — не «оплачено»');
 assert.equal(row({ id: 1, status: 'x', phone: '+38 (050) 111-22-33' }).phone, '380501112233');
 
