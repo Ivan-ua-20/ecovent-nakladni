@@ -26088,6 +26088,19 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
       })
     })));
   });
+  const goodsSql = (q) => {
+    if (/^\d+$/.test(q)) return q.length >= 5 ? { sql: `instr(items, ?) > 0`, params: [`"id":"${q}`] } : null;
+    if (q.length < 3 || !/\p{L}/u.test(q)) return null;
+    const words = [...new Set(q.toLowerCase().split(/[\s,;"«»()]+/).filter(Boolean))].slice(0, 12);
+    if (!words.length) return null;
+    const cyrUp = (s5) => s5.replace(/[^\x00-\x7f]+/g, (x) => x.toUpperCase());
+    const forms = words.map((w) => [.../* @__PURE__ */ new Set([w, cyrUp(w[0]) + w.slice(1), cyrUp(w)])]);
+    const has = (hay, f) => `(${f.map(() => `instr(${hay}, ?) > 0`).join(" OR ")})`;
+    return {
+      sql: `CASE WHEN ${has("lower(items)", forms[0])} THEN EXISTS (SELECT 1 FROM json_each(mp_orders.items) g WHERE ${forms.map((f) => has(`lower(json_extract(g.value, '$.name'))`, f)).join(" AND ")}) ELSE 0 END`,
+      params: [...forms[0], ...forms.flat()]
+    };
+  };
   app.get("/api/mp/orders", async (c) => {
     need(c, "market.view");
     const mp = c.req.query("mp");
@@ -26159,11 +26172,13 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     if (cancel === "client") where.push(`status IN (${inList2(RZ_CANCEL_CLIENT)})`);
     if (cancel === "auto") where.push(`status IN (${inList2(RZ_CANCEL_AUTO)})`);
     if (cancel === "manager") where.push(`status NOT IN (${inList2([...RZ_CANCEL_CLIENT, ...RZ_CANCEL_AUTO])})`);
-    const q = String(c.req.query("q") || "").trim();
+    const q = String(c.req.query("q") || "").trim().slice(0, 300);
     if (q) {
-      const digits = q.replace(/\D/g, "");
-      where.push(`(search LIKE ? OR number LIKE ? OR customer LIKE ? OR ttn LIKE ?${digits.length >= 5 ? " OR phone LIKE ? OR search LIKE ?" : ""})`);
-      params.push(`%${q.toLowerCase()}%`, `%${q}%`, `%${q}%`, `%${q}%`, ...digits.length >= 5 ? [`%${digits.slice(-9)}%`, `%${digits.slice(-9)}%`] : []);
+      const digits = /\p{L}/u.test(q) ? "" : q.replace(/\D/g, "");
+      const goods = goodsSql(q);
+      const has = (col) => `instr(${col}, ?) > 0`;
+      where.push(`(${[has("search"), has("number"), has("customer"), has("ttn"), ...digits.length >= 5 ? [has("phone"), has("search")] : [], ...goods ? [goods.sql] : []].join(" OR ")})`);
+      params.push(q.toLowerCase(), q, q, q, ...digits.length >= 5 ? [digits.slice(-9), digits.slice(-9)] : [], ...goods?.params || []);
     }
     const CRM = { no: `(crm_id = '' AND crm_code = '')`, yes: `(crm_id != '' OR crm_code != '')` };
     const crmF = (rz || site2) && CRM[c.req.query("crm")] ? c.req.query("crm") : "";
@@ -29989,7 +30004,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "ba8b63db8ed2" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "be4161a918de" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
