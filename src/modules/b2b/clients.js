@@ -244,6 +244,21 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
       return { product_id: id, name: r.name, article: r.article || '', qty, price: pr.price, rrp: pr.rrp };
     });
   }
+  // Оплачене вручну окремо від закупівель (поза відкритою закупівлею): зміна клієнта / ТТН не повертає його у відкриту
+  // закупівлю — інакше на оплачений товар прийшов би ще один рахунок. Склад і закупівлю міняємо лише після зняття оплати.
+  async function paidAloneItems(o, b) {
+    if (o.supply_id || !o.paid_at) return null;
+    const items = await orderItems(o.id);
+    const sum = (list) => {
+      const m = new Map();
+      for (const i of Array.isArray(list) ? list : []) { const n = Number(i.qty) || 0; if (n > 0) m.set(Number(i.product_id), (m.get(Number(i.product_id)) || 0) + n); }
+      return JSON.stringify([...m].sort((x, y) => x[0] - y[0]));
+    };
+    if (parseInt(b.supply_id, 10) || parseInt(b.into, 10) || sum(items) !== sum(b.items)) {
+      throw fail(400, 'Замовлення вже позначене «Оплачено» окремо від закупівлі — змінити товари чи закупівлю можна після того, як менеджер зніме позначку «Оплачено».');
+    }
+    return { supplyId: null, openId: null, paidAlone: true, items, total: o.total };
+  }
   // Позиції замовлення. Без закупівлі — товари з каталогу йдуть у відкриту закупівлю партнера (у межах лімітів).
   // own — поточний внесок цього ж замовлення у відкриту закупівлю (при зміні).
   // Куди йде замовлення без закупівлі: b.into — 'new' (відкрита закупівля), id чернетки або порожньо (за замовчуванням:
@@ -503,7 +518,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
   const tgNew = async (c, p, id, f, it, verb = 'Нове замовлення клієнта') => {
     const lines = it.items.slice(0, 60).map((i) => `${h(i.name)} — ${i.qty} шт — ${uah(i.price)}`).join('\n');
     const text = `${f.urgent ? '🔥 <b>ТЕРМІНОВО</b>\n' : ''}📦 <b>${verb} ${orderNo(id)}</b> від «${h(p.name)}»\n\n<b>Клієнт:</b> ${h(f.client_name)}, ${h(f.client_phone)}${f.ttn ? `\n<b>ТТН:</b> ${h(f.ttn)}` : ''}\n`
-      + `${it.supplyId ? `Із закупівлі ${orderNo(it.supplyId)}` : it.draftId ? `Без закупівлі — у чернетку закупівлі ${orderNo(it.draftId)}` : `🔴 <b>Без закупівлі</b> — у відкриту закупівлю ${orderNo(it.openId)}`}\n\n<b>Товари:</b>\n${lines}\n\n<b>Разом: ${uah(it.total)}</b>`;
+      + `${it.supplyId ? `Із закупівлі ${orderNo(it.supplyId)}` : it.draftId ? `Без закупівлі — у чернетку закупівлі ${orderNo(it.draftId)}` : it.paidAlone ? 'Без закупівлі — ✅ оплачено окремо' : `🔴 <b>Без закупівлі</b> — у відкриту закупівлю ${orderNo(it.openId)}`}\n\n<b>Товари:</b>\n${lines}\n\n<b>Разом: ${uah(it.total)}</b>`;
     await tgAdmins(`${text}\n\n${link(c, `b2bclients/${id}`)}`);
   };
   // Закупівлю розписано повністю й усі її замовлення клієнтів уже в LP-CRM з номерами — один підсумок у групу партнера.
@@ -659,7 +674,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     if (f.ttn && f.ttn !== o.ttn) { const dup = await labelDup({ ttn: f.ttn }, o.id); if (dup) throw fail(400, await ttnDupMsg(f.ttn, dup, p.id)); }
     const cur = await supplyOf(o.supply_id);
     const curDraft = cur?.status === 'draft' ? cur.id : null;
-    const it = await buildItems(p, b, o.id, { openId: cur?.status === 'open' ? cur.id : null, total: o.total, draftId: curDraft });
+    const it = await paidAloneItems(o, b) || await buildItems(p, b, o.id, { openId: cur?.status === 'open' ? cur.id : null, total: o.total, draftId: curDraft });
     if (it.toOpen) it.openId = await ensureOpen(p);
     const oldItems = await orderItems(o.id);
     await db.batch([
@@ -755,7 +770,10 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     for (const i of items) need2.set(i.product_id, { name: i.name, n: (need2.get(i.product_id)?.n || 0) + i.qty });
     const short = [...need2].filter(([id, x]) => x.n > Math.max(0, left.get(id) ?? 0)).map(([id, x]) => `«${x.name}» — потрібно ${x.n}, залишок ${Math.max(0, left.get(id) ?? 0)}`);
     if (short.length) throw fail(400, `У закупівлі ${orderNo(to)} бракує товару: ${short.join('; ')}. Оберіть іншу закупівлю або змініть замовлення через «Змінити».`);
-    await db.run(`UPDATE b2b_orders SET supply_id = ?, updated_at = ? WHERE id = ?`, [to, nowIso(), o.id]);
+    // Було оплачене окремо — далі оплата рахується за закупівлею.
+    const wasPaid = !o.supply_id && o.paid_at;
+    await db.run(`UPDATE b2b_orders SET supply_id = ?${wasPaid ? ", paid_amount = 0, paid_at = '', paid_by = '', paid_note = ''" : ''}, updated_at = ? WHERE id = ?`, [to, nowIso(), o.id]);
+    if (wasPaid) await log(o.id, c.get('user'), 'окрему позначку «Оплачено» знято: далі оплата — за закупівлею');
     const from = o.supply_id ? orderNo(o.supply_id) : 'без закупівлі';
     await log(o.id, c.get('user'), `перенесено в закупівлю ${orderNo(to)} (було: ${from}): ${itemsTxt(items)}`);
     if (o.supply_id) await log(o.supply_id, c.get('user'), `замовлення клієнта ${orderNo(o.id)} (${o.client_name || 'клієнт'}) перенесено в закупівлю ${orderNo(to)}: ${itemsTxt(items)}`);
@@ -804,6 +822,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     const b = await c.req.json();
     const f = clientFields(b);
     if (f.ttn) { const dup = await labelDup({ ttn: f.ttn }, o.id); if (dup) throw fail(400, await ttnDupMsg(f.ttn, dup, p.id)); }
+    const alone = await paidAloneItems(o, b); // до зміни закупівлі: оплачене окремо в закупівлю не переносимо
     // Товару немає в закупівлі або бракує залишку — додаємо в закупівлю (з рахунком — перевиставлення рахунку).
     const supplyId = parseInt(b.supply_id, 10) || null;
     let supplyNote = null;
@@ -825,7 +844,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     const nowItems = await orderItems(o.id); // як є зараз (before — до ще не підтверджених змін)
     const cur = await supplyOf(o.supply_id);
     const curDraft = cur?.status === 'draft' ? cur.id : null;
-    const it = await buildItems(p, b, o.id, { openId: cur?.status === 'open' ? cur.id : null, total: o.total, draftId: curDraft }, { skipLimits: true });
+    const it = alone || await buildItems(p, b, o.id, { openId: cur?.status === 'open' ? cur.id : null, total: o.total, draftId: curDraft }, { skipLimits: true });
     if (it.toOpen) it.openId = await ensureOpen(p);
     const oldItems = curDraft || it.draftId ? await orderItems(o.id) : [];
     const wasCrm = o.status === 'crm';
@@ -1251,18 +1270,35 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
   });
 
   // «Без закупівлі»: адмін позначає оплату вручну (рахунок і накладну — у загальному блоці рахунку й файлах).
+  // Замовлення у відкритій закупівлі (рахунку ще немає) при цьому виходить з неї — щоб партнер не отримав рахунок на
+  // вже оплачений товар. Зняли позначку — повертається у відкриту закупівлю (крім замовлень із власним рахунком / накладною).
   app.post('/api/b2b/clients/:id/paid', async (c) => {
     need(c, 'b2b.admin');
     const o = await clientOrder(c);
-    if (o.supply_id) throw fail(400, `Оплата — за закупівлею ${orderNo(o.supply_id)}${(await supplyOf(o.supply_id))?.status === 'open' ? ' (спершу партнер формує на неї рахунок)' : ''}.`);
+    const cur = await supplyOf(o.supply_id);
+    if (cur && cur.status !== 'open') throw fail(400, `Оплата — за закупівлею ${orderNo(cur.id)}: позначте «Оплачено» в ній.`);
     const { paid, note: rawNote } = await c.req.json();
     const note = String(rawNote ?? '').trim().slice(0, 500);
     if (paid && note.length < 3) throw fail(400, 'Вкажіть коментар: чому оплату підтверджено вручну.');
     const u = c.get('user');
     const now = nowIso();
-    if (paid) await db.run(`UPDATE b2b_orders SET paid_amount = total, paid_at = ?, paid_by = ?, paid_note = ?, updated_at = ? WHERE id = ?`, [now, userName(u), note, now, o.id]);
-    else await db.run(`UPDATE b2b_orders SET paid_amount = 0, paid_at = '', paid_by = '', paid_note = '', updated_at = ? WHERE id = ?`, [now, o.id]);
-    await log(o.id, u, paid ? `позначено «Оплачено» вручну: ${note}` : 'знято позначку «Оплачено»');
+    if (paid && o.status === 'cancelled') throw fail(400, 'Замовлення скасовано.');
+    let openId = null;
+    if (paid) {
+      // Умова в запиті: якщо партнер саме зараз сформував закупівлю, рахунок уже буде за нею — не виймаємо.
+      const r = await db.run(`UPDATE b2b_orders SET supply_id = NULL, paid_amount = total, paid_at = ?, paid_by = ?, paid_note = ?, updated_at = ? WHERE id = ?
+        AND (supply_id IS NULL OR supply_id IN (SELECT id FROM b2b_orders WHERE status = 'open'))`, [now, userName(u), note, now, o.id]);
+      if (!r.changes) throw fail(409, 'Партнер щойно сформував закупівлю з цим замовленням — оновіть сторінку й позначте оплату в закупівлі.');
+      if (cur) {
+        await log(cur.id, u, `замовлення клієнта ${orderNo(o.id)} (${o.client_name}) оплачено окремо — прибрано звідси: ${itemsTxt(await orderItems(o.id))}`);
+        await rebuildOpen(cur.id);
+      }
+    } else {
+      if (!o.supply_id && o.paid_at && o.status !== 'cancelled' && !o.invoice_no && !o.waybill_no) openId = await ensureOpen({ id: o.partner_id });
+      await db.run(`UPDATE b2b_orders SET supply_id = COALESCE(?, supply_id), paid_amount = 0, paid_at = '', paid_by = '', paid_note = '', updated_at = ? WHERE id = ?`, [openId, now, o.id]);
+      if (openId) await rebuildOpen(openId);
+    }
+    await log(o.id, u, paid ? `позначено «Оплачено» вручну: ${note}${cur ? ` (вийнято з відкритої закупівлі ${orderNo(cur.id)})` : ''}` : `знято позначку «Оплачено»${openId ? ` — повернуто у відкриту закупівлю ${orderNo(openId)}` : ''}`);
     if (paid) await tgPartner(o.partner_id, `✅ <b>Оплату підтверджено</b>: замовлення ${orderNo(o.id)} (${h(o.client_name)}) — ${uah(o.total)}\n💬 ${h(note)}`); // лише особисто
     return c.json({ ok: true });
   });

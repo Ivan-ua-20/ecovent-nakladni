@@ -162,8 +162,53 @@ assert.equal(crm.filter((x) => x.method === 'getOrdersByID').length, 1, 'одн�
 // ---------- 5. Оплата: без закупівлі — вручну, із закупівлі — за закупівлею ----------
 await req('PUT', `/api/b2b/orders/${c2.id}`, { invoice_no: 'СФ-9', waybill_no: 'РН-9' });
 assert.equal((await req('GET', `/api/b2b/orders/${c2.id}`)).order.status, 'crm', 'рахунок не змінює статус замовлення клієнта');
-// без закупівлі → відкрита закупівля: оплата — лише після того, як партнер сформує на неї рахунок
-assert.match(await errOf(() => req('POST', `/api/b2b/clients/${c2.id}/paid`, { paid: true, note: 'оплата готівкою' })), /спершу партнер формує/);
+// Без закупівлі → відкрита закупівля (рахунку ще немає): «Оплачено» вручну виймає замовлення з неї, зняли — повертає.
+{
+  const get = async (id) => (await req('GET', `/api/b2b/orders/${id}`)).order;
+  const pay = (id, paid) => req('POST', `/api/b2b/clients/${id}/paid`, { paid, note: 'оплата готівкою' });
+  const mkc = (name, qty) => req('POST', '/api/b2b/p/clients', { ...client, ttn: '', client_name: name, items: [{ product_id: 12, qty }] }, A);
+  const m1 = await mkc('Ручна Оплата', 2);
+  const open = (await get(m1.id)).supply_id;
+  assert.equal((await get(c2.id)).supply_id, open, 'обидва — у відкритій закупівлі');
+  assert.equal((await get(open)).total, 1350);
+  assert.equal(await status(() => req('POST', `/api/b2b/clients/${m1.id}/paid`, { paid: true, note: '' })), 400, 'коментар обов\'язковий');
+  tg.length = 0;
+  await pay(m1.id, true);
+  let o = await get(m1.id);
+  assert.deepEqual([o.pay, o.supply_id, o.paid_amount, o.paid_note], ['paid', null, 900, 'оплата готівкою']);
+  assert.equal((await get(open)).total, 450, 'оплачений товар прибрано з відкритої закупівлі — вдруге рахунок не прийде');
+  assert.ok(tg.some((m) => m.chat_id === '200' && /Оплату підтверджено/.test(m.text)));
+  assert.ok((await req('GET', '/api/b2b/clients?pay=paid')).rows.some((r) => r.id === m1.id));
+  // зміна ТТН не повертає замовлення у відкриту закупівлю; товари — лише після зняття оплати
+  await req('PUT', `/api/b2b/p/clients/${m1.id}`, { ...client, ttn: '20450000000077', client_name: 'Ручна Оплата', into: 'new', items: [{ product_id: 12, qty: 2 }] }, A);
+  o = await get(m1.id);
+  assert.deepEqual([o.pay, o.supply_id, o.ttn, o.total], ['paid', null, '20450000000077', 900]);
+  assert.match(await errOf(() => req('PUT', `/api/b2b/p/clients/${m1.id}`, { ...client, ttn: '', client_name: 'Р', into: 'new', items: [{ product_id: 12, qty: 3 }] }, A)), /зніме позначку/);
+  // видалили й відновили з кошика — лишається оплаченим окремо
+  await req('DELETE', `/api/b2b/orders/${m1.id}`);
+  const trash = (await req('GET', '/api/b2b/trash')).find((t) => t.order_id === m1.id);
+  await req('POST', `/api/b2b/trash/${trash.id}/restore`);
+  o = await get(m1.id);
+  assert.deepEqual([o.pay, o.supply_id], ['paid', null]);
+  // зняли позначку — знову у відкритій закупівлі
+  await pay(m1.id, false);
+  o = await get(m1.id);
+  assert.deepEqual([o.pay, o.supply_id, o.paid_amount], ['unpaid', open, 0]);
+  assert.equal((await get(open)).total, 1350);
+  // оплачене окремо перенесли в закупівлю — далі оплата за нею
+  await pay(m1.id, true);
+  await req('PUT', `/api/b2b/clients/${m1.id}/supply`, { supply_id: sup.id });
+  o = await get(m1.id);
+  assert.deepEqual([o.pay, o.supply_id, o.paid_at], ['unpaid', sup.id, '']);
+  await req('POST', `/api/b2b/clients/${m1.id}/cancel`, {});
+  // єдине замовлення у відкритій закупівлі — порожня закупівля зникає
+  const B2 = await req('POST', '/api/b2b/p/clients', { ...client, ttn: '', client_name: 'Єдиний', items: [{ product_id: 12, qty: 1 }] }, B);
+  const openB = (await get(B2.id)).supply_id;
+  await pay(B2.id, true);
+  assert.equal(await status(() => req('GET', `/api/b2b/orders/${openB}`)), 404);
+  assert.equal((await get(B2.id)).pay, 'paid');
+  await req('POST', `/api/b2b/clients/${B2.id}/cancel`, {});
+}
 const openId = (await req('GET', `/api/b2b/p/clients/${c2.id}`, null, A)).order.supply_id;
 assert.equal((await req('GET', `/api/b2b/p/clients/${c2.id}`, null, A)).order.pay_name, 'В процесі оплати');
 await req('POST', '/api/b2b/p/open/form', { entity_id: ea.id }, A);

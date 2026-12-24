@@ -313,7 +313,9 @@ export function mountB2bEdits(app, { db, orders, hooks, myPartner, partnerPrice 
     let restoreToDraft = null;
     if (o.kind === 'client' && o.status !== 'cancelled') {
       const s = o.supply_id ? await db.get(`SELECT id, status FROM b2b_orders WHERE id = ?`, [o.supply_id]) : null;
-      if (s?.status === 'draft') {
+      if (!o.supply_id && o.paid_at) {
+        // оплачене окремо від закупівель — таким і повертається (інакше на нього прийшов би ще один рахунок)
+      } else if (s?.status === 'draft') {
         restoreToDraft = s.id; // товари повертаються в чернетку
       } else if (s && !['open', 'cancelled'].includes(s.status)) {
         const left = new Map((await supplyLeft(s.id)).map((r) => [r.product_id, r.left]));

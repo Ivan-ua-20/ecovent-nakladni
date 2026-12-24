@@ -14,7 +14,7 @@ export const crmDone = (o) => o.status === 'crm' && /заверш|выполн|�
 export const isUrgent = (o) => Boolean(o.urgent) && o.status !== 'cancelled' && !crmDone(o);
 export const urgentBadge = (o) => (isUrgent(o) ? '<span class="badge urgent">🔥 Терміново</span>' : '');
 export const urgentRow = (o) => (isUrgent(o) ? 'row-urgent' : '');
-export const supplyMark = (o) => (o.no_supply ? '<span class="badge bad">Без закупівлі</span>'
+export const supplyMark = (o) => (o.no_supply ? (o.pay === 'paid' ? '<span class="small muted">без закупівлі, оплачено окремо</span>' : '<span class="badge bad">Без закупівлі</span>')
   : o.draft_supply ? `<span class="small muted">у чернетці ${esc(o.supply_number)}</span>` : `<span class="small muted">із ${esc(o.supply_number)}</span>`);
 // Статус замовлення в LP-CRM кольором: зелений — доставлено/виконано, червоний — повернення/відмова, синій — в дорозі.
 export const crmTone = (name) => {

@@ -9461,6 +9461,22 @@ function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, orders, h
       return { product_id: id, name: r.name, article: r.article || "", qty, price: pr.price, rrp: pr.rrp };
     });
   }
+  async function paidAloneItems(o, b) {
+    if (o.supply_id || !o.paid_at) return null;
+    const items = await orderItems(o.id);
+    const sum = (list) => {
+      const m = /* @__PURE__ */ new Map();
+      for (const i of Array.isArray(list) ? list : []) {
+        const n = Number(i.qty) || 0;
+        if (n > 0) m.set(Number(i.product_id), (m.get(Number(i.product_id)) || 0) + n);
+      }
+      return JSON.stringify([...m].sort((x, y) => x[0] - y[0]));
+    };
+    if (parseInt(b.supply_id, 10) || parseInt(b.into, 10) || sum(items) !== sum(b.items)) {
+      throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0432\u0436\u0435 \u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u0435 \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB \u043E\u043A\u0440\u0435\u043C\u043E \u0432\u0456\u0434 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 \u2014 \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u0442\u043E\u0432\u0430\u0440\u0438 \u0447\u0438 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u043C\u043E\u0436\u043D\u0430 \u043F\u0456\u0441\u043B\u044F \u0442\u043E\u0433\u043E, \u044F\u043A \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u0437\u043D\u0456\u043C\u0435 \u043F\u043E\u0437\u043D\u0430\u0447\u043A\u0443 \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB.");
+    }
+    return { supplyId: null, openId: null, paidAlone: true, items, total: o.total };
+  }
   async function buildItems(p, b, exceptId = 0, own = { openId: null, total: 0, draftId: null }, { skipLimits = false } = {}) {
     const supplyId = parseInt(b.supply_id, 10) || null;
     if (supplyId) {
@@ -9706,7 +9722,7 @@ ${link(base2, `b2bclients/${o.id}`)}` : ""}`);
 
 <b>\u041A\u043B\u0456\u0454\u043D\u0442:</b> ${h11(f.client_name)}, ${h11(f.client_phone)}${f.ttn ? `
 <b>\u0422\u0422\u041D:</b> ${h11(f.ttn)}` : ""}
-${it.supplyId ? `\u0406\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(it.supplyId)}` : it.draftId ? `\u0411\u0435\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 \u2014 \u0443 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(it.draftId)}` : `\u{1F534} <b>\u0411\u0435\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456</b> \u2014 \u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(it.openId)}`}
+${it.supplyId ? `\u0406\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(it.supplyId)}` : it.draftId ? `\u0411\u0435\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 \u2014 \u0443 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(it.draftId)}` : it.paidAlone ? "\u0411\u0435\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 \u2014 \u2705 \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u043E \u043E\u043A\u0440\u0435\u043C\u043E" : `\u{1F534} <b>\u0411\u0435\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456</b> \u2014 \u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(it.openId)}`}
 
 <b>\u0422\u043E\u0432\u0430\u0440\u0438:</b>
 ${lines}
@@ -9870,7 +9886,7 @@ ${link(base2, `porders/${s5.id}`)}` : ""}`);
     }
     const cur = await supplyOf(o.supply_id);
     const curDraft = cur?.status === "draft" ? cur.id : null;
-    const it = await buildItems(p, b, o.id, { openId: cur?.status === "open" ? cur.id : null, total: o.total, draftId: curDraft });
+    const it = await paidAloneItems(o, b) || await buildItems(p, b, o.id, { openId: cur?.status === "open" ? cur.id : null, total: o.total, draftId: curDraft });
     if (it.toOpen) it.openId = await ensureOpen(p);
     const oldItems = await orderItems(o.id);
     await db.batch([
@@ -9964,7 +9980,9 @@ ${link(c, `b2bclients/${o.id}`)}`);
     for (const i of items) need2.set(i.product_id, { name: i.name, n: (need2.get(i.product_id)?.n || 0) + i.qty });
     const short = [...need2].filter(([id, x]) => x.n > Math.max(0, left.get(id) ?? 0)).map(([id, x]) => `\xAB${x.name}\xBB \u2014 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u043E ${x.n}, \u0437\u0430\u043B\u0438\u0448\u043E\u043A ${Math.max(0, left.get(id) ?? 0)}`);
     if (short.length) throw fail(400, `\u0423 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(to)} \u0431\u0440\u0430\u043A\u0443\u0454 \u0442\u043E\u0432\u0430\u0440\u0443: ${short.join("; ")}. \u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0456\u043D\u0448\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u0430\u0431\u043E \u0437\u043C\u0456\u043D\u0456\u0442\u044C \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0447\u0435\u0440\u0435\u0437 \xAB\u0417\u043C\u0456\u043D\u0438\u0442\u0438\xBB.`);
-    await db.run(`UPDATE b2b_orders SET supply_id = ?, updated_at = ? WHERE id = ?`, [to, nowIso(), o.id]);
+    const wasPaid = !o.supply_id && o.paid_at;
+    await db.run(`UPDATE b2b_orders SET supply_id = ?${wasPaid ? ", paid_amount = 0, paid_at = '', paid_by = '', paid_note = ''" : ""}, updated_at = ? WHERE id = ?`, [to, nowIso(), o.id]);
+    if (wasPaid) await log(o.id, c.get("user"), "\u043E\u043A\u0440\u0435\u043C\u0443 \u043F\u043E\u0437\u043D\u0430\u0447\u043A\u0443 \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB \u0437\u043D\u044F\u0442\u043E: \u0434\u0430\u043B\u0456 \u043E\u043F\u043B\u0430\u0442\u0430 \u2014 \u0437\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0435\u044E");
     const from = o.supply_id ? orderNo(o.supply_id) : "\u0431\u0435\u0437 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456";
     await log(o.id, c.get("user"), `\u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0435\u043D\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(to)} (\u0431\u0443\u043B\u043E: ${from}): ${itemsTxt(items)}`);
     if (o.supply_id) await log(o.supply_id, c.get("user"), `\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} (${o.client_name || "\u043A\u043B\u0456\u0454\u043D\u0442"}) \u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0435\u043D\u043E \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(to)}: ${itemsTxt(items)}`);
@@ -10023,6 +10041,7 @@ ${x.items.map((i) => `   ${i.name} \xD7 ${i.qty} \u2014 ${uah5(i.price)}`).join(
       const dup = await labelDup({ ttn: f.ttn }, o.id);
       if (dup) throw fail(400, await ttnDupMsg(f.ttn, dup, p.id));
     }
+    const alone = await paidAloneItems(o, b);
     const supplyId = parseInt(b.supply_id, 10) || null;
     let supplyNote = null;
     if (supplyId) {
@@ -10047,7 +10066,7 @@ ${x.items.map((i) => `   ${i.name} \xD7 ${i.qty} \u2014 ${uah5(i.price)}`).join(
     const nowItems = await orderItems(o.id);
     const cur = await supplyOf(o.supply_id);
     const curDraft = cur?.status === "draft" ? cur.id : null;
-    const it = await buildItems(p, b, o.id, { openId: cur?.status === "open" ? cur.id : null, total: o.total, draftId: curDraft }, { skipLimits: true });
+    const it = alone || await buildItems(p, b, o.id, { openId: cur?.status === "open" ? cur.id : null, total: o.total, draftId: curDraft }, { skipLimits: true });
     if (it.toOpen) it.openId = await ensureOpen(p);
     const oldItems = curDraft || it.draftId ? await orderItems(o.id) : [];
     const wasCrm = o.status === "crm";
@@ -10489,15 +10508,29 @@ ${link(c, `pclients/${o.id}`)}`);
   app.post("/api/b2b/clients/:id/paid", async (c) => {
     need(c, "b2b.admin");
     const o = await clientOrder(c);
-    if (o.supply_id) throw fail(400, `\u041E\u043F\u043B\u0430\u0442\u0430 \u2014 \u0437\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0435\u044E ${orderNo(o.supply_id)}${(await supplyOf(o.supply_id))?.status === "open" ? " (\u0441\u043F\u0435\u0440\u0448\u0443 \u043F\u0430\u0440\u0442\u043D\u0435\u0440 \u0444\u043E\u0440\u043C\u0443\u0454 \u043D\u0430 \u043D\u0435\u0457 \u0440\u0430\u0445\u0443\u043D\u043E\u043A)" : ""}.`);
+    const cur = await supplyOf(o.supply_id);
+    if (cur && cur.status !== "open") throw fail(400, `\u041E\u043F\u043B\u0430\u0442\u0430 \u2014 \u0437\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0435\u044E ${orderNo(cur.id)}: \u043F\u043E\u0437\u043D\u0430\u0447\u0442\u0435 \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB \u0432 \u043D\u0456\u0439.`);
     const { paid, note: rawNote } = await c.req.json();
     const note = String(rawNote ?? "").trim().slice(0, 500);
     if (paid && note.length < 3) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u043A\u043E\u043C\u0435\u043D\u0442\u0430\u0440: \u0447\u043E\u043C\u0443 \u043E\u043F\u043B\u0430\u0442\u0443 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E \u0432\u0440\u0443\u0447\u043D\u0443.");
     const u = c.get("user");
     const now = nowIso();
-    if (paid) await db.run(`UPDATE b2b_orders SET paid_amount = total, paid_at = ?, paid_by = ?, paid_note = ?, updated_at = ? WHERE id = ?`, [now, userName9(u), note, now, o.id]);
-    else await db.run(`UPDATE b2b_orders SET paid_amount = 0, paid_at = '', paid_by = '', paid_note = '', updated_at = ? WHERE id = ?`, [now, o.id]);
-    await log(o.id, u, paid ? `\u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB \u0432\u0440\u0443\u0447\u043D\u0443: ${note}` : "\u0437\u043D\u044F\u0442\u043E \u043F\u043E\u0437\u043D\u0430\u0447\u043A\u0443 \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB");
+    if (paid && o.status === "cancelled") throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E.");
+    let openId = null;
+    if (paid) {
+      const r = await db.run(`UPDATE b2b_orders SET supply_id = NULL, paid_amount = total, paid_at = ?, paid_by = ?, paid_note = ?, updated_at = ? WHERE id = ?
+        AND (supply_id IS NULL OR supply_id IN (SELECT id FROM b2b_orders WHERE status = 'open'))`, [now, userName9(u), note, now, o.id]);
+      if (!r.changes) throw fail(409, "\u041F\u0430\u0440\u0442\u043D\u0435\u0440 \u0449\u043E\u0439\u043D\u043E \u0441\u0444\u043E\u0440\u043C\u0443\u0432\u0430\u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u0437 \u0446\u0438\u043C \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F\u043C \u2014 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443 \u0439 \u043F\u043E\u0437\u043D\u0430\u0447\u0442\u0435 \u043E\u043F\u043B\u0430\u0442\u0443 \u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456.");
+      if (cur) {
+        await log(cur.id, u, `\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430 ${orderNo(o.id)} (${o.client_name}) \u043E\u043F\u043B\u0430\u0447\u0435\u043D\u043E \u043E\u043A\u0440\u0435\u043C\u043E \u2014 \u043F\u0440\u0438\u0431\u0440\u0430\u043D\u043E \u0437\u0432\u0456\u0434\u0441\u0438: ${itemsTxt(await orderItems(o.id))}`);
+        await rebuildOpen(cur.id);
+      }
+    } else {
+      if (!o.supply_id && o.paid_at && o.status !== "cancelled" && !o.invoice_no && !o.waybill_no) openId = await ensureOpen({ id: o.partner_id });
+      await db.run(`UPDATE b2b_orders SET supply_id = COALESCE(?, supply_id), paid_amount = 0, paid_at = '', paid_by = '', paid_note = '', updated_at = ? WHERE id = ?`, [openId, now, o.id]);
+      if (openId) await rebuildOpen(openId);
+    }
+    await log(o.id, u, paid ? `\u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u043E \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB \u0432\u0440\u0443\u0447\u043D\u0443: ${note}${cur ? ` (\u0432\u0438\u0439\u043D\u044F\u0442\u043E \u0437 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u043E\u0457 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(cur.id)})` : ""}` : `\u0437\u043D\u044F\u0442\u043E \u043F\u043E\u0437\u043D\u0430\u0447\u043A\u0443 \xAB\u041E\u043F\u043B\u0430\u0447\u0435\u043D\u043E\xBB${openId ? ` \u2014 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E \u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(openId)}` : ""}`);
     if (paid) await tgPartner(o.partner_id, `\u2705 <b>\u041E\u043F\u043B\u0430\u0442\u0443 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E</b>: \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F ${orderNo(o.id)} (${h11(o.client_name)}) \u2014 ${uah5(o.total)}
 \u{1F4AC} ${h11(note)}`);
     return c.json({ ok: true });
@@ -12259,7 +12292,8 @@ ${link(c, `porders/${o.id}`)}`);
     let restoreToDraft = null;
     if (o.kind === "client" && o.status !== "cancelled") {
       const s5 = o.supply_id ? await db.get(`SELECT id, status FROM b2b_orders WHERE id = ?`, [o.supply_id]) : null;
-      if (s5?.status === "draft") {
+      if (!o.supply_id && o.paid_at) {
+      } else if (s5?.status === "draft") {
         restoreToDraft = s5.id;
       } else if (s5 && !["open", "cancelled"].includes(s5.status)) {
         const left = new Map((await supplyLeft(s5.id)).map((r) => [r.product_id, r.left]));
@@ -30004,7 +30038,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "be4161a918de" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "6f71e36ad66b" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);

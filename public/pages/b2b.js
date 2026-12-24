@@ -1247,7 +1247,7 @@ export function createB2bPages(ctx = {}) {
       ${filterBar(clFilter, { pay: true })}
       ${bulkBar()}
       ${rows.length ? `<table class="list"><thead><tr>${selHead()}<th>№</th><th>Партнер / клієнт</th><th class="r">Сума</th><th>Статус</th><th class="hide-m">Оплата</th><th>Статус LP-CRM</th></tr></thead><tbody>
-        ${rows.map((o) => `<tr class="click ${o.pending ? 'row-info' : (o.no_supply || (o.np && !o.ttn)) && o.status !== 'cancelled' ? 'row-bad' : ''} ${urgentRow(o)}" data-o="${o.id}">
+        ${rows.map((o) => `<tr class="click ${o.pending ? 'row-info' : ((o.no_supply && o.pay !== 'paid') || (o.np && !o.ttn)) && o.status !== 'cancelled' ? 'row-bad' : ''} ${urgentRow(o)}" data-o="${o.id}">
           ${selCell(o.id)}
           <td><b>${esc(o.number)}</b>${urgentBadge(o) ? `<div>${urgentBadge(o)}</div>` : ''}<div>${supplyMark(o)}</div>${o.pending ? '<div><span class="badge info">🔵 чекає підтвердження партнера</span></div>' : ''}<div class="small muted hide-m">${esc(fmtDateTime(o.created_at))}</div></td>
           <td>${esc(o.partner)}<div class="small">${esc(o.client_name)} · ${telLink(o.client_phone, phoneFmt(o.client_phone))}</div><div class="small muted">${o.ttn ? `ТТН ${esc(o.ttn)} · ` : ''}${o.labels ? `📎 маркування: ${o.labels}` : (o.status === 'new' ? '<span class="badge bad">без маркування</span>' : '')}${o.files > (o.labels || 0) ? ` · 📄 документів: ${o.files - (o.labels || 0)}` : ''}</div></td>
@@ -1262,7 +1262,7 @@ export function createB2bPages(ctx = {}) {
     wireBulk([
       ...(crm ? [{ key: 'crm', label: 'Додати в CRM', confirm: (n) => `Передати ${n} замовлень у LP-CRM?`,
         run: (id) => { const o = byId.get(id); if (o.status !== 'new') throw new Error(o.status === 'crm' ? 'вже в CRM' : 'скасовано'); if (o.pending) throw new Error('чекає підтвердження партнера'); return api('POST', `/api/b2b/clients/${id}/crm`); } }] : []),
-      { key: 'paid', label: 'Оплачено (без закупівлі)', ask: (n) => ({ title: `Оплачено вручну: ${n} замовлень`, text: 'Коментар піде в історію кожного замовлення й партнеру в бот.', placeholder: PAID_NOTE_HINT }),
+      { key: 'paid', label: 'Оплачено (без закупівлі)', ask: (n) => ({ title: `Оплачено вручну: ${n} замовлень`, text: 'Замовлення вийдуть із відкритої закупівлі, і рахунок на ці товари партнеру вже не прийде. Коментар піде в історію кожного замовлення й партнеру в бот.', placeholder: PAID_NOTE_HINT }),
         run: (id, note) => { if (!byId.get(id).no_supply) throw new Error('оплата — за закупівлею'); return api('POST', `/api/b2b/clients/${id}/paid`, { paid: true, note }); } },
       { key: 'cancel', label: 'Скасувати', danger: true, confirm: (n) => `Скасувати ${n} замовлень? Ті, що вже в LP-CRM, скасуйте там вручну.`, run: (id) => api('POST', `/api/b2b/clients/${id}/cancel`) },
       { key: 'del', label: 'Видалити в кошик', danger: true, confirm: (n) => `Перенести ${n} замовлень у кошик? Ті, що вже в LP-CRM, видаліть там вручну.`, run: (id) => api('DELETE', `/api/b2b/orders/${id}`) },
@@ -1414,13 +1414,13 @@ export function createB2bPages(ctx = {}) {
           ${o.pending.crm_old ? `<div class="small">Старе замовлення в LP-CRM № <b>${esc(o.pending.crm_old)}</b> анульовано — скасуйте його в CRM; нове передайте після підтвердження.</div>` : ''}
           ${o.pending.changes.length ? `<ul class="small" style="margin:0;padding-left:18px">${o.pending.changes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
           <div class="small muted">Змінив(ла): ${esc(o.pending.by)}${o.pending.at ? ` · ${esc(fmtDateTime(o.pending.at))}` : ''}. Доки партнер не підтвердить, у LP-CRM не передається.</div></div>` : ''}
-      ${o.no_supply && !closed ? '<div class="alert bad" style="margin-bottom:12px"><b>Без закупівлі.</b> Товари не з закупівлі партнера — виставте рахунок/накладну нижче і позначте оплату.</div>' : ''}
+      ${o.no_supply && o.pay !== 'paid' && !closed ? `<div class="alert bad" style="margin-bottom:12px"><b>Без закупівлі.</b> ${o.open_supply ? `Товари — у відкритій закупівлі <a href="#/b2borders/${o.supply_id}">${esc(o.supply_number)}</a>, рахунку на неї ще немає. Партнер уже заплатив або рахунок не потрібен — натисніть «Оплачено (вручну)».` : 'Товари не з закупівлі партнера — виставте рахунок/накладну нижче і позначте оплату.'}</div>` : ''}
       ${!o.no_supply && o.pay !== 'paid' && !closed ? `<div class="alert warn" style="margin-bottom:12px">Закупівля <a href="#/b2borders/${o.supply_id}">${esc(o.supply_number)}</a> ще не оплачена.</div>` : ''}
       <div class="form-page">
         <div class="form-stack">
           <div class="card">${closed || ro() ? itemsTable(items, { rrp: true }) : priceTable(items, o.draft_supply ? `Замовлення в чернетці закупівлі <a href="#/b2borders/${o.supply_id}">${esc(o.supply_number)}</a>: ціна товару зміниться в усій чернетці (і в інших її замовленнях клієнтів).` : o.crm_id ? `У LP-CRM (№ ${esc(o.crm_id)}) ціни змініть вручну.` : '')}</div>
           ${o.comment ? `<div class="card small"><b>Коментар партнера:</b> ${esc(o.comment)}</div>` : ''}
-          <div class="card form-stack ${o.no_supply && !closed ? 'card-bad' : ''}">
+          <div class="card form-stack ${o.no_supply && o.pay !== 'paid' && !closed ? 'card-bad' : ''}">
             <h3>Клієнт і доставка</h3>
             <div><b>${esc(o.client_name)}</b> · ${telLink(o.client_phone, phoneFmt(o.client_phone))}</div>
             ${o.np ? `<div class="alert ${o.ttn ? 'info' : 'bad'} small np-admin"><b>ТТН створює Ековент.</b> ${esc(npAddressText(o.np))}
@@ -1508,7 +1508,7 @@ export function createB2bPages(ctx = {}) {
     });
     $('#clPaid') && ($('#clPaid').onclick = async () => {
       let note;
-      if (!o.paid_at) { note = await askNote(`Оплачено вручну: ${o.number}`, 'Коментар піде в історію й партнеру в бот.', { verb: 'Позначити «Оплачено»', placeholder: PAID_NOTE_HINT }); if (note === null) return; }
+      if (!o.paid_at) { note = await askNote(`Оплачено вручну: ${o.number}`, `${o.open_supply ? `Замовлення вийде з відкритої закупівлі ${o.supply_number}, і рахунок на ці товари партнеру вже не прийде. ` : ''}Коментар піде в історію й партнеру в бот.`, { verb: 'Позначити «Оплачено»', placeholder: PAID_NOTE_HINT }); if (note === null) return; }
       try { await api('POST', `/api/b2b/clients/${o.id}/paid`, { paid: !o.paid_at, note }); toast('Збережено'); re(); } catch (er) { toast(er.message, true); }
     });
     $$('[data-up]').forEach((inp) => (inp.onchange = async () => {
