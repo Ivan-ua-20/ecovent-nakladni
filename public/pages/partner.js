@@ -677,7 +677,7 @@ export function createPartnerPages(ctx = {}) {
         ${Object.entries(statuses).map(([k, v]) => fpBtn(`<span>${esc(v)}</span>`, cliFilter.status === k, `data-pst="${k}"`)).join('')}`)}
       ${crmSel ? fpGroup('Статус у LP-CRM', crmSel) : ''}`;
     const table = rows.length ? `<table class="list"><thead><tr><th>№</th><th>Клієнт</th><th class="r">Сума</th><th>Статус</th><th class="hide-m">Оплата</th><th>Статус відправлення</th></tr></thead><tbody>
-        ${rows.map((o) => `<tr class="click ${o.pending ? 'row-info' : o.no_supply && o.status !== 'cancelled' ? 'row-bad' : ''} ${urgentRow(o)}" data-o="${o.id}">
+        ${rows.map((o) => `<tr class="click ${o.pending ? 'row-info' : o.no_supply && o.pay !== 'paid' && o.status !== 'cancelled' ? 'row-bad' : ''} ${urgentRow(o)}" data-o="${o.id}">
           <td><b>${esc(o.number)}</b>${urgentBadge(o) ? `<div>${urgentBadge(o)}</div>` : ''}<div>${supplyMark(o)}</div>${o.pending ? '<div><span class="badge info">🔵 зміни менеджера — підтвердіть</span></div>' : ''}<div class="small muted hide-m">${esc(fmtDateTime(o.created_at))}</div></td>
           <td>${esc(o.client_name)}<div class="small muted">${telLink(o.client_phone, phoneFmt(o.client_phone))}${o.ttn ? ` · ТТН ${esc(o.ttn)}` : ''}</div></td>
           <td class="r"><b>${uah(o.total)}</b></td>
@@ -723,7 +723,7 @@ export function createPartnerPages(ctx = {}) {
           <div class="small muted">${esc(o.pending.by || 'Менеджер')}${o.pending.at ? ` · ${esc(fmtDateTime(o.pending.at))}` : ''}. Доки ви не підтвердите, замовлення не передається в роботу.</div>
           ${canEdit() ? '<div class="btn-row"><button class="btn primary" id="cpOk">Підтвердити зміни</button><button class="btn" id="cpNo">Відхилити (повернути як було)</button></div>' : ''}
         </div>` : ''}
-      ${o.no_supply && o.status !== 'cancelled' ? '<div class="alert bad" style="margin-bottom:12px"><b>Без закупівлі.</b> Товари не з вашої закупівлі — менеджер виставить на них рахунок окремо.</div>' : ''}
+      ${o.no_supply && o.pay !== 'paid' && o.status !== 'cancelled' ? '<div class="alert bad" style="margin-bottom:12px"><b>Без закупівлі.</b> Товари не з вашої закупівлі — менеджер виставить на них рахунок окремо.</div>' : ''}
       ${o.draft_supply && o.status !== 'cancelled' ? `<div class="alert warn" style="margin-bottom:12px">Товари замовлення — у чернетці закупівлі <a href="#/porders/${o.supply_id}">${esc(o.supply_number)}</a>: рахунок на них прийде разом із нею, коли чернетку відправлять.</div>`
     : !o.no_supply && o.pay !== 'paid' && o.status !== 'cancelled' ? `<div class="alert warn" style="margin-bottom:12px">Закупівля <a href="#/porders/${o.supply_id}">${esc(o.supply_number)}</a> ще не оплачена — замовлення позначене як неоплачене.</div>` : ''}
       <div class="form-page">
