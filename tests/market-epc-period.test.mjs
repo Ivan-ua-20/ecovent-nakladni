@@ -54,6 +54,15 @@ assert.deepEqual(it['1000001'].td, { orders: 1, qty: 1, sum: 1000 });
 assert.deepEqual(it['1000002'].yd, { orders: 1, qty: 1, sum: 500 });
 assert.equal(it['1000001'].life.sum, 3000, 'від старту реклами, без 30.11, скасованих і чужого магазину');
 assert.equal(it['1000001'].life.spend, 210);
+{ // кліки, CTR, CPC, CPO за весь час — з останнього файлу
+  const L = d.campaigns[0].life;
+  assert.ok(L.views > 0 && L.clicks > 0);
+  assert.deepEqual([d.total.life.views, d.total.life.clicks], [L.views, L.clicks]);
+  assert.equal(L.cpc, Math.round((L.spend / L.clicks) * 100) / 100);
+  assert.equal(L.ctr, Math.round((L.clicks / L.views) * 10000) / 100);
+  assert.equal(L.cpo, L.ad_orders ? Math.round((L.spend / L.ad_orders) * 100) / 100 : null);
+  assert.equal(d.campaigns[0].items.reduce((s, x) => s + x.life.clicks, 0), L.clicks);
+}
 assert.equal(d.total.prev, null, 'попередній період — до старту реклами');
 
 // весь час: від старту (нуль) до останнього файлу — точно
