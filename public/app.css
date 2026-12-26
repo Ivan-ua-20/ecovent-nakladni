@@ -1323,7 +1323,7 @@ tr.chk-detail > td { background: var(--bg2, #fafafa); padding: 10px 14px 14px; }
 .np-res { position: absolute; left: 0; right: 0; top: 100%; z-index: 30; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 20px rgba(0,0,0,.1); max-height: 280px; overflow: auto; }
 .np-res:empty { display: none; }
 .np-res button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 7px 10px; font: inherit; font-size: 13px; cursor: pointer; color: var(--ink); }
-.np-res button:hover { background: var(--accent-soft, #eef7f5); }
+.np-res button.on, .np-res button:hover { background: var(--accent-soft, #eef7f5); }
 .np-hint { padding: 7px 10px; }
 .np-flag { align-items: flex-start; }
 .np-flag > span { display: flex; flex-direction: column; }
@@ -1690,6 +1690,17 @@ tr:hover .rz-cp, .modal .rz-cp, .rz-cp:focus-visible { opacity: 1; }
 .ep-drop { border: 2px dashed #9dbdb6; border-radius: 10px; padding: 18px; text-align: center; background: #f6fbfa; overflow-wrap: anywhere; }
 .ep-drop.on { border-color: var(--accent); background: var(--accent-soft); }
 .ep-lines tr.ep-warn, .ep-lines tr.ep-warn td { background: var(--warn-soft); }
+/* Пошук товару LP-CRM у вікні замовлення: окремий рядок на всю ширину, список — у потоці (не обрізається таблицею й вікном) */
+table.list tr.ep-pickrow[hidden] { display: none !important; }
+table.list tr.ep-pickrow > td { background: var(--accent-soft, #eef7f5); }
+.ep-pick { display: grid; gap: 6px; }
+.ep-pick-h { display: flex; gap: 8px; align-items: center; }
+.ep-pick-h input { flex: 1 1 auto; min-width: 0; width: 100%; }
+.ep-pick .np-res { position: static; box-shadow: none; max-height: 300px; }
+@media (max-width: 760px) {
+  .modal-bg:has(.ep-drop) { grid-template-columns: minmax(0, 1fr); padding: 10px; }
+  .modal:has(.ep-drop) .modal-foot { flex-wrap: wrap; }
+}
 .ep-doc { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .ep-print { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 12px; align-items: start; }
 .ep-print .card + .card { margin-top: 0; }

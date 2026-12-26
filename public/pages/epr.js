@@ -79,18 +79,21 @@ export function createEprPages(ctx) {
         <table class="list ep-lines"><thead><tr><th>У PDF</th><th>Товар LP-CRM</th><th>К-сть</th><th>Ціна з ПДВ</th></tr></thead><tbody>${r.lines.map((l, i) => `<tr class="${l.product && l.how !== 'check' ? '' : 'ep-warn'}">
           <td>${esc(l.name)}<div class="small muted">штрихкод ${esc(l.barcode || '—')}</div></td>
           <td>${l.product ? `<b>${esc(l.product.name)}</b> ` : ''}<span class="badge ${HOW[l.how][0]}">${HOW[l.how][1]}</span>
-            <div class="btn-row" style="margin-top:4px">${l.how === 'check' ? `<button type="button" class="btn sm" data-yes="${i}">Так, це він</button>` : ''}<button type="button" class="btn sm" data-pick="${i}">${l.product ? 'Інший товар' : 'Обрати товар'}</button></div><div class="f np-ac" data-box="${i}" hidden><input placeholder="Назва, артикул або ID" autocomplete="off"><div class="np-res"></div></div></td>
-          <td style="white-space:nowrap">${l.qty} шт</td><td style="white-space:nowrap">${money(l.price)} грн</td></tr>`).join('')}</tbody></table>
+            <div class="btn-row" style="margin-top:4px">${l.how === 'check' ? `<button type="button" class="btn sm" data-yes="${i}">Так, це він</button>` : ''}<button type="button" class="btn sm" data-pick="${i}">${l.product ? 'Інший товар' : 'Обрати товар'}</button></div></td>
+          <td style="white-space:nowrap">${l.qty} шт</td><td style="white-space:nowrap">${money(l.price)} грн</td></tr>
+          <tr class="ep-pickrow" data-box="${i}" hidden><td colspan="4"><div class="ep-pick"><div class="ep-pick-h"><input placeholder="Пошук у LP-CRM: назва, артикул або ID" aria-label="Пошук товару LP-CRM" autocomplete="off"><button type="button" class="btn sm" data-pickx="${i}">Закрити</button></div><div class="np-res"></div></div></td></tr>`).join('')}</tbody></table>
         ${r.sum_ok && r.count_ok ? `<div class="alert ok">Сума товарів ${money(sum)} грн з ПДВ збігається із сумою в PDF.</div>` : `<div class="alert bad">Прочитано ${r.lines.length} з ${r.count ?? '?'} рядків на ${money(sum)} грн, у PDF — ${money(r.total || 0)} грн. Звірте із PDF: товари можна доповнити в замовленні.</div>`}
         <label class="check"><input type="checkbox" name="request" ${r.sum_ok && r.count_ok ? 'checked' : ''}> Одразу надіслати у «Фінансові питання» запит на рахунок і накладну</label>`;
       $$('[data-yes]', box).forEach((b) => (b.onclick = () => { keep(); const l = r.lines[b.dataset.yes]; l.how = 'manual'; l.remember = true; drawPdf(); }));
       $$('[data-pick]', box).forEach((b) => (b.onclick = () => {
         const i = Number(b.dataset.pick);
         const bx = $(`[data-box="${i}"]`, box);
-        bx.hidden = false;
+        $$('[data-box]', box).forEach((x) => { x.hidden = x !== bx; });
         const inp = $('input', bx);
-        productSearch(inp, $('.np-res', bx), (p) => { keep(); Object.assign(r.lines[i], { product: { id: String(p.id), name: p.name, sku: p.sku || p.code || '' }, how: 'manual', remember: true }); drawPdf(); });
+        $('[data-pickx]', bx).onclick = () => { bx.hidden = true; };
+        productSearch(inp, $('.np-res', bx), (p) => { keep(); Object.assign(r.lines[i], { product: { id: String(p.id), name: p.name, sku: p.sku || p.code || '' }, how: 'manual', remember: true }); drawPdf(); }, { stay: true });
         inp.focus();
+        bx.scrollIntoView({ block: 'nearest' });
       }));
     };
     // перемальовуємо список товарів — обрана точка й галочка лишаються
@@ -141,19 +144,35 @@ export function createEprPages(ctx) {
     if ($('#eoTtn', m.el)) $('#eoTtn', m.el).onclick = () => go(true);
   }
 
-  // Пошук товару LP-CRM під полем.
-  function productSearch(inp, res, pick) {
+  // Пошук товару LP-CRM під полем. stay — список лишається відкритим (окремий рядок у вікні), а не ховається після кліку повз.
+  // ↑ ↓ — вибір у списку, Enter — взяти товар.
+  function productSearch(inp, res, pick, { stay = false } = {}) {
     let t = 0;
+    let seq = 0;
     inp.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
       const q = inp.value.trim();
+      const my = ++seq;
       if (q.length < 2) { res.innerHTML = ''; return; }
       try {
         const r = await api('GET', `/api/epr/products?q=${encodeURIComponent(q)}`);
+        if (my !== seq) return; // уже шукають інше
         res.innerHTML = r.products.length ? r.products.map((p, i) => `<button type="button" data-pi="${i}"><b>${esc(p.name)}</b> <span class="muted small">ID ${esc(p.id)}${p.sku ? ` · ${esc(p.sku)}` : ''}${p.price ? ` · ${money(p.price)} грн` : ''}${p.active ? '' : ' · неактивний'}</span></button>`).join('') : '<div class="small muted" style="padding:7px 10px">Нічого не знайдено. Якщо товар новий — оновіть каталог LP-CRM.</div>';
         $$('[data-pi]', res).forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); inp.value = ''; res.innerHTML = ''; pick(r.products[Number(b.dataset.pi)]); }));
+        res.scrollTop = 0;
+        if (stay) res.scrollIntoView({ block: 'nearest' });
       } catch (e) { res.innerHTML = `<div class="small" style="padding:7px 10px;color:var(--bad)">${esc(e.message)}</div>`; }
     }, 300); };
-    inp.onblur = () => setTimeout(() => { res.innerHTML = ''; }, 150);
+    inp.onkeydown = (e) => {
+      const all = $$('[data-pi]', res);
+      const at = all.findIndex((b) => b.classList.contains('on'));
+      if (e.key === 'Enter') { e.preventDefault(); if (all.length) all[Math.max(0, at)].onmousedown(e); return; } // без списку Enter не надсилає форму
+      if (!all.length || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      e.preventDefault();
+      const next = all[Math.min(all.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)))];
+      all.forEach((b) => b.classList.toggle('on', b === next));
+      next.scrollIntoView({ block: 'nearest' });
+    };
+    if (!stay) inp.onblur = () => setTimeout(() => { res.innerHTML = ''; }, 150);
   }
 
   // ---------- список ----------
