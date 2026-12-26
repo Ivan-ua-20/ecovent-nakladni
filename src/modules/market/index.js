@@ -16,6 +16,7 @@ import { mountMarketItems } from './items.js';
 import { RZ_FAILED, RZ_CANCEL } from './rzstatus.js';
 import { mountMarketRemind, recallSql, RECALL_DAYS } from './remind.js';
 import { mountMarketInbox } from './inbox.js';
+import { mountMarketReviews, markReviewsSql, markAllReviewsSql, creditOf } from './reviews.js';
 import { siteOrders } from '../../integrations/wpshop.js';
 import { mountMarketSite, siteRow, bankTx, BANK_SQL } from './site.js';
 
@@ -36,15 +37,14 @@ const FIRST_DAYS_BY_MP = { site: 180 }; // сайт iHunt: замовлень н
 const PAGES_PER_RUN = 3;
 const OVERLAP_MS = 10 * 60e3; // беремо зміни із запасом, щоб нічого не пропустити на межі
 // Відгуки на товари Розетки: перше завантаження — усі (по кілька сторінок за запуск), далі — раз на 3 год лише нові
-// з перечитуванням останніх 7 днів (модерація, змінена оцінка). Незмінені відгуки не перезаписуються.
+// з перечитуванням останніх 30 днів (модерація, змінена оцінка). Незмінені відгуки не перезаписуються.
 const RV_PAGES_PER_RUN = 8;
 const RV_EVERY_MS = 3 * 3600e3;
-const RV_RECHECK_DAYS = 7;
+const RV_RECHECK_DAYS = 30; // модерація Розетки буває довгою — відгук не має загубитись
 const RV_DEFAULT = {
   days: 3, // через скільки днів після отримання пропонувати нагадати
   tpl: "Добрий день, {ім'я}! Дякуємо за замовлення №{замовлення} на Розетці. Як вам {товар}? Будемо дуже вдячні за чесний відгук на сторінці товару — він допоможе іншим покупцям з вибором.",
 };
-const RV_VIA = { viber: 'Viber', telegram: 'Telegram', phone: 'дзвінок', copy: 'скопійовано текст', chat: 'чат Розетки', manual: 'вручну' };
 // Розетка не пропускає в чаті посилання, телефони та інші контакти.
 const CHAT_FORBIDDEN = /(https?:\/\/|www\.|t\.me\/|viber:|@[a-z0-9_]{3,}|\b[a-z0-9-]+\.(com|ua|net|org|me|shop|store)\b|\+?\d[\d\s()-]{8,}\d)/i;
 
@@ -202,8 +202,9 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
       ...own.map((mp) => [`DELETE FROM mp_orders WHERE mp = ? AND created_at != '' AND created_at < ?
         AND created_at < COALESCE((SELECT NULLIF(s.keep_from, '') FROM mp_sync s WHERE s.mp = mp_orders.mp AND s.account_id = mp_orders.account_id), ?)`,
       [mp, borderOf(KEEP_DAYS_BY_MP[mp]), borderOf(KEEP_DAYS_BY_MP[mp])]]),
+      // відгук може належати замовленню іншого магазину — межа спільна, за найдавнішою історією
       [`DELETE FROM mp_reviews WHERE created_at != '' AND created_at < ?
-        AND created_at < COALESCE((SELECT NULLIF(s.keep_from, '') FROM mp_sync s WHERE s.mp = mp_reviews.mp AND s.account_id = mp_reviews.account_id), ?)`,
+        AND created_at < COALESCE((SELECT MIN(NULLIF(s.keep_from, '')) FROM mp_sync s WHERE s.mp = 'rozetka'), ?)`,
       [borderOf(KEEP_DAYS_BY_MP.rozetka), borderOf(KEEP_DAYS_BY_MP.rozetka)]],
     ]);
   });
@@ -215,7 +216,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
   async function saveRows(mp, accountId, rows) {
     if (!rows.length) return;
     const now = nowIso();
-    await db.batch(rows.map((r) => [
+    await db.batch([...rows.map((r) => [
       `INSERT INTO mp_orders (mp, account_id, id, number, created_at, changed_at, status, status_name, customer, phone, total, delivery, ttn, items, synced_at, search, status_group, recipient, recipient_phone,
          pay_type, pay_status, paid, pay_known, address, comment, dup_of, pay_kind, pay_ref, url)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -239,7 +240,9 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
          OR mp_orders.pay_kind IS NOT excluded.pay_kind OR mp_orders.pay_ref IS NOT excluded.pay_ref`,
       [mp, accountId, r.id, r.number, r.created_at, r.changed_at, r.status, r.status_name, r.customer, r.phone, r.total, r.delivery, r.ttn, JSON.stringify(r.items), now, searchOf(r), r.status_group || 0, r.recipient || '', r.recipient_phone || '',
         r.pay_type || '', r.pay_status || '', r.paid || 0, r.pay_known || 0, r.address || '', r.comment || '', r.dup_of || '', r.pay_kind || '', r.pay_ref || '', r.url || ''],
-    ]));
+    ]),
+    // відгук міг прийти раніше за саме замовлення — одразу ставимо позначку
+    ...(mp === 'rozetka' ? [markReviewsSql(accountId, rows.map((r) => r.id))] : [])]);
     await saveGoods(mp, accountId, rows);
   }
   // Довідник товарів магазину (mp_items): назва, артикул, offer_id, фото; перший і останній продаж.
@@ -497,9 +500,6 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
       status: String(c.status || ''), created_at: String(c.created || ''), changed_at: String(c.changed || c.created || ''),
     }));
     if (!rows.length) return 0;
-    const sub = (what) => `(SELECT ${what} FROM mp_reviews r WHERE r.mp = mp_orders.mp AND r.account_id = mp_orders.account_id AND r.order_id = mp_orders.id)`;
-    const n = sub('COUNT(*)');
-    const mk = `COALESCE(${sub('MIN(NULLIF(mark, 0))')}, 0)`;
     await db.batch([
       ...rows.map((r) => [
         `INSERT INTO mp_reviews (mp, account_id, id, order_id, goods, mark, name, text, status, created_at, changed_at, goods_id) VALUES ('rozetka', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -509,15 +509,13 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
            OR mp_reviews.order_id IS NOT excluded.order_id OR mp_reviews.goods_id IS NOT excluded.goods_id`,
         [accountId, r.id, r.order_id, r.goods, r.mark, r.name, r.text, r.status, r.created_at, r.changed_at, r.goods_id],
       ]),
-      [`UPDATE mp_orders SET review_n = ${n}, review_mark = ${mk}
-        WHERE mp = 'rozetka' AND account_id = ? AND id IN (SELECT value FROM json_each(?)) AND (review_n IS NOT ${n} OR review_mark IS NOT ${mk})`,
-      [accountId, JSON.stringify([...new Set(rows.map((r) => r.order_id))])]],
+      markReviewsSql(accountId, rows.map((r) => r.order_id)),
     ]);
     return rows.length;
   }
 
   // Кілька сторінок відгуків магазину. Перше завантаження — усі від найдавніших; далі — раз на 3 год
-  // нові з запасом у 7 днів. force — не чекати 3 год (кнопка «Оновити зараз»).
+  // нові з запасом у 30 днів. force — не чекати 3 год (кнопка «Оновити зараз»).
   async function reviewsStep(acc, { pages = RV_PAGES_PER_RUN, force = false } = {}) {
     const st = await db.get(`SELECT * FROM mp_sync WHERE mp = 'rozetka' AND account_id = ?`, [acc.id]);
     const full = !st?.rv_full;
@@ -554,7 +552,17 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     await save();
     return { saved, done, full, error };
   }
+  // Разово: звірити всі замовлення з відгуками всіх магазинів і перечитати всі відгуки з Розетки заново.
+  async function rematchOnce() {
+    if (await getSetting('mp_rv_v2', 0)) return;
+    await db.batch([
+      markAllReviewsSql(),
+      [`UPDATE mp_sync SET rv_full = 0, rv_page = 0, rv_run = '' WHERE mp = 'rozetka' AND COALESCE(rv_error, '') = ''`, []],
+      [`INSERT INTO settings (key, value) VALUES ('mp_rv_v2', '1') ON CONFLICT(key) DO UPDATE SET value = '1'`, []],
+    ]);
+  }
   async function reviewsAll() {
+    await rematchOnce();
     const shops = ((await shopsOf()).rozetka || []).filter((a) => a.active);
     const out = { shops: 0, saved: 0, errors: 0 };
     for (const acc of shops) {
@@ -849,6 +857,9 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     if (rv === 'none') { where.push(`${SUCCESS_SQL} AND review_n = 0`); params.push(okIds); }
     if (rv === 'asked') where.push(`asked_at != '' AND review_n = 0`);
     if (rv === 'has') where.push('review_n > 0');
+    // хто з менеджерів нагадував про відгук (будь-коли, не лише останній)
+    const asker = rz ? String(c.req.query('asker') || '').slice(0, 80) : '';
+    if (asker) { where.push('id IN (SELECT order_id FROM mp_review_asks a WHERE a.by_name = ? AND a.account_id = mp_orders.account_id)'); params.push(asker); }
     const status = c.req.query('status') || '';
     if (status) { where.push('status = ?'); params.push(status); }
     // групи Розетки (Нові, В обробці, Потрібно зателефонувати…) і хто скасував
@@ -899,7 +910,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     let bankN = null;
     let dupsN = 0;
     let recallN = 0;
-    const [rows, statusRows, total, rvStats, rvBy] = await Promise.all([
+    const [rows, statusRows, total, rvStats, askers] = await Promise.all([
       db.all(`SELECT *, ${rz ? SUCCESS_SQL : '0'} AS ok FROM mp_orders WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 301 OFFSET ?`, [...(rz ? [okIds] : []), ...params, offset]),
       db.all(`SELECT status, status_group, ttn != '' AS has_ttn, MAX(status_name) AS status_name, COUNT(*) AS n FROM mp_orders WHERE ${base.join(' AND ')} GROUP BY status, status_group, ttn != '' ORDER BY n DESC`, baseParams),
       db.get(`SELECT COUNT(*) AS n, SUM(total) AS sum FROM mp_orders WHERE ${where.join(' AND ')}`, params),
@@ -907,7 +918,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
       rz ? db.get(`SELECT SUM(ok) AS done, SUM(ok AND review_n > 0) AS reviewed, SUM(ok AND review_n = 0 AND asked_at = '' AND changed_at <= ?) AS toask,
           SUM(asked_at != '') AS asked, SUM(asked_at != '' AND review_n > 0) AS asked_reviewed
         FROM (SELECT ${SUCCESS_SQL} AS ok, review_n, asked_at, changed_at FROM mp_orders WHERE ${base.join(' AND ')})`, [border, okIds, ...baseParams]) : null,
-      rz ? db.all(`SELECT asked_by AS who, COUNT(*) AS n, SUM(review_n > 0) AS reviewed FROM mp_orders WHERE ${base.join(' AND ')} AND asked_at != '' GROUP BY asked_by ORDER BY n DESC`, baseParams) : [],
+      rz ? db.all(`SELECT DISTINCT by_name FROM mp_review_asks WHERE by_name != '' ORDER BY by_name`) : [],
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base.join(' AND ')} AND ${CALL_SQL}`, [...baseParams, ...callParams()]) : null,
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base.join(' AND ')} AND ${DUPS_SQL}`, baseParams) : null,
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base.join(' AND ')} AND ${RECALL_SQL}`, [...baseParams, recallSince]) : null,
@@ -934,8 +945,15 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     // відгуки замовлень на екрані — щоб показати, на які саме товари і хто вже залишив
     const shown = rows.slice(0, 300);
     const revs = rz && shown.some((r) => r.review_n > 0) ? await db.all(
-      `SELECT account_id, order_id, goods_id, goods, mark, name, created_at FROM mp_reviews WHERE mp = 'rozetka' AND order_id IN (SELECT value FROM json_each(?)) ORDER BY created_at`,
+      `SELECT id, order_id, goods_id, MAX(goods) AS goods, mark, name, created_at FROM mp_reviews WHERE mp = 'rozetka' AND order_id IN (SELECT value FROM json_each(?)) GROUP BY id ORDER BY created_at`,
       [JSON.stringify(shown.filter((r) => r.review_n > 0).map((r) => r.id))]) : [];
+    // усі нагадування цих замовлень; got — після якого з них прийшов відгук
+    const asks = rz ? await reviews.asksOf(shown.filter((r) => r.asked_at).map((r) => r.id)) : [];
+    const asksFor = (r) => {
+      const own = asks.filter((a) => a.account_id === r.account_id && a.order_id === r.id);
+      const won = new Set(revs.filter((v) => v.order_id === r.id).map((v) => creditOf(own, v.created_at)?.id));
+      return own.map((a) => ({ id: a.id, at: a.at, who: a.by_name, via: a.via, tpl: a.tpl, person: a.person, got: won.has(a.id) }));
+    };
     // інші замовлення тих самих покупців (не скасовані, ±14 днів) — можливі дублі; лише для замовлень за останні 60 днів
     const dupsOf = new Map();
     if (rz && shown.length) {
@@ -966,7 +984,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
         ...(tel ? { calls: tel.get(`${r.account_id}:${r.id}`) || null } : {}),
         ...(rz ? { dups: dupsOf.get(`${r.account_id}:${r.id}`) || [] } : {}),
         items: (() => { try { return JSON.parse(r.items || '[]'); } catch { return []; } })(),
-        ...(rz ? { reviews: revs.filter((v) => v.account_id === r.account_id && v.order_id === r.id).map(({ account_id: _a, order_id: _o, ...v }) => v) } : {}),
+        ...(rz ? { reviews: revs.filter((v) => v.order_id === r.id).map(({ id: _i, order_id: _o, ...v }) => v), asks: asksFor(r) } : {}),
       })),
       more: rows.length > 300,
       total: { n: total?.n || 0, sum: Math.round((total?.sum || 0) * 100) / 100 },
@@ -976,7 +994,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
       ...(bankN ? { bank: { all: bankN.n || 0, no: bankN.no || 0, check: bankN.chk || 0, ok: bankN.ok || 0 } } : {}),
       ...(contactN ? { contact: { all: contactN.n || 0, none: contactN.none || 0, call: contactN.cl || 0, chat: contactN.ch || 0 } } : {}),
       ...(crmN ? { crm: { all: crmN.n || 0, no: crmN.no || 0, yes: (crmN.n || 0) - (crmN.no || 0) } } : {}),
-      ...(rz ? { reviews: { days: rvs.days, stats: Object.fromEntries(Object.entries(rvStats || {}).map(([k, v]) => [k, v || 0])), by: rvBy } } : {}),
+      ...(rz ? { reviews: { days: rvs.days, stats: Object.fromEntries(Object.entries(rvStats || {}).map(([k, v]) => [k, v || 0])), askers: askers.map((x) => x.by_name) } } : {}),
     });
   });
 
@@ -990,7 +1008,7 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     const b = await c.req.json().catch(() => ({}));
     const days = Number(b.days);
     if (!Number.isInteger(days) || days < 0 || days > 60) throw fail(400, 'Кількість днів — від 0 до 60.');
-    const tpl = String(b.tpl || '').trim();
+    const tpl = b.tpl === undefined ? (await rvSettings()).tpl : String(b.tpl || '').trim();
     if (!tpl || tpl.length > 1000) throw fail(400, 'Текст повідомлення — від 1 до 1000 символів.');
     await putSetting('mp_review', { days, tpl });
     return c.json({ days, tpl });
@@ -1018,26 +1036,6 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
   mountMarketCrm(app, { ev, db, fetchFn, services, onCron, onCleanup, orderOf, items, shopsOf, payInfo });
   mountMarketRemind(app, { done, db, services, onCron, shopsOf, kyivDT, failed: RZ_FAILED, orderOf, shared, clock: shared.clock });
   const site = mountMarketSite(app, { db, services, onCron, done, orderOf });
-  const markAsked = async (o, user, via) => {
-    const at = nowIso();
-    const by = String(user?.name || user?.login || '').slice(0, 80);
-    await db.run(`UPDATE mp_orders SET asked_at = ?, asked_by = ?, asked_via = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [at, by, via, o.account_id, o.id]);
-    return { asked_at: at, asked_by: by, asked_via: via };
-  };
-  // Менеджер нагадав (Viber, Telegram, дзвінок, скопіював текст, вручну) або скасував позначку (undo).
-  app.post('/api/mp/review/ask', async (c) => {
-    need(c, 'market.edit');
-    const b = await c.req.json().catch(() => ({}));
-    const o = await rzOrderOf(b, c);
-    if (b.undo) {
-      await db.run(`UPDATE mp_orders SET asked_at = '', asked_by = '', asked_via = '' WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [o.account_id, o.id]);
-      await done(c, o, 'review', 'знято позначку «нагадано про відгук»');
-      return c.json({ asked_at: '', asked_by: '', asked_via: '' });
-    }
-    if (!RV_VIA[b.via] || b.via === 'chat') throw fail(400, 'Невідомий спосіб.');
-    await done(c, o, 'review', `нагадано про відгук: ${RV_VIA[b.via]}`);
-    return c.json(await markAsked(o, c.get('user'), b.via));
-  });
   // Повідомлення покупцю в чат замовлення на Розетці (без посилань і контактів — інакше модерація заблокує).
   app.post('/api/mp/review/chat', async (c) => {
     need(c, 'market.edit');
@@ -1052,8 +1050,12 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
     await rzAct(c, acc, (t) => rzSendMessage(fetchFn, t, { chatId: chat.id, receiverId: chat.userId, body: text }));
     await db.run(`UPDATE mp_orders SET chat_at = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [kyivDTms(Date.now()), o.account_id, o.id]);
     await done(c, o, 'msg', `повідомлення покупцю в чат Розетки: ${text.slice(0, 200)}`);
-    return c.json(await markAsked(o, c.get('user'), 'chat'));
+    return c.json(await reviews.markAsked(o, c.get('user'), 'chat', { tpl: b.tpl || '' }));
   });
+
+  // Нагадування, шаблони, статистика, завантаження замовлень з файлу — reviews.js
+  const reviews = mountMarketReviews(app, { db, done, kyivDT, rzOrderOf, rvSettings, saveRows, accOf: (...a) => accOf(...a),
+    keepDefault: () => addDaysStr(kyivDay(), -KEEP_DAYS_BY_MP.rozetka), spend: async (n) => { const b = await histBudget(); await histSpend(b.day, b.used + n); } });
 
   // Діагностика (адміністратор): «сире» замовлення з кабінету Розетки — подивитись, які поля віддає API (оплата тощо).
   app.get('/api/mp/rz/raw/:account/:id', async (c) => {

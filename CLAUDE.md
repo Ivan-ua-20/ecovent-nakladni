@@ -174,6 +174,7 @@ for t in tests/*.test.mjs; do node --no-warnings "$t" || break; done   # усі 
 | Товари маркетплейсів ↔ товари LP-CRM (довідник, правила прив'язки) | `src/modules/market/items.js`, словник LP-CRM — `src/modules/catalog/index.js` |
 | «Історія»: журнал дій із замовленнями. Нова дія із замовленням у будь-якому модулі — обов'язково `services.activity.log(c, {...})` | `src/modules/activity/index.js`, перенесення з інших журналів — `sync.js` |
 | Вікна «Підтвердіть товари» / «Перевірте, що піде в LP-CRM», «Маркетплейси → Налаштування» | `public/pages/mpcrm.js`, сервер — `src/modules/market/crm.js` |
+| «Відгуки»: нагадування покупцям (журнал `mp_review_asks`), шаблони, статистика по менеджерах, завантаження успішних замовлень з Excel. Відгук шукаємо за номером замовлення в усіх магазинах Розетки | `src/modules/market/reviews.js`, сторінка — `public/pages/mpreviews.js` |
 | «Покупці»: переписка й відгуки Розетки, поради ШІ (черга й чернетки через конектор) | `src/modules/market/inbox.js`, сторінка — `public/pages/mpinbox.js` |
 | B2B: закупівлі, рахунки, Telegram | `src/modules/b2b/orders.js`, `edits.js`, `tgdocs.js` |
 | B2B «Новини» (статті, файли D1/R2, Telegram-групи партнерів) | `src/modules/b2b/news.js`, сторінки — `public/pages/b2b-news.js` |

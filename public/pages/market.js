@@ -7,20 +7,12 @@ import { $, $$, main, api, toast, modal, confirmDanger, fmtDateTime, todayKyiv, 
 import { crmCreateFlow } from './mpcrm.js';
 import { createTtn } from './mpttn.js';
 import { rzMe, rzWho, wireRzWho } from './rzme.js';
+import { VIA, intlPhone, copyText } from './mpreviews.js';
 
 const uah = (n) => `${Number(n || 0).toLocaleString('uk-UA', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ₴`;
 const dt = (s) => String(s || '').slice(0, 16).replace(/^(\d{4})-(\d{2})-(\d{2})/, '$3.$2.$1');
 const dDay = (s) => String(s || '').slice(0, 10).split('-').reverse().join('.');
 const addDays = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
-// Телефон покупця → +380XXXXXXXXX (для Viber, Telegram і дзвінка).
-const intlPhone = (p) => {
-  const d = String(p || '').replace(/\D/g, '');
-  if (!d) return '';
-  if (d.length === 10 && d.startsWith('0')) return `+38${d}`;
-  if (d.length === 9) return `+380${d}`;
-  return `+${d}`;
-};
-const firstName = (full) => { const w = String(full || '').trim().split(/\s+/); return w.length > 1 ? w[1] : w[0] || ''; }; // «Прізвище Ім'я»
 const mmss = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 // Дзвінок Binotel: коли, вхідний/вихідний, розмова чи без відповіді, хто з менеджерів.
 const callLine = (x) => `${dt(x.at)} · ${x.dir === 'in' ? 'вхідний' : 'вихідний'} · ${x.disp === 'ANSWER' && x.billsec ? `розмова ${mmss(x.billsec)}` : 'без відповіді'}${x.who ? ` · ${x.who}` : ''}`;
@@ -113,20 +105,8 @@ const stColor = (o) => {
   if (['61', '80'].includes(s) || o.ttn) return '#7C3AED';
   return '#2F6FED';
 };
-const VIA = { viber: 'Viber', telegram: 'Telegram', phone: 'дзвінок', copy: 'текст', chat: 'чат Розетки', manual: 'вручну' };
-async function copyText(text) {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* немає доступу до буфера — старий спосіб */ }
-  const ta = document.createElement('textarea');
-  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-  document.body.append(ta); ta.select();
-  let ok = false;
-  try { ok = document.execCommand('copy'); } catch { /* */ }
-  ta.remove();
-  return ok;
-}
-
-export function createMarketPages({ can }) {
-  const state = { status: '', q: '', from: '', to: '', rv: '', grp: '', cancel: '', sel: '', crm: '', contact: '', bank: '' };
+export function createMarketPages({ can, reviews }) {
+  const state = { status: '', q: '', from: '', to: '', rv: '', grp: '', cancel: '', sel: '', crm: '', contact: '', bank: '', asker: '' };
   const picked = new Set(); // вибрані «Нові» для групового переведення в обробку
   // Бічна панель: згорнуті групи і вузький режим — пам'ятаємо в цьому браузері.
   const pref = {
@@ -140,13 +120,13 @@ export function createMarketPages({ can }) {
 
   async function viewMarket(mp, account = '') {
     // за замовчуванням — останні 30 днів (історія Розетки — десятки тисяч замовлень, «Увесь час» — кнопкою)
-    if (mp !== lastMp) { Object.assign(state, { status: '', q: '', from: addDays(todayKyiv(), -30), to: '', rv: '', grp: '', cancel: '', sel: '', crm: '', contact: '', bank: '' }); lastMp = mp; }
+    if (mp !== lastMp) { Object.assign(state, { status: '', q: '', from: addDays(todayKyiv(), -30), to: '', rv: '', grp: '', cancel: '', sel: '', crm: '', contact: '', bank: '', asker: '' }); lastMp = mp; }
     pump++;
     const rz = mp === 'rozetka';
     const site = mp === 'site';
     const tels = rz || site; // дзвінки Binotel і позначка «Подзвонив»
     const contacts = site ? SITE_CONTACTS : CONTACTS;
-    const [all, rvSet] = await Promise.all([api('GET', '/api/mp/shops'), rz ? api('GET', '/api/mp/review/settings') : null]);
+    const all = await api('GET', '/api/mp/shops');
     const m = all.find((x) => x.key === mp);
     const shops = m.shops;
     const acc = shops.find((s) => String(s.id) === String(account)) || null;
@@ -187,7 +167,7 @@ export function createMarketPages({ can }) {
           ${shops.map((s) => `<a class="chip ${acc?.id === s.id ? 'on' : ''}" href="#/${route}/${s.id}" title="${esc(syncInfo(s))} · замовлень у базі за весь час">${esc(s.name)} · ${s.orders}${s.error ? ' ⚠️' : ''}</a>`).join('')}
         </nav>
         <span class="small muted">${acc ? syncInfo(acc) : 'оновлюється само кожні кілька хвилин'}</span>
-        ${rz ? '<a class="btn sm" href="#/mpset" title="Передача в LP-CRM, товари, ранкове нагадування, LP-CRM магазинів">⚙ Налаштування</a>' : ''}${acc && can('api') ? '<button class="btn sm" id="mpRename">Перейменувати</button>' : ''}${acc && can('market.edit') ? `<button class="btn sm" id="mpSync" ${acc.active ? '' : 'disabled'}>Оновити зараз</button>` : ''}
+        ${rz ? '<a class="btn sm" href="#/mpset" title="Передача в LP-CRM, товари, ранкове нагадування, LP-CRM магазинів">⚙ Налаштування</a>' : ''}${rz && acc && can('api') ? '<button class="btn sm" id="mpImport" title="Додати відсутні успішні замовлення з файлу кабінету Розетки">Завантажити з Excel</button>' : ''}${acc && can('api') ? '<button class="btn sm" id="mpRename">Перейменувати</button>' : ''}${acc && can('market.edit') ? `<button class="btn sm" id="mpSync" ${acc.active ? '' : 'disabled'}>Оновити зараз</button>` : ''}
       </div>
       ${(acc ? [acc] : shops).filter((s) => s.error).map((s) => `<div class="alert warn small" style="margin-bottom:10px">⚠️ «${esc(s.name)}»: не вдалося оновити${s.error_at ? ` (${esc(fmtDateTime(s.error_at))})` : ''} — ${esc(s.error)}</div>`).join('')}
       ${(acc ? [acc] : shops).filter((s) => s.active).map(hist).join('')}
@@ -211,7 +191,10 @@ export function createMarketPages({ can }) {
             ${[['', 'Усі'], ['no', 'Не в LP-CRM'], ['yes', 'У LP-CRM']].map(([k, t]) => `<button class="chip ${state.crm === k ? 'on' : ''}" data-crmf="${k}">${t}<span data-crmn="${k}"></span></button>`).join('')}
             ${can('market.edit') ? '<button class="btn sm" id="mpCrmFind" title="Знайти в LP-CRM замовлення, внесені туди не через сервіс (вручну), за обраний період: точні збіги прив\'язуються одразу, схожі за телефоном — пропозиції. Статуси LP-CRM: від «Новый» до «Завершено», а також відмови на пошті й повернення на склад">Знайти в LP-CRM…</button>' : ''}</div>` : ''}
           ${rz ? `<div id="mpRvBox"><div class="f-chips" style="align-items:center"><span class="small muted">Відгуки:</span><span id="mpRv" class="f-chips"></span>
-            ${can('api') ? '<button class="btn sm" id="mpRvSet">Текст нагадування</button>' : ''}</div><div id="mpRvStats" class="small muted"></div></div>` : ''}
+            <label class="small muted">Рік <select id="mpRvYear" class="mp3-rvsel"><option value="">—</option>${Array.from({ length: Number(todayKyiv().slice(0, 4)) - 2018 }, (_, i) => Number(todayKyiv().slice(0, 4)) - i).map((y) => `<option>${y}</option>`).join('')}</select></label>
+            <label class="small muted">Хто нагадував <select id="mpAsker" class="mp3-rvsel"><option value="">усі</option></select></label>
+            <a class="btn sm" href="#/mpreviews">Статистика</a><a class="btn sm" href="#/mpreviews/tpl">Шаблони</a>
+            </div><div id="mpRvStats" class="small muted"></div></div>` : ''}
           ${site ? `<div class="f-chips" id="mpBank" style="align-items:center"><span class="small muted">Оплата в банку:</span>
             ${BANKS.map(([k, t, tip]) => `<button class="chip ${state.bank === k ? 'on' : ''}" data-bank="${k}" title="${esc(tip)}">${t}<span data-bankn="${k}"></span></button>`).join('')}<span class="small muted" id="mpOdbOff"></span></div>` : ''}
           ${tels ? `<div class="mp3-contact"><div class="f-chips" id="mpContact" style="align-items:center"><span class="small muted">📞 Контакт з покупцем:</span>
@@ -244,12 +227,13 @@ export function createMarketPages({ can }) {
       byKey.set(`${o.account_id}:${o.id}`, o);
       const ri = revInfo(o);
       const twoNote = ri.two && o.review_n < 2 ? '<div class="muted" title="Замовник і отримувач — різні люди: відгук може залишити кожен">👥 можна 2 відгуки</div>' : '';
-      const asked = o.asked_at ? `<div class="muted">нагадав ${esc(dDay(o.asked_at.slice(0, 10)))}${o.asked_by ? ` · ${esc(o.asked_by)}` : ''}${o.asked_via ? ` · ${esc(VIA[o.asked_via] || o.asked_via)}` : ''}</div>` : '';
+      // усі нагадування: хто, коли, куди; після якого прийшов відгук
+      const asked = (o.asks || []).slice(-3).map((a) => `<div class="muted" title="${esc(a.tpl ? `Шаблон «${a.tpl}»` : '')}">нагадав ${esc(dDay(a.at))}${a.who ? ` · ${esc(a.who)}` : ''} · ${esc(VIA[a.via] || a.via)}${a.got ? ' <b class="ok-t">→ відгук</b>' : ''}</div>`).join('');
       if (o.review_n > 0) {
         const tip = (o.reviews || []).map((v) => `★${v.mark || '—'} ${v.goods}${v.name ? ` — ${v.name}` : ''}`).join('\n');
         const part = ri.total > 1 ? `<div class="${ri.doneN < ri.total ? '' : 'muted'}">товарів з відгуком: ${ri.doneN} з ${ri.total}</div>` : '';
         const more = o.ok && (ri.doneN < ri.total || (ri.two && o.review_n < 2));
-        return `<span class="badge ok" title="${esc(tip)}">✓ відгук${o.review_mark ? ` ★${o.review_mark}` : ''}</span>${o.review_n > 1 ? ` <span class="muted">×${o.review_n}</span>` : ''}${part}${twoNote}${more && can('market.edit') ? `${asked}<button class="btn sm" data-rvask="${esc(o.account_id)}:${esc(o.id)}">Нагадати ще</button>` : ''}`;
+        return `<span class="badge ok" title="${esc(tip)}">✓ відгук${o.review_mark ? ` ★${o.review_mark}` : ''}</span>${o.review_n > 1 ? ` <span class="muted">×${o.review_n}</span>` : ''}${part}${twoNote}${asked}${more && can('market.edit') ? `<button class="btn sm" data-rvask="${esc(o.account_id)}:${esc(o.id)}">Нагадати ще</button>` : ''}`;
       }
       if (!o.ok) return asked || '<span class="muted">—</span>';
       if (!can('market.edit')) return `<span class="muted">без відгуку</span>${twoNote}${asked}`;
@@ -349,7 +333,7 @@ export function createMarketPages({ can }) {
     const load = async (more = false) => {
       offset = more ? offset + 300 : 0;
       const qs = new URLSearchParams({ mp, offset: String(offset), ...(acc ? { account: acc.id } : {}), ...(state.status ? { status: state.status } : {}),
-        ...(state.q ? { q: state.q } : {}), ...(state.from ? { from: state.from } : {}), ...(state.to ? { to: state.to } : {}), ...(state.rv ? { rv: state.rv } : {}),
+        ...(state.q ? { q: state.q } : {}), ...(state.from ? { from: state.from } : {}), ...(state.to ? { to: state.to } : {}), ...(state.rv ? { rv: state.rv } : {}), ...(state.asker ? { asker: state.asker } : {}),
         ...(state.grp ? { grp: state.grp } : {}), ...(state.cancel ? { cancel: state.cancel } : {}), ...(state.crm ? { crm: state.crm } : {}), ...(state.contact ? { contact: state.contact } : {}), ...(state.bank ? { bank: state.bank } : {}) });
       const d = await api('GET', `/api/mp/orders?${qs}`);
       renderNav(d);
@@ -368,8 +352,19 @@ export function createMarketPages({ can }) {
         const chips = [['', 'Усі'], ['ask', `Можна нагадати · ${s.toask}`], ['none', `Без відгуку · ${s.done - s.reviewed}`], ['asked', `Нагадали, чекаємо · ${s.asked - s.asked_reviewed}`], ['has', `З відгуком · ${s.reviewed}`]];
         $('#mpRv').innerHTML = chips.map(([k, t]) => `<button class="chip ${state.rv === k ? 'on' : ''}" data-rv="${k}" ${k === 'ask' ? `title="Виконані замовлення без відгуку, отримані щонайменше ${d.reviews.days} дн. тому, яким ще не нагадували"` : ''}>${esc(t)}</button>`).join('');
         $$('[data-rv]').forEach((b) => (b.onclick = () => { state.rv = b.dataset.rv; load(); }));
-        $('#mpRvStats').innerHTML = s.done ? `Виконано ${s.done} замовлень · з відгуком на товар <b>${s.reviewed}</b> (${pct}%) · нагадали ${s.asked}, з них залишили відгук <b>${s.asked_reviewed}</b>${
-          d.reviews.by.length ? ` · ${d.reviews.by.map((m) => `${esc(m.who || 'без імені')}: ${m.n} (відгуків ${m.reviewed})`).join(', ')}` : ''}` : '';
+        $('#mpRvStats').innerHTML = s.done ? `Виконано ${s.done} замовлень · з відгуком на товар <b>${s.reviewed}</b> (${pct}%) · нагадали ${s.asked}` : '';
+        const askers = [...new Set([...(d.reviews.askers || []), ...(state.asker ? [state.asker] : [])])];
+        $('#mpAsker').innerHTML = `<option value="">усі</option>${askers.map((n) => `<option ${n === state.asker ? 'selected' : ''}>${esc(n)}</option>`).join('')}`;
+        $('#mpAsker').onchange = (e) => { state.asker = e.target.value; load(); };
+        const y = state.from.slice(0, 4);
+        $('#mpRvYear').value = state.from === `${y}-01-01` && state.to === `${y}-12-31` ? y : '';
+        $('#mpRvYear').onchange = (e) => {
+          const v = e.target.value;
+          if (!v) return;
+          state.from = `${v}-01-01`; state.to = `${v}-12-31`;
+          $('#mpFrom').value = state.from; $('#mpTo').value = state.to;
+          load();
+        };
       }
       // лічильники фільтрів «Контакт з покупцем» і LP-CRM — за обраний період (за «увесь час» не рахуємо)
       const setN = (attr, m) => $$(`[${attr}]`).forEach((el) => { const v = m?.[el.getAttribute(attr)]; el.textContent = v === undefined ? '' : ` · ${v}`; });
@@ -390,7 +385,8 @@ export function createMarketPages({ can }) {
         $('#mpList').insertAdjacentHTML('beforeend', moreBtn);
       } else {
         $('#mpList').innerHTML = d.rows.length ? `${listHtml(d.rows)}${moreBtn}`
-          : `<div class="mp-empty">${state.q || state.status || state.from || state.to || state.rv ? 'Нічого не знайдено.' : 'Замовлень ще немає — вони з\'являться після першого оновлення (кілька хвилин).'}</div>`;
+          : `<div class="mp-empty">${state.q || state.status || state.from || state.to || state.rv || state.asker ? 'Нічого не знайдено.' : 'Замовлень ще немає — вони з\'являться після першого оновлення (кілька хвилин).'}${state.from || state.to ? `<div style="margin-top:10px"><button class="btn" id="mpAllTime">Показати за весь час</button></div>` : ''}</div>`;
+        if ($('#mpAllTime')) $('#mpAllTime').onclick = () => { state.from = ''; state.to = ''; $('#mpFrom').value = ''; $('#mpTo').value = ''; load(); };
       }
       if ($('#mpMore')) $('#mpMore').onclick = () => load(true);
       if (!more) bindAsk();
@@ -421,8 +417,8 @@ export function createMarketPages({ can }) {
       $$('[data-nav]', nav).forEach((b) => (b.onclick = () => {
         const k = b.dataset.nav;
         if (!rz) state.status = k;
-        else if (k === 'rv-ask') Object.assign(state, { grp: 'success', rv: 'ask', status: '', cancel: '' });
-        else Object.assign(state, { grp: k, status: '', cancel: '', rv: '' });
+        else if (k === 'rv-ask') Object.assign(state, { grp: 'success', rv: 'ask', status: '', cancel: '', asker: '' });
+        else Object.assign(state, { grp: k, status: '', cancel: '', rv: '', asker: '' });
         picked.clear();
         load();
       }));
@@ -751,77 +747,7 @@ export function createMarketPages({ can }) {
     function bindAsk() {
       $$('[data-rvask]').forEach((b) => (b.onclick = () => askModal(byKey.get(b.dataset.rvask))));
     }
-    const fillTpl = (o) => String(rvSet?.tpl || '')
-      .replaceAll("{ім'я}", firstName(o.customer)).replaceAll('{імʼя}', firstName(o.customer))
-      .replaceAll('{товар}', String((revInfo(o).items.find((_, i) => !revInfo(o).done[i]) || o.items[0])?.name || 'товар').slice(0, 90)).replaceAll('{замовлення}', o.number).replaceAll('{магазин}', name.get(o.account_id) || '')
-      .replace(/ ,/g, ',').replace(/\s{2,}/g, ' ');
-    function askModal(o) {
-      if (!o) return;
-      const ri = revInfo(o);
-      // замовник і (якщо інша людина) отримувач — кожному свої кнопки
-      const people = [{ role: 'Замовник', name: o.customer, phone: o.phone }, ...(o.recipient ? [{ role: 'Отримувач', name: o.recipient, phone: o.recipient_phone }] : [])];
-      const personHtml = (p, i) => {
-        const ph = intlPhone(p.phone);
-        const d = ph.replace(/\D/g, '');
-        return `<div style="margin:6px 0"><span class="small muted">${p.role}:</span> <b>${esc(p.name || '—')}</b>${ph ? ` · ${esc(ph)}` : ''}
-          <div class="btn-row" style="flex-wrap:wrap;margin-top:4px">${ph ? `<a class="btn sm" data-via="viber" data-p="${i}" href="viber://chat?number=%2B${d}">Viber</a>
-          <a class="btn sm" data-via="telegram" data-p="${i}" href="https://t.me/+${d}" target="_blank" rel="noopener">Telegram</a>
-          <a class="btn sm" data-via="phone" data-p="${i}" href="tel:${esc(ph)}">Подзвонити</a>` : '<span class="small muted">телефону немає</span>'}</div></div>`;
-      };
-      const md = modal(`Нагадати про відгук · №${o.number}`, `
-        <div class="small" style="margin-bottom:8px">
-          <div class="muted">${esc(o.status_name || '')} · ${esc(dt(o.changed_at))}</div>
-          <div style="margin:4px 0">${ri.items.map((it, i) => `${ri.done[i] ? '✅' : '▫️'} ${esc(it.name)}`).join('<br>') || '—'}</div>
-          ${ri.items.length > 1 ? '<div class="muted">✅ — на цей товар відгук уже є; відгук можна залишити на кожен товар.</div>' : ''}
-          ${o.recipient ? '<div class="muted">👥 Замовник і отримувач — різні люди: відгук може залишити кожен.</div>' : ''}
-          ${people.map(personHtml).join('')}</div>
-        <label class="f"><span>Повідомлення (можна змінити)</span><textarea id="rvText" rows="6" style="width:100%">${esc(fillTpl(o))}</textarea></label>
-        <div class="small muted" style="margin:4px 0 10px">Viber і Telegram відкриють чат — текст уже буде скопійовано (з ім'ям того, кому пишете), лишиться вставити. У чат Розетки (його бачить замовник) — без посилань і телефонів.</div>
-        <div class="btn-row" style="flex-wrap:wrap">
-          <button class="btn" data-via="copy">Скопіювати текст</button>
-          <button class="btn" id="rvChat">Надіслати в чат Розетки</button>
-        </div><div id="rvWho" style="margin-top:6px"></div>`,
-      { footer: `${o.asked_at ? '<button class="btn" id="rvUndo">Зняти позначку</button>' : ''}<button class="btn" id="rvManual">Нагадав іншим способом</button><button class="btn primary" data-close>Готово</button>` });
-      rzWho(o.account_id).then((h) => { if ($('#rvWho', md.el)) { $('#rvWho', md.el).innerHTML = h; wireRzWho(md.el); } });
-      const text = () => $('#rvText', md.el).value.trim();
-      const mark = async (via) => {
-        try { Object.assign(o, await api('POST', '/api/mp/review/ask', { account: o.account_id, id: o.id, via })); toast(`Позначено: нагадав (${VIA[via]})`); load(); }
-        catch (er) { toast(er.message, true); }
-      };
-      // текст для отримувача — з його ім'ям замість імені замовника
-      const textFor = (i) => {
-        const t = text();
-        const was = firstName(o.customer);
-        const now = firstName(people[Number(i) || 0]?.name);
-        return was && now && was !== now ? t.split(was).join(now) : t;
-      };
-      $$('[data-via]', md.el).forEach((b) => (b.onclick = async () => {
-        if (b.dataset.via !== 'phone') await copyText(textFor(b.dataset.p));
-        mark(b.dataset.via); // посилання відкривається саме (href)
-      }));
-      $('#rvManual', md.el).onclick = async () => { await mark('manual'); md.close(); };
-      if ($('#rvUndo', md.el)) $('#rvUndo', md.el).onclick = async () => {
-        try { await api('POST', '/api/mp/review/ask', { account: o.account_id, id: o.id, undo: true }); md.close(); load(); } catch (er) { toast(er.message, true); }
-      };
-      $('#rvChat', md.el).onclick = async (e) => {
-        const b = e.currentTarget;
-        b.disabled = true; b.innerHTML = '<span class="spinner"></span> Надсилаю…';
-        try { await api('POST', '/api/mp/review/chat', { account: o.account_id, id: o.id, text: text() }); toast('Надіслано в чат Розетки'); md.close(); load(); }
-        catch (er) { toast(er.message, true); b.disabled = false; b.textContent = 'Надіслати в чат Розетки'; }
-      };
-    }
-    if ($('#mpRvSet')) $('#mpRvSet').onclick = () => {
-      const md = modal('Нагадування про відгук', `<form id="rvSetF" class="form-stack">
-        <label class="f"><span>Пропонувати нагадати через (днів після отримання)</span><input name="days" type="number" min="0" max="60" value="${esc(rvSet.days)}" required></label>
-        <label class="f"><span>Текст повідомлення. Підставляються: {ім'я}, {товар}, {замовлення}, {магазин}</span><textarea name="tpl" rows="6" required>${esc(rvSet.tpl)}</textarea></label>
-        <div class="small muted">Для чату Розетки — без посилань, телефонів і реклами. Просимо саме чесний відгук: за накручені відгуки Розетка накладає санкції.</div></form>`,
-      { footer: '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="rvSetSave">Зберегти</button>' });
-      $('#rvSetSave', md.el).onclick = async () => {
-        const f = $('#rvSetF', md.el);
-        try { Object.assign(rvSet, await api('PUT', '/api/mp/review/settings', { days: Number(f.days.value), tpl: f.tpl.value })); md.close(); toast('Збережено'); load(); }
-        catch (er) { toast(er.message, true); }
-      };
-    };
+    const askModal = (o) => o && reviews.askModal(o, { ri: revInfo(o), shop: name.get(o.account_id) || '', shopError: shops.find((s) => s.id === o.account_id)?.error || '', reload: () => load() });
     let t = 0;
     $('#mpQ').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { state.q = e.target.value.trim(); load(); }, 300); };
     if ($('#mpRvSel')) $('#mpRvSel').onchange = (e) => { state.rv = e.target.value; load(); };
@@ -839,6 +765,7 @@ export function createMarketPages({ can }) {
       try { const r = await api('POST', '/api/mp/sync', { mp, account: acc.id }); toast(`Оновлено: ${r.saved} замовлень${r.more ? ' — решту довантажить автоматично' : ''}`); viewMarket(mp, acc.id); }
       catch (er) { toast(er.message, true); b.disabled = false; b.textContent = 'Оновити зараз'; }
     };
+    if ($('#mpImport')) $('#mpImport').onclick = () => reviews.importModal(acc, () => { Object.assign(state, { from: '', to: '', grp: 'success' }); viewMarket(mp, acc.id); });
     if ($('#mpRename')) $('#mpRename').onclick = () => {
       const md = modal(`Перейменувати «${acc.name}»`, `<form id="mpRn" class="form-stack"><label class="f"><span>Назва магазину (так само зміниться в налаштуваннях доставки)</span><input name="name" value="${esc(acc.name)}" required autocomplete="off"></label></form>`,
         { footer: '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="mpRnSave">Зберегти</button>' });

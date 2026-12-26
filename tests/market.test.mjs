@@ -229,13 +229,13 @@ assert.deepEqual({ ...(await db.get(`SELECT goods, goods_id FROM mp_reviews WHER
 rvCalls.length = 0;
 r = await runRv();
 assert.ok(r.result.skipped && !rvCalls.length, 'наступні 3 год — без запитів');
-// через 3 год — лише нові (з запасом у 7 днів від минулого проходу), найновіші першими
+// через 3 год — лише нові (з запасом у 30 днів від минулого проходу), найновіші першими
 const rvAt = new Date(Date.now() - 4 * 3600e3).toISOString();
 await db.run(`UPDATE mp_sync SET rv_at = ? WHERE mp = 'rozetka' AND account_id = 1`, [rvAt]);
 REVIEWS.push({ id: 6, parent_id: 0, type: 'comment', orders_id: 600002, mark: 4, text: 'Новий', status: 'active', created: `${kyivToday} 09:00:00`, changed: `${kyivToday} 09:00:00` });
 const writesBefore = (await db.get(`SELECT COUNT(*) AS n FROM mp_reviews`)).n;
 r = await runRv();
-const since = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date(Date.parse(rvAt) - 7 * 86400e3));
+const since = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date(Date.parse(rvAt) - 30 * 86400e3));
 assert.deepEqual(rvCalls, [`-created|${since}|1|comment`], 'нові відгуки — з датою');
 assert.equal((await db.get(`SELECT COUNT(*) AS n FROM mp_reviews`)).n, writesBefore + 1);
 assert.equal((await db.get(`SELECT review_n FROM mp_orders WHERE mp = 'rozetka' AND id = '600002'`)).review_n, 1);
@@ -261,7 +261,7 @@ assert.deepEqual([r.j.asked_by, r.j.asked_via], ['man', 'viber']);
 assert.equal((await req('GET', `/api/mp/orders?${per}&rv=asked`)).j.rows[0].id, '600010');
 o = (await req('GET', `/api/mp/orders?${per}&rv=ask`)).j;
 assert.equal(o.total.n, inRange - 4, 'кому нагадали — більше не в «Можна нагадати»');
-assert.deepEqual(o.reviews.by, [{ who: 'man', n: 1, reviewed: 0 }]);
+assert.deepEqual(o.reviews.askers, ['man']);
 r = await req('POST', '/api/mp/review/ask', { account: 1, id: '600010', undo: true }, M);
 assert.equal((await db.get(`SELECT asked_at FROM mp_orders WHERE mp = 'rozetka' AND id = '600010'`)).asked_at, '', 'позначку знято');
 // свіже виконане (2 дні тому) — ще рано нагадувати

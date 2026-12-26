@@ -26,7 +26,7 @@ const isBlocked = (p) => under(p, BLOCKED);
 const WRITE_BLOCKED = [...BLOCKED, '/api/me/', '/api/users', '/api/admin/', '/api/jobs/key', '/api/mp/epc-ads/keys', '/api/lpcrm/proxy-test',
   '/api/tg/me', '/api/tg/link', '/api/tg/hook', '/api/odb/hook', '/api/rzs/hook', '/api/mp/rz/me', '/api/mp/rz/require',
   // відповідь покупцю в Розетку надсилає лише менеджер (ШІ лише записує пораду — /api/mp/inbox/ai/draft)
-  '/api/mp/inbox/send', '/api/mp/inbox/skip', '/api/rzs/comments/text', '/api/rzs/comments/skip',
+  '/api/mp/inbox/send', '/api/mp/inbox/skip', '/api/mp/review/chat', '/api/rzs/comments/text', '/api/rzs/comments/skip',
   '/api/checks/cashiers', '/api/checks/lpweb', '/api/fops', '/api/inv-fops'];
 const WRITE_BLOCKED_RE = /\/(accounts|settings|[\w-]+-settings)(\/|$)/;
 export const writeBlocked = (path) => {

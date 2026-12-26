@@ -165,9 +165,9 @@ var getPathNoStrict = (request) => {
   const result = getPath(request);
   return result.length > 1 && result.at(-1) === "/" ? result.slice(0, -1) : result;
 };
-var mergePath = (base2, sub, ...rest) => {
-  if (rest.length) sub = mergePath(sub, ...rest);
-  return `${base2?.[0] === "/" ? "" : "/"}${base2}${sub === "/" ? "" : `${base2?.at(-1) === "/" ? "" : "/"}${sub?.[0] === "/" ? sub.slice(1) : sub}`}`;
+var mergePath = (base2, sub2, ...rest) => {
+  if (rest.length) sub2 = mergePath(sub2, ...rest);
+  return `${base2?.[0] === "/" ? "" : "/"}${base2}${sub2 === "/" ? "" : `${base2?.at(-1) === "/" ? "" : "/"}${sub2?.[0] === "/" ? sub2.slice(1) : sub2}`}`;
 };
 var checkOptionalParameter = (path) => {
   if (path.charCodeAt(path.length - 1) !== 63 || !path.includes(":")) return null;
@@ -2099,6 +2099,7 @@ var WRITE_BLOCKED = [
   // відповідь покупцю в Розетку надсилає лише менеджер (ШІ лише записує пораду — /api/mp/inbox/ai/draft)
   "/api/mp/inbox/send",
   "/api/mp/inbox/skip",
+  "/api/mp/review/chat",
   "/api/rzs/comments/text",
   "/api/rzs/comments/skip",
   "/api/checks/cashiers",
@@ -6999,19 +7000,19 @@ function mountCatalog(app, { db, fetchFn, onCron = () => {
     return { saved, batches, done: !st.cursor, cursor: st.cursor || 0, total: st.total };
   }
   onCron("catalog", "\u0422\u043E\u0432\u0430\u0440\u0438 LP-CRM: \u0441\u043B\u043E\u0432\u043D\u0438\u043A \u0434\u043B\u044F \u043F\u0440\u0438\u0432'\u044F\u0437\u043A\u0438 \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u043C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0456\u0432 (\u043F\u043E 50 \u0437\u0430 \u0437\u0430\u043F\u0438\u0442, \u043A\u0456\u043B\u044C\u043A\u0430 \u043F\u0430\u0440\u0442\u0456\u0439 \u0437\u0430 \u0437\u0430\u043F\u0443\u0441\u043A, \u043F\u043E\u0432\u043D\u0438\u0439 \u043F\u0440\u043E\u0445\u0456\u0434 \u0440\u0430\u0437 \u043D\u0430 \u0434\u043E\u0431\u0443)", () => scan());
-  const J6 = (a) => JSON.stringify(a);
+  const J7 = (a) => JSON.stringify(a);
   const pick2 = (r) => ({ id: r.product_id, name: r.name, code: r.code, sku: r.sku, price: Number(r.price) || 0, active: Boolean(r.active) });
   const byIds = async (ids) => {
     const list = [...new Set(ids.map((x) => Number(x)).filter(Boolean))];
-    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE product_id IN (SELECT value FROM json_each(?))`, [J6(list)])).map(pick2) : [];
+    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE product_id IN (SELECT value FROM json_each(?))`, [J7(list)])).map(pick2) : [];
   };
   const byCode = async (codes) => {
     const list = [...new Set(codes.map(String).filter(Boolean))];
-    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE code IN (SELECT value FROM json_each(?)) ORDER BY active DESC, product_id`, [J6(list)])).map(pick2) : [];
+    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE code IN (SELECT value FROM json_each(?)) ORDER BY active DESC, product_id`, [J7(list)])).map(pick2) : [];
   };
   const bySkun = async (skuns) => {
     const list = [...new Set(skuns.map(String).filter(Boolean))];
-    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE skun != '' AND skun IN (SELECT value FROM json_each(?)) ORDER BY active DESC, product_id`, [J6(list)])).map((r) => ({ ...pick2(r), skun: r.skun })) : [];
+    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE skun != '' AND skun IN (SELECT value FROM json_each(?)) ORDER BY active DESC, product_id`, [J7(list)])).map((r) => ({ ...pick2(r), skun: r.skun })) : [];
   };
   async function search(q, limit = 20) {
     const text2 = String(q || "").trim();
@@ -12194,14 +12195,14 @@ ${link(c, `porders/${o.id}`)}`);
     if (!changed.length) return;
     const ids = (await db.all(`SELECT id FROM b2b_orders WHERE supply_id = ? AND kind = 'client' AND status != 'cancelled'`, [o.id])).map((r) => r.id);
     if (!ids.length) return;
-    const J6 = JSON.stringify(ids);
+    const J7 = JSON.stringify(ids);
     const hit = await db.all(
       `SELECT DISTINCT order_id FROM b2b_order_items WHERE order_id IN (SELECT value FROM json_each(?)) AND product_id IN (SELECT value FROM json_each(?))`,
-      [J6, JSON.stringify(changed.map((i) => i.product_id))]
+      [J7, JSON.stringify(changed.map((i) => i.product_id))]
     );
     if (!hit.length) return;
     await db.batch([
-      ...changed.map((i) => [`UPDATE b2b_order_items SET price = ?, rrp = ? WHERE product_id = ? AND order_id IN (SELECT value FROM json_each(?))`, [i.price, i.rrp, i.product_id, J6]]),
+      ...changed.map((i) => [`UPDATE b2b_order_items SET price = ?, rrp = ? WHERE product_id = ? AND order_id IN (SELECT value FROM json_each(?))`, [i.price, i.rrp, i.product_id, J7]]),
       [`UPDATE b2b_orders SET total = (SELECT ROUND(COALESCE(SUM(ROUND(qty * price, 2)), 0), 2) FROM b2b_order_items WHERE order_id = b2b_orders.id), updated_at = ?
         WHERE id IN (SELECT value FROM json_each(?))`, [nowIso(), JSON.stringify(hit.map((r) => r.order_id))]]
     ]);
@@ -12818,7 +12819,7 @@ var OPEN = ["new", "review", "approved"];
 function mountB2bClaims(app, { db, services = {}, myPartner, orders, repair = null }) {
   const { orderOf, itemRows, storeFile, sendFile, groupOf: groupOf2, log, tgAdmins, tgPartner, tgGroup, link, uah: uah5, h: h11, entityText } = orders;
   const userName9 = (u) => u?.name || u?.login || "";
-  const J6 = (v, d) => {
+  const J7 = (v, d) => {
     try {
       return JSON.parse(v || "") ?? d;
     } catch {
@@ -12838,8 +12839,8 @@ function mountB2bClaims(app, { db, services = {}, myPartner, orders, repair = nu
     want_name: CLAIM_WANT[r.want] || r.want,
     return_name: RETURN_MODE[r.return_mode] || "",
     defect_name: DEFECT_STATE[r.defect] || "",
-    items: J6(r.items, []),
-    want_items: J6(r.want_items, []),
+    items: J7(r.items, []),
+    want_items: J7(r.want_items, []),
     order_number: r.order_id ? orderNo(r.order_id) : "",
     exch_number: r.exch_supply_id ? orderNo(r.exch_supply_id) : ""
   });
@@ -13103,7 +13104,7 @@ ${link(c, `b2bclaims/${r.id}`)}`);
         entity = entityText(e);
       }
     }
-    const base2 = cl.want === "other" ? J6(cl.want_items, []) : J6(cl.items, []);
+    const base2 = cl.want === "other" ? J7(cl.want_items, []) : J7(cl.items, []);
     const rrp = new Map((await db.all(
       `SELECT product_id, rrp FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`,
       [JSON.stringify(base2.map((i) => i.product_id))]
@@ -19030,14 +19031,14 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     if (rows.some((r) => r.ttn)) await services.analytics?.ttnQuick?.().catch(() => 0);
     const ttns = [...new Set(rows.map((r) => normTtn2(r.ttn)).filter(Boolean))];
     const phones = suggest ? [...new Set(rows.map((r) => phone94(r.phone)).filter((p) => p.length === 9))] : [];
-    const J6 = (a2) => JSON.stringify(a2);
+    const J7 = (a2) => JSON.stringify(a2);
     const [a, b, k] = await Promise.all([
-      ttns.length ? db.all(`SELECT code FROM an_ttn_recent WHERE ttn IN (SELECT value FROM json_each(?))`, [J6(ttns)]).catch(() => []) : [],
-      ttns.length ? db.all(`SELECT code FROM an_orders WHERE ttn IN (SELECT value FROM json_each(?))`, [J6(ttns)]).catch(() => []) : [],
-      db.all(`SELECT code FROM order_keys WHERE k IN (SELECT value FROM json_each(?))`, [J6([...ttns, ...phones.map((p) => `p:${p}`)])]).catch(() => [])
+      ttns.length ? db.all(`SELECT code FROM an_ttn_recent WHERE ttn IN (SELECT value FROM json_each(?))`, [J7(ttns)]).catch(() => []) : [],
+      ttns.length ? db.all(`SELECT code FROM an_orders WHERE ttn IN (SELECT value FROM json_each(?))`, [J7(ttns)]).catch(() => []) : [],
+      db.all(`SELECT code FROM order_keys WHERE k IN (SELECT value FROM json_each(?))`, [J7([...ttns, ...phones.map((p) => `p:${p}`)])]).catch(() => [])
     ]);
     let codes = [...new Set([...a, ...b, ...k].map((r) => String(r.code)))];
-    const used = new Set(codes.length ? (await db.all(`SELECT crm_code FROM rzs_orders WHERE crm_code IN (SELECT value FROM json_each(?))`, [J6(codes)])).map((r) => r.crm_code) : []);
+    const used = new Set(codes.length ? (await db.all(`SELECT crm_code FROM rzs_orders WHERE crm_code IN (SELECT value FROM json_each(?))`, [J7(codes)])).map((r) => r.crm_code) : []);
     codes = codes.filter((c) => !used.has(c)).slice(0, 300);
     const crm = codes.length ? await getOrdersBatch(fetchFn, { subdomain: s5.lpcrm_subdomain, key: s5.lpcrm_key }, codes).catch((e) => {
       throw fail(502, `LP-CRM: ${e.message}`);
@@ -25013,6 +25014,263 @@ function mountMarketInbox(app, { done = () => {
   return { inboxSync, attention };
 }
 
+// src/modules/market/reviews.js
+var RV_VIA = { viber: "Viber", telegram: "Telegram", phone: "\u0434\u0437\u0432\u0456\u043D\u043E\u043A", copy: "\u0441\u043A\u043E\u043F\u0456\u0439\u043E\u0432\u0430\u043D\u043E \u0442\u0435\u043A\u0441\u0442", chat: "\u0447\u0430\u0442 \u0420\u043E\u0437\u0435\u0442\u043A\u0438", manual: "\u0456\u043D\u0448\u0438\u043C \u0441\u043F\u043E\u0441\u043E\u0431\u043E\u043C" };
+var J6 = JSON.stringify;
+var RZ_SHOPS = `SELECT account_id FROM mp_sync WHERE mp = 'rozetka'`;
+var creditOf = (asks, reviewAt) => asks.filter((a) => a.at <= reviewAt).at(-1) || null;
+var sub = (what) => `(SELECT ${what} FROM mp_reviews r WHERE r.mp = 'rozetka' AND r.order_id = mp_orders.id)`;
+var N_SQL = sub("COUNT(DISTINCT r.id)");
+var MARK_SQL = `COALESCE(${sub("MIN(NULLIF(r.mark, 0))")}, 0)`;
+var DIFF_SQL = `(review_n IS NOT ${N_SQL} OR review_mark IS NOT ${MARK_SQL})`;
+var markReviewsSql = (accountId, orderIds) => [
+  `UPDATE mp_orders SET review_n = ${N_SQL}, review_mark = ${MARK_SQL}
+    WHERE mp = 'rozetka' AND account_id IN (${RZ_SHOPS} UNION SELECT CAST(? AS INTEGER)) AND id IN (SELECT value FROM json_each(?)) AND ${DIFF_SQL}`,
+  [accountId, J6([...new Set(orderIds.map(String))])]
+];
+var markAllReviewsSql = () => [
+  `UPDATE mp_orders SET review_n = ${N_SQL}, review_mark = ${MARK_SQL}
+    WHERE mp = 'rozetka' AND (review_n > 0 OR id IN (SELECT order_id FROM mp_reviews WHERE mp = 'rozetka')) AND ${DIFF_SQL}`,
+  []
+];
+function mountMarketReviews(app, { db, done, kyivDT: kyivDT2, rzOrderOf, accOf, rvSettings, saveRows, keepDefault, spend }) {
+  const today3 = () => kyivDT2(Date.now()).slice(0, 10);
+  const addDays12 = (day3, n) => new Date(Date.parse(`${day3}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  const who = (u) => String(u?.name || u?.login || "").slice(0, 80);
+  const asksOf = (ids) => ids.length ? db.all(
+    `SELECT id, account_id, order_id, at, by_id, by_name, via, tpl, person FROM mp_review_asks WHERE order_id IN (SELECT value FROM json_each(?)) ORDER BY at, id`,
+    [J6(ids)]
+  ) : [];
+  const setLast = async (o, last) => {
+    const v = last ? { asked_at: last.iso || (/* @__PURE__ */ new Date(`${last.at.replace(" ", "T")}Z`)).toISOString(), asked_by: last.by_name, asked_via: last.via } : { asked_at: "", asked_by: "", asked_via: "" };
+    await db.run(`UPDATE mp_orders SET asked_at = ?, asked_by = ?, asked_via = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [v.asked_at, v.asked_by, v.asked_via, o.account_id, o.id]);
+    return v;
+  };
+  async function markAsked(o, user, via, { tpl = "", person = "" } = {}) {
+    const at = kyivDT2(Date.now());
+    const same2 = await db.get(
+      `SELECT id FROM mp_review_asks WHERE order_id = ? AND account_id = ? AND by_id = ? AND via = ? AND person = ? AND at >= ? ORDER BY id DESC LIMIT 1`,
+      [o.id, o.account_id, Number(user?.id) || 0, via, person, kyivDT2(Date.now() - 12e4)]
+    );
+    const id = same2?.id || (await db.run(
+      `INSERT INTO mp_review_asks (account_id, order_id, at, by_id, by_name, via, tpl, person) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [o.account_id, o.id, at, Number(user?.id) || 0, who(user), via, String(tpl).slice(0, 60), person]
+    )).lastId;
+    const v = await setLast(o, { at, iso: nowIso(), by_name: who(user), via });
+    return { ...v, ask_id: id, repeat: Boolean(same2) };
+  }
+  app.post("/api/mp/review/ask", async (c) => {
+    need(c, "market.edit");
+    const b = await c.req.json().catch(() => ({}));
+    const o = await rzOrderOf(b, c);
+    const u = c.get("user");
+    if (b.undo) {
+      const list = (await asksOf([o.id])).filter((a2) => a2.account_id === o.account_id);
+      const a = b.ask ? list.find((x) => x.id === Number(b.ask)) : list.at(-1);
+      if (b.ask && !a) throw fail(404, "\u0426\u0435 \u043D\u0430\u0433\u0430\u0434\u0443\u0432\u0430\u043D\u043D\u044F \u0432\u0436\u0435 \u0437\u043D\u044F\u0442\u043E.");
+      if (a && a.by_id !== Number(u?.id) && !u?.perms?.includes?.("api") && !["owner", "admin"].includes(u?.role)) throw fail(403, `\u041D\u0430\u0433\u0430\u0434\u0443\u0432\u0430\u043D\u043D\u044F \u0437\u0440\u043E\u0431\u0438\u0432(\u043B\u0430) ${a.by_name || "\u0456\u043D\u0448\u0438\u0439 \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440"} \u2014 \u0437\u043D\u044F\u0442\u0438 \u0439\u043E\u0433\u043E \u043C\u043E\u0436\u0435 \u043B\u0438\u0448\u0435 \u0446\u044F \u043B\u044E\u0434\u0438\u043D\u0430 \u0430\u0431\u043E \u0430\u0434\u043C\u0456\u043D\u0456\u0441\u0442\u0440\u0430\u0442\u043E\u0440.`);
+      if (a) await db.run(`DELETE FROM mp_review_asks WHERE id = ?`, [a.id]);
+      await done(c, o, "review", "\u0437\u043D\u044F\u0442\u043E \u043F\u043E\u0437\u043D\u0430\u0447\u043A\u0443 \xAB\u043D\u0430\u0433\u0430\u0434\u0430\u043D\u043E \u043F\u0440\u043E \u0432\u0456\u0434\u0433\u0443\u043A\xBB");
+      return c.json(await setLast(o, list.filter((x) => x !== a).at(-1)));
+    }
+    if (!RV_VIA[b.via] || b.via === "chat") throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0441\u043F\u043E\u0441\u0456\u0431.");
+    const r = await markAsked(o, u, b.via, { tpl: b.tpl || "", person: b.person === "recipient" ? "recipient" : "" });
+    if (!r.repeat) await done(c, o, "review", `\u043D\u0430\u0433\u0430\u0434\u0430\u043D\u043E \u043F\u0440\u043E \u0432\u0456\u0434\u0433\u0443\u043A: ${RV_VIA[b.via]}`);
+    return c.json(r);
+  });
+  const templates = async () => {
+    const get = () => db.all(`SELECT id, name, text, main, updated_at, updated_by FROM mp_review_tpl ORDER BY main DESC, id`);
+    const list = await get();
+    if (list.length) return list;
+    await db.run(`INSERT INTO mp_review_tpl (name, text, main, updated_at, updated_by) SELECT '\u041F\u0456\u0441\u043B\u044F \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u044F', ?, 1, ?, '' WHERE NOT EXISTS (SELECT 1 FROM mp_review_tpl)`, [(await rvSettings()).tpl, nowIso()]);
+    return get();
+  };
+  const tplBody = (b) => {
+    const name = String(b.name || "").trim();
+    const text2 = String(b.text || "").trim();
+    if (!name || name.length > 60) throw fail(400, "\u041D\u0430\u0437\u0432\u0430 \u0448\u0430\u0431\u043B\u043E\u043D\u0443 \u2014 \u0432\u0456\u0434 1 \u0434\u043E 60 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.");
+    if (!text2 || text2.length > 1e3) throw fail(400, "\u0422\u0435\u043A\u0441\u0442 \u0448\u0430\u0431\u043B\u043E\u043D\u0443 \u2014 \u0432\u0456\u0434 1 \u0434\u043E 1000 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.");
+    return { name, text: text2 };
+  };
+  const setMain = (id) => db.batch([[`UPDATE mp_review_tpl SET main = CASE WHEN id = ? THEN 1 ELSE 0 END WHERE EXISTS (SELECT 1 FROM mp_review_tpl WHERE id = ?)`, [id, id]]]);
+  app.get("/api/mp/review/templates", async (c) => {
+    need(c, "market.view");
+    return c.json(await templates());
+  });
+  app.post("/api/mp/review/templates", async (c) => {
+    need(c, "market.edit");
+    const b = await c.req.json().catch(() => ({}));
+    const t = tplBody(b);
+    if ((await templates()).length >= 50) throw fail(400, "\u0428\u0430\u0431\u043B\u043E\u043D\u0456\u0432 \u0443\u0436\u0435 50 \u2014 \u0432\u0438\u0434\u0430\u043B\u0456\u0442\u044C \u043D\u0435\u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0456.");
+    const { lastId } = await db.run(`INSERT INTO mp_review_tpl (name, text, main, updated_at, updated_by) VALUES (?, ?, 0, ?, ?)`, [t.name, t.text, nowIso(), who(c.get("user"))]);
+    if (b.main) await setMain(lastId);
+    return c.json({ id: lastId, list: await templates() });
+  });
+  app.put("/api/mp/review/templates/:id", async (c) => {
+    need(c, "market.edit");
+    const id = Number(c.req.param("id")) || 0;
+    const b = await c.req.json().catch(() => ({}));
+    const t = tplBody(b);
+    const r = await db.run(`UPDATE mp_review_tpl SET name = ?, text = ?, updated_at = ?, updated_by = ? WHERE id = ?`, [t.name, t.text, nowIso(), who(c.get("user")), id]);
+    if (!r.changes) throw fail(404, "\u0428\u0430\u0431\u043B\u043E\u043D \u0443\u0436\u0435 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E.");
+    if (b.main) await setMain(id);
+    return c.json({ id, list: await templates() });
+  });
+  app.delete("/api/mp/review/templates/:id", async (c) => {
+    need(c, "market.edit");
+    const id = Number(c.req.param("id")) || 0;
+    const list = await templates();
+    const t = list.find((x) => x.id === id);
+    if (!t) throw fail(404, "\u0428\u0430\u0431\u043B\u043E\u043D \u0443\u0436\u0435 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E.");
+    if (list.length < 2) throw fail(400, "\u041C\u0430\u0454 \u043B\u0438\u0448\u0438\u0442\u0438\u0441\u044F \u0445\u043E\u0447\u0430 \u0431 \u043E\u0434\u0438\u043D \u0448\u0430\u0431\u043B\u043E\u043D.");
+    await db.run(`DELETE FROM mp_review_tpl WHERE id = ?`, [id]);
+    if (t.main) await setMain(list.find((x) => x.id !== id).id);
+    return c.json({ list: await templates() });
+  });
+  app.get("/api/mp/review/stats", async (c) => {
+    need(c, "market.view");
+    const isDay5 = (s5) => /^\d{4}-\d{2}-\d{2}$/.test(String(s5 || "")) && !Number.isNaN(Date.parse(s5));
+    const from = isDay5(c.req.query("from")) ? c.req.query("from") : addDays12(today3(), -29);
+    const to = isDay5(c.req.query("to")) ? c.req.query("to") : today3();
+    if (from > to) throw fail(400, "\u041F\u043E\u0447\u0430\u0442\u043E\u043A \u043F\u0435\u0440\u0456\u043E\u0434\u0443 \u2014 \u043F\u0456\u0437\u043D\u0456\u0448\u0435 \u0437\u0430 \u043A\u0456\u043D\u0435\u0446\u044C.");
+    const end = addDays12(to, 1);
+    const acc = Number(c.req.query("account")) || 0;
+    const mgr = String(c.req.query("who") || "");
+    const own = accessOf(c.get("user"))?.shops;
+    const allowed = own ? new Set(own.filter((x) => x.startsWith("rozetka:")).map((x) => Number(x.split(":")[1]))) : null;
+    const shopOk = (id) => (!allowed || allowed.has(id)) && (!acc || acc === id);
+    const [asked, revsAll] = await Promise.all([
+      db.all(`SELECT id, account_id, order_id, at, by_name, via FROM mp_review_asks WHERE at >= ? AND at < ? ORDER BY at, id`, [from, end]),
+      db.all(`SELECT r.id, MIN(r.account_id) AS account_id, r.order_id, r.goods, r.mark, r.name, r.created_at, MIN(o.account_id) AS order_acc, MAX(o.customer) AS customer
+        FROM mp_reviews r LEFT JOIN mp_orders o ON o.mp = 'rozetka' AND o.account_id IN (${RZ_SHOPS}) AND o.id = r.order_id
+        WHERE r.mp = 'rozetka' AND r.created_at >= ? AND r.created_at < ? GROUP BY r.id ORDER BY r.created_at DESC`, [from, end])
+    ]);
+    const asks = asked.filter((a) => shopOk(a.account_id));
+    const revs = revsAll.map((r) => ({ ...r, shop: r.order_acc ?? r.account_id })).filter((r) => shopOk(r.shop));
+    const askedIds = [...new Set(asks.map((a) => a.order_id))];
+    const [history, answers] = await Promise.all([
+      asksOf([.../* @__PURE__ */ new Set([...askedIds, ...revs.map((r) => r.order_id)])]),
+      askedIds.length ? db.all(`SELECT DISTINCT id, order_id, created_at FROM mp_reviews WHERE mp = 'rozetka' AND order_id IN (SELECT value FROM json_each(?))`, [J6(askedIds)]) : []
+    ]);
+    const byOrder = /* @__PURE__ */ new Map();
+    for (const a of history) byOrder.set(a.order_id, [...byOrder.get(a.order_id) || [], a]);
+    const credit = (r) => creditOf(byOrder.get(r.order_id) || [], r.created_at);
+    const won = new Set(answers.map((r) => credit(r)?.id).filter(Boolean));
+    for (const r of revs) r.ask = credit(r);
+    const names = [.../* @__PURE__ */ new Set([...asks.map((a) => a.by_name), ...revs.filter((r) => r.ask).map((r) => r.ask.by_name)])].sort((a, b) => a.localeCompare(b, "uk"));
+    const uniq2 = (list) => new Set(list.map((a) => a.order_id)).size;
+    const managers = names.filter((n) => !mgr || n === mgr).map((n) => {
+      const mine = asks.filter((a) => a.by_name === n);
+      const got = revs.filter((r) => r.ask?.by_name === n);
+      const marks = got.filter((r) => r.mark > 0);
+      return {
+        who: n,
+        clients: uniq2(mine),
+        via: Object.fromEntries(Object.keys(RV_VIA).map((k) => [k, uniq2(mine.filter((a) => a.via === k))])),
+        answered: uniq2(mine.filter((a) => won.has(a.id))),
+        reviews: got.length,
+        avg: marks.length ? Math.round(marks.reduce((s5, r) => s5 + r.mark, 0) / marks.length * 10) / 10 : null
+      };
+    }).sort((a, b) => b.reviews - a.reviews || b.clients - a.clients);
+    const shown = mgr ? revs.filter((r) => r.ask?.by_name === mgr) : revs;
+    const after = shown.filter((r) => r.ask).length;
+    return c.json({
+      from,
+      to,
+      names,
+      managers,
+      total: { clients: uniq2(mgr ? asks.filter((a) => a.by_name === mgr) : asks), reviews: shown.length, after, self: shown.length - after },
+      rows: shown.slice(0, 500).map((r) => ({
+        id: r.id,
+        at: r.created_at,
+        order_id: r.order_id,
+        account_id: r.shop,
+        known: r.order_acc != null,
+        goods: r.goods,
+        mark: r.mark,
+        customer: r.customer || r.name || "",
+        ask: r.ask ? { who: r.ask.by_name, at: r.ask.at, via: r.ask.via, tpl: r.ask.tpl } : null
+      }))
+    });
+  });
+  const DONE_RE = /^(замовлення )?виконано|^отримано частково/i;
+  app.post("/api/mp/orders/import", async (c) => {
+    need(c, "api");
+    const b = await c.req.json().catch(() => ({}));
+    const acc = await accOf("rozetka", b.account);
+    const list = Array.isArray(b.rows) ? b.rows : [];
+    if (!list.length || list.length > 200) throw fail(400, "\u0417\u0430 \u043E\u0434\u0438\u043D \u0440\u0430\u0437 \u2014 \u0432\u0456\u0434 1 \u0434\u043E 200 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C.");
+    const str7 = (v, n) => String(v ?? "").trim().slice(0, n);
+    const num9 = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0;
+    };
+    let skipped = 0;
+    const rows = /* @__PURE__ */ new Map();
+    for (const r of list) {
+      const id = str7(r.id, 20);
+      const at = str7(r.created_at, 19);
+      if (!/^\d{5,15}$/.test(id) || !/^20\d{2}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(at) || !DONE_RE.test(str7(r.status_name, 80))) {
+        skipped++;
+        continue;
+      }
+      const phone = str7(r.phone, 20).replace(/\D/g, "");
+      const items = (Array.isArray(r.items) ? r.items : []).slice(0, 100).map((x) => {
+        const price = num9(x.price);
+        const paid = num9(x.paid);
+        return {
+          id: str7(x.id, 20),
+          name: str7(x.name, 300),
+          qty: num9(x.qty) || 1,
+          price,
+          ...paid && paid !== price ? { paid } : {},
+          ...str7(x.article, 120) ? { article: str7(x.article, 120) } : {},
+          ...str7(x.offer, 60) ? { offer: str7(x.offer, 60) } : {}
+        };
+      });
+      rows.set(id, {
+        id,
+        number: id,
+        created_at: at,
+        changed_at: at,
+        status: "6",
+        status_name: str7(r.status_name, 80),
+        status_group: 2,
+        customer: str7(r.customer, 200),
+        phone,
+        total: num9(r.total),
+        delivery: str7(r.delivery, 80),
+        ttn: str7(r.ttn, 40),
+        items,
+        pay_type: str7(r.pay_type, 120),
+        pay_known: 1,
+        address: str7(r.address, 300),
+        comment: str7(r.comment, 1e3)
+      });
+    }
+    const have = new Map((await db.all(`SELECT id, status_group FROM mp_orders WHERE mp = 'rozetka' AND account_id = ? AND id IN (SELECT value FROM json_each(?))`, [acc.id, J6([...rows.keys()])])).map((x) => [x.id, x]));
+    const fresh = [...rows.values()].filter((r) => !have.has(r.id));
+    const upd = [...rows.values()].filter((r) => have.get(r.id)?.status_group === 1);
+    if (rows.size) {
+      const oldest = [...rows.values()].map((r) => r.created_at.slice(0, 10)).sort()[0];
+      if (oldest < keepDefault()) {
+        await db.run(`INSERT INTO mp_sync (mp, account_id, keep_from) VALUES ('rozetka', ?, ?) ON CONFLICT(mp, account_id) DO UPDATE SET keep_from = excluded.keep_from
+          WHERE mp_sync.keep_from = '' OR mp_sync.keep_from IS NULL OR mp_sync.keep_from > excluded.keep_from`, [acc.id, oldest]);
+      }
+    }
+    await saveRows("rozetka", acc.id, fresh);
+    if (upd.length) {
+      await db.batch(upd.map((r) => [`UPDATE mp_orders SET status = '6', status_name = ?, status_group = 2 WHERE mp = 'rozetka' AND account_id = ? AND id = ? AND status_group = 1`, [r.status_name, acc.id, r.id]]));
+    }
+    if (fresh.length) {
+      await spend(fresh.length);
+      await db.run(`DELETE FROM settings WHERE key = 'mp_counts'`);
+    }
+    return c.json({ added: fresh.length, updated: upd.length, existed: rows.size - fresh.length - upd.length, skipped });
+  });
+  return { markAsked, asksOf };
+}
+
 // src/modules/market/site.js
 var OPEN_DAYS = 60;
 var NAME_DAYS = 14;
@@ -25233,13 +25491,12 @@ var PAGES_PER_RUN = 3;
 var OVERLAP_MS = 10 * 6e4;
 var RV_PAGES_PER_RUN = 8;
 var RV_EVERY_MS = 3 * 36e5;
-var RV_RECHECK_DAYS = 7;
+var RV_RECHECK_DAYS = 30;
 var RV_DEFAULT = {
   days: 3,
   // через скільки днів після отримання пропонувати нагадати
   tpl: "\u0414\u043E\u0431\u0440\u0438\u0439 \u0434\u0435\u043D\u044C, {\u0456\u043C'\u044F}! \u0414\u044F\u043A\u0443\u0454\u043C\u043E \u0437\u0430 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u2116{\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F} \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456. \u042F\u043A \u0432\u0430\u043C {\u0442\u043E\u0432\u0430\u0440}? \u0411\u0443\u0434\u0435\u043C\u043E \u0434\u0443\u0436\u0435 \u0432\u0434\u044F\u0447\u043D\u0456 \u0437\u0430 \u0447\u0435\u0441\u043D\u0438\u0439 \u0432\u0456\u0434\u0433\u0443\u043A \u043D\u0430 \u0441\u0442\u043E\u0440\u0456\u043D\u0446\u0456 \u0442\u043E\u0432\u0430\u0440\u0443 \u2014 \u0432\u0456\u043D \u0434\u043E\u043F\u043E\u043C\u043E\u0436\u0435 \u0456\u043D\u0448\u0438\u043C \u043F\u043E\u043A\u0443\u043F\u0446\u044F\u043C \u0437 \u0432\u0438\u0431\u043E\u0440\u043E\u043C."
 };
-var RV_VIA = { viber: "Viber", telegram: "Telegram", phone: "\u0434\u0437\u0432\u0456\u043D\u043E\u043A", copy: "\u0441\u043A\u043E\u043F\u0456\u0439\u043E\u0432\u0430\u043D\u043E \u0442\u0435\u043A\u0441\u0442", chat: "\u0447\u0430\u0442 \u0420\u043E\u0437\u0435\u0442\u043A\u0438", manual: "\u0432\u0440\u0443\u0447\u043D\u0443" };
 var CHAT_FORBIDDEN = /(https?:\/\/|www\.|t\.me\/|viber:|@[a-z0-9_]{3,}|\b[a-z0-9-]+\.(com|ua|net|org|me|shop|store)\b|\+?\d[\d\s()-]{8,}\d)/i;
 var MARKETS = [
   { key: "rozetka", title: "\u0420\u043E\u0437\u0435\u0442\u043A\u0430" },
@@ -25438,9 +25695,10 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
         AND created_at < COALESCE((SELECT NULLIF(s.keep_from, '') FROM mp_sync s WHERE s.mp = mp_orders.mp AND s.account_id = mp_orders.account_id), ?)`,
         [mp, borderOf(KEEP_DAYS_BY_MP[mp]), borderOf(KEEP_DAYS_BY_MP[mp])]
       ]),
+      // відгук може належати замовленню іншого магазину — межа спільна, за найдавнішою історією
       [
         `DELETE FROM mp_reviews WHERE created_at != '' AND created_at < ?
-        AND created_at < COALESCE((SELECT NULLIF(s.keep_from, '') FROM mp_sync s WHERE s.mp = mp_reviews.mp AND s.account_id = mp_reviews.account_id), ?)`,
+        AND created_at < COALESCE((SELECT MIN(NULLIF(s.keep_from, '')) FROM mp_sync s WHERE s.mp = 'rozetka'), ?)`,
         [borderOf(KEEP_DAYS_BY_MP.rozetka), borderOf(KEEP_DAYS_BY_MP.rozetka)]
       ]
     ]);
@@ -25450,8 +25708,9 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
   async function saveRows(mp, accountId, rows) {
     if (!rows.length) return;
     const now = nowIso();
-    await db.batch(rows.map((r) => [
-      `INSERT INTO mp_orders (mp, account_id, id, number, created_at, changed_at, status, status_name, customer, phone, total, delivery, ttn, items, synced_at, search, status_group, recipient, recipient_phone,
+    await db.batch([
+      ...rows.map((r) => [
+        `INSERT INTO mp_orders (mp, account_id, id, number, created_at, changed_at, status, status_name, customer, phone, total, delivery, ttn, items, synced_at, search, status_group, recipient, recipient_phone,
          pay_type, pay_status, paid, pay_known, address, comment, dup_of, pay_kind, pay_ref, url)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(mp, account_id, id) DO UPDATE SET number = excluded.number, created_at = excluded.created_at, changed_at = excluded.changed_at,
@@ -25472,38 +25731,41 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
          OR (excluded.pay_known = 1 AND (mp_orders.pay_known = 0 OR mp_orders.pay_status IS NOT excluded.pay_status OR mp_orders.pay_type IS NOT excluded.pay_type))
          OR (excluded.address != '' AND mp_orders.address IS NOT excluded.address) OR mp_orders.comment IS NOT excluded.comment OR mp_orders.dup_of IS NOT excluded.dup_of
          OR mp_orders.pay_kind IS NOT excluded.pay_kind OR mp_orders.pay_ref IS NOT excluded.pay_ref`,
-      [
-        mp,
-        accountId,
-        r.id,
-        r.number,
-        r.created_at,
-        r.changed_at,
-        r.status,
-        r.status_name,
-        r.customer,
-        r.phone,
-        r.total,
-        r.delivery,
-        r.ttn,
-        JSON.stringify(r.items),
-        now,
-        searchOf(r),
-        r.status_group || 0,
-        r.recipient || "",
-        r.recipient_phone || "",
-        r.pay_type || "",
-        r.pay_status || "",
-        r.paid || 0,
-        r.pay_known || 0,
-        r.address || "",
-        r.comment || "",
-        r.dup_of || "",
-        r.pay_kind || "",
-        r.pay_ref || "",
-        r.url || ""
-      ]
-    ]));
+        [
+          mp,
+          accountId,
+          r.id,
+          r.number,
+          r.created_at,
+          r.changed_at,
+          r.status,
+          r.status_name,
+          r.customer,
+          r.phone,
+          r.total,
+          r.delivery,
+          r.ttn,
+          JSON.stringify(r.items),
+          now,
+          searchOf(r),
+          r.status_group || 0,
+          r.recipient || "",
+          r.recipient_phone || "",
+          r.pay_type || "",
+          r.pay_status || "",
+          r.paid || 0,
+          r.pay_known || 0,
+          r.address || "",
+          r.comment || "",
+          r.dup_of || "",
+          r.pay_kind || "",
+          r.pay_ref || "",
+          r.url || ""
+        ]
+      ]),
+      // відгук міг прийти раніше за саме замовлення — одразу ставимо позначку
+      ...mp === "rozetka" ? [markReviewsSql(accountId, rows.map((r) => r.id))] : []
+    ]);
     await saveGoods(mp, accountId, rows);
   }
   async function saveGoods(mp, accountId, rows) {
@@ -25798,9 +26060,6 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
       changed_at: String(c.changed || c.created || "")
     }));
     if (!rows.length) return 0;
-    const sub = (what) => `(SELECT ${what} FROM mp_reviews r WHERE r.mp = mp_orders.mp AND r.account_id = mp_orders.account_id AND r.order_id = mp_orders.id)`;
-    const n = sub("COUNT(*)");
-    const mk = `COALESCE(${sub("MIN(NULLIF(mark, 0))")}, 0)`;
     await db.batch([
       ...rows.map((r) => [
         `INSERT INTO mp_reviews (mp, account_id, id, order_id, goods, mark, name, text, status, created_at, changed_at, goods_id) VALUES ('rozetka', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -25810,11 +26069,7 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
            OR mp_reviews.order_id IS NOT excluded.order_id OR mp_reviews.goods_id IS NOT excluded.goods_id`,
         [accountId, r.id, r.order_id, r.goods, r.mark, r.name, r.text, r.status, r.created_at, r.changed_at, r.goods_id]
       ]),
-      [
-        `UPDATE mp_orders SET review_n = ${n}, review_mark = ${mk}
-        WHERE mp = 'rozetka' AND account_id = ? AND id IN (SELECT value FROM json_each(?)) AND (review_n IS NOT ${n} OR review_mark IS NOT ${mk})`,
-        [accountId, JSON.stringify([...new Set(rows.map((r) => r.order_id))])]
-      ]
+      markReviewsSql(accountId, rows.map((r) => r.order_id))
     ]);
     return rows.length;
   }
@@ -25859,7 +26114,16 @@ function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {
     await save();
     return { saved, done: done2, full, error };
   }
+  async function rematchOnce() {
+    if (await getSetting("mp_rv_v2", 0)) return;
+    await db.batch([
+      markAllReviewsSql(),
+      [`UPDATE mp_sync SET rv_full = 0, rv_page = 0, rv_run = '' WHERE mp = 'rozetka' AND COALESCE(rv_error, '') = ''`, []],
+      [`INSERT INTO settings (key, value) VALUES ('mp_rv_v2', '1') ON CONFLICT(key) DO UPDATE SET value = '1'`, []]
+    ]);
+  }
   async function reviewsAll() {
+    await rematchOnce();
     const shops = ((await shopsOf()).rozetka || []).filter((a) => a.active);
     const out = { shops: 0, saved: 0, errors: 0 };
     for (const acc of shops) {
@@ -26183,6 +26447,11 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     }
     if (rv === "asked") where.push(`asked_at != '' AND review_n = 0`);
     if (rv === "has") where.push("review_n > 0");
+    const asker = rz ? String(c.req.query("asker") || "").slice(0, 80) : "";
+    if (asker) {
+      where.push("id IN (SELECT order_id FROM mp_review_asks a WHERE a.by_name = ? AND a.account_id = mp_orders.account_id)");
+      params.push(asker);
+    }
     const status = c.req.query("status") || "";
     if (status) {
       where.push("status = ?");
@@ -26235,7 +26504,7 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     let bankN = null;
     let dupsN = 0;
     let recallN = 0;
-    const [rows, statusRows, total, rvStats, rvBy] = await Promise.all([
+    const [rows, statusRows, total, rvStats, askers] = await Promise.all([
       db.all(`SELECT *, ${rz ? SUCCESS_SQL : "0"} AS ok FROM mp_orders WHERE ${where.join(" AND ")} ORDER BY created_at DESC LIMIT 301 OFFSET ?`, [...rz ? [okIds] : [], ...params, offset]),
       db.all(`SELECT status, status_group, ttn != '' AS has_ttn, MAX(status_name) AS status_name, COUNT(*) AS n FROM mp_orders WHERE ${base2.join(" AND ")} GROUP BY status, status_group, ttn != '' ORDER BY n DESC`, baseParams),
       db.get(`SELECT COUNT(*) AS n, SUM(total) AS sum FROM mp_orders WHERE ${where.join(" AND ")}`, params),
@@ -26243,7 +26512,7 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
       rz ? db.get(`SELECT SUM(ok) AS done, SUM(ok AND review_n > 0) AS reviewed, SUM(ok AND review_n = 0 AND asked_at = '' AND changed_at <= ?) AS toask,
           SUM(asked_at != '') AS asked, SUM(asked_at != '' AND review_n > 0) AS asked_reviewed
         FROM (SELECT ${SUCCESS_SQL} AS ok, review_n, asked_at, changed_at FROM mp_orders WHERE ${base2.join(" AND ")})`, [border, okIds, ...baseParams]) : null,
-      rz ? db.all(`SELECT asked_by AS who, COUNT(*) AS n, SUM(review_n > 0) AS reviewed FROM mp_orders WHERE ${base2.join(" AND ")} AND asked_at != '' GROUP BY asked_by ORDER BY n DESC`, baseParams) : [],
+      rz ? db.all(`SELECT DISTINCT by_name FROM mp_review_asks WHERE by_name != '' ORDER BY by_name`) : [],
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base2.join(" AND ")} AND ${CALL_SQL}`, [...baseParams, ...callParams()]) : null,
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base2.join(" AND ")} AND ${DUPS_SQL}`, baseParams) : null,
       rz ? db.get(`SELECT COUNT(*) AS n FROM mp_orders WHERE ${base2.join(" AND ")} AND ${RECALL_SQL}`, [...baseParams, recallSince]) : null,
@@ -26281,9 +26550,15 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     }
     const shown = rows.slice(0, 300);
     const revs = rz && shown.some((r) => r.review_n > 0) ? await db.all(
-      `SELECT account_id, order_id, goods_id, goods, mark, name, created_at FROM mp_reviews WHERE mp = 'rozetka' AND order_id IN (SELECT value FROM json_each(?)) ORDER BY created_at`,
+      `SELECT id, order_id, goods_id, MAX(goods) AS goods, mark, name, created_at FROM mp_reviews WHERE mp = 'rozetka' AND order_id IN (SELECT value FROM json_each(?)) GROUP BY id ORDER BY created_at`,
       [JSON.stringify(shown.filter((r) => r.review_n > 0).map((r) => r.id))]
     ) : [];
+    const asks = rz ? await reviews.asksOf(shown.filter((r) => r.asked_at).map((r) => r.id)) : [];
+    const asksFor = (r) => {
+      const own = asks.filter((a) => a.account_id === r.account_id && a.order_id === r.id);
+      const won = new Set(revs.filter((v) => v.order_id === r.id).map((v) => creditOf(own, v.created_at)?.id));
+      return own.map((a) => ({ id: a.id, at: a.at, who: a.by_name, via: a.via, tpl: a.tpl, person: a.person, got: won.has(a.id) }));
+    };
     const dupsOf = /* @__PURE__ */ new Map();
     if (rz && shown.length) {
       const recent = kyivDT(Date.now() - 60 * 864e5);
@@ -26317,7 +26592,7 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
             return [];
           }
         })(),
-        ...rz ? { reviews: revs.filter((v) => v.account_id === r.account_id && v.order_id === r.id).map(({ account_id: _a, order_id: _o, ...v }) => v) } : {}
+        ...rz ? { reviews: revs.filter((v) => v.order_id === r.id).map(({ id: _i, order_id: _o, ...v }) => v), asks: asksFor(r) } : {}
       })),
       more: rows.length > 300,
       total: { n: total?.n || 0, sum: Math.round((total?.sum || 0) * 100) / 100 },
@@ -26327,7 +26602,7 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
       ...bankN ? { bank: { all: bankN.n || 0, no: bankN.no || 0, check: bankN.chk || 0, ok: bankN.ok || 0 } } : {},
       ...contactN ? { contact: { all: contactN.n || 0, none: contactN.none || 0, call: contactN.cl || 0, chat: contactN.ch || 0 } } : {},
       ...crmN ? { crm: { all: crmN.n || 0, no: crmN.no || 0, yes: (crmN.n || 0) - (crmN.no || 0) } } : {},
-      ...rz ? { reviews: { days: rvs.days, stats: Object.fromEntries(Object.entries(rvStats || {}).map(([k, v]) => [k, v || 0])), by: rvBy } } : {}
+      ...rz ? { reviews: { days: rvs.days, stats: Object.fromEntries(Object.entries(rvStats || {}).map(([k, v]) => [k, v || 0])), askers: askers.map((x) => x.by_name) } } : {}
     });
   });
   app.get("/api/mp/review/settings", async (c) => {
@@ -26339,7 +26614,7 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     const b = await c.req.json().catch(() => ({}));
     const days2 = Number(b.days);
     if (!Number.isInteger(days2) || days2 < 0 || days2 > 60) throw fail(400, "\u041A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u0434\u043D\u0456\u0432 \u2014 \u0432\u0456\u0434 0 \u0434\u043E 60.");
-    const tpl = String(b.tpl || "").trim();
+    const tpl = b.tpl === void 0 ? (await rvSettings()).tpl : String(b.tpl || "").trim();
     if (!tpl || tpl.length > 1e3) throw fail(400, "\u0422\u0435\u043A\u0441\u0442 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u2014 \u0432\u0456\u0434 1 \u0434\u043E 1000 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.");
     await putSetting2("mp_review", { days: days2, tpl });
     return c.json({ days: days2, tpl });
@@ -26364,25 +26639,6 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
   mountMarketCrm(app, { ev, db, fetchFn, services, onCron, onCleanup, orderOf, items, shopsOf, payInfo });
   mountMarketRemind(app, { done, db, services, onCron, shopsOf, kyivDT, failed: RZ_FAILED, orderOf, shared: shared2, clock: shared2.clock });
   const site = mountMarketSite(app, { db, services, onCron, done, orderOf });
-  const markAsked = async (o, user, via) => {
-    const at = nowIso();
-    const by = String(user?.name || user?.login || "").slice(0, 80);
-    await db.run(`UPDATE mp_orders SET asked_at = ?, asked_by = ?, asked_via = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [at, by, via, o.account_id, o.id]);
-    return { asked_at: at, asked_by: by, asked_via: via };
-  };
-  app.post("/api/mp/review/ask", async (c) => {
-    need(c, "market.edit");
-    const b = await c.req.json().catch(() => ({}));
-    const o = await rzOrderOf(b, c);
-    if (b.undo) {
-      await db.run(`UPDATE mp_orders SET asked_at = '', asked_by = '', asked_via = '' WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [o.account_id, o.id]);
-      await done(c, o, "review", "\u0437\u043D\u044F\u0442\u043E \u043F\u043E\u0437\u043D\u0430\u0447\u043A\u0443 \xAB\u043D\u0430\u0433\u0430\u0434\u0430\u043D\u043E \u043F\u0440\u043E \u0432\u0456\u0434\u0433\u0443\u043A\xBB");
-      return c.json({ asked_at: "", asked_by: "", asked_via: "" });
-    }
-    if (!RV_VIA[b.via] || b.via === "chat") throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0441\u043F\u043E\u0441\u0456\u0431.");
-    await done(c, o, "review", `\u043D\u0430\u0433\u0430\u0434\u0430\u043D\u043E \u043F\u0440\u043E \u0432\u0456\u0434\u0433\u0443\u043A: ${RV_VIA[b.via]}`);
-    return c.json(await markAsked(o, c.get("user"), b.via));
-  });
   app.post("/api/mp/review/chat", async (c) => {
     need(c, "market.edit");
     const b = await c.req.json().catch(() => ({}));
@@ -26399,7 +26655,21 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
     await rzAct(c, acc, (t) => rzSendMessage(fetchFn, t, { chatId: chat.id, receiverId: chat.userId, body: text2 }));
     await db.run(`UPDATE mp_orders SET chat_at = ? WHERE mp = 'rozetka' AND account_id = ? AND id = ?`, [kyivDTms(Date.now()), o.account_id, o.id]);
     await done(c, o, "msg", `\u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u043F\u043E\u043A\u0443\u043F\u0446\u044E \u0432 \u0447\u0430\u0442 \u0420\u043E\u0437\u0435\u0442\u043A\u0438: ${text2.slice(0, 200)}`);
-    return c.json(await markAsked(o, c.get("user"), "chat"));
+    return c.json(await reviews.markAsked(o, c.get("user"), "chat", { tpl: b.tpl || "" }));
+  });
+  const reviews = mountMarketReviews(app, {
+    db,
+    done,
+    kyivDT,
+    rzOrderOf,
+    rvSettings,
+    saveRows,
+    accOf: (...a) => accOf(...a),
+    keepDefault: () => addDaysStr(kyivDay4(), -KEEP_DAYS_BY_MP.rozetka),
+    spend: async (n) => {
+      const b = await histBudget();
+      await histSpend(b.day, b.used + n);
+    }
   });
   app.get("/api/mp/rz/raw/:account/:id", async (c) => {
     need(c, "api");
@@ -26547,16 +26817,16 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
 }
 
 // src/integrations/lpcrm-web.js
-var base = (sub) => `https://${sub}.lp-crm.biz`;
+var base = (sub2) => `https://${sub2}.lp-crm.biz`;
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-var browser = (sub, extra = {}) => ({
+var browser = (sub2, extra = {}) => ({
   "User-Agent": UA,
   Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
   "Accept-Language": "uk-UA,uk;q=0.9,en;q=0.8",
-  Origin: base(sub),
+  Origin: base(sub2),
   ...extra
 });
-var ajax = (sub, referer, cookie) => browser(sub, {
+var ajax = (sub2, referer, cookie) => browser(sub2, {
   Accept: "application/json, text/javascript, */*; q=0.01",
   "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
   "X-Requested-With": "XMLHttpRequest",
@@ -26576,20 +26846,20 @@ function mergeCookies(prev, res) {
   }
   return [...jar.values()].join("; ");
 }
-async function lpWebLogin(fetchFn, sub, login, pass) {
-  if (!sub || !login || !pass) throw Object.assign(new Error("\u041D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E \u043B\u043E\u0433\u0456\u043D \u0430\u0431\u043E \u043F\u0430\u0440\u043E\u043B\u044C LP-CRM."), { auth: true });
-  const { Origin: _o, ...page } = browser(sub);
-  const first = await fetchFn(`${base(sub)}/`, { headers: page, redirect: "manual" });
+async function lpWebLogin(fetchFn, sub2, login, pass) {
+  if (!sub2 || !login || !pass) throw Object.assign(new Error("\u041D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E \u043B\u043E\u0433\u0456\u043D \u0430\u0431\u043E \u043F\u0430\u0440\u043E\u043B\u044C LP-CRM."), { auth: true });
+  const { Origin: _o, ...page } = browser(sub2);
+  const first = await fetchFn(`${base(sub2)}/`, { headers: page, redirect: "manual" });
   let cookie = mergeCookies("", first);
   const firstText = await first.text().catch(() => "");
   const b0 = blocked(first, firstText, "\u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0430 \u0432\u0445\u043E\u0434\u0443");
   if (b0) throw b0;
-  const body = new URLSearchParams({ login, pass, REQUEST_URI: `${base(sub)}/`, HTTP_REFERER: `${base(sub)}/`, op: "login" });
-  const res = await fetchFn(`${base(sub)}/login`, {
+  const body = new URLSearchParams({ login, pass, REQUEST_URI: `${base(sub2)}/`, HTTP_REFERER: `${base(sub2)}/`, op: "login" });
+  const res = await fetchFn(`${base(sub2)}/login`, {
     method: "POST",
     redirect: "manual",
     body: body.toString(),
-    headers: ajax(sub, `${base(sub)}/`, cookie)
+    headers: ajax(sub2, `${base(sub2)}/`, cookie)
   });
   cookie = mergeCookies(cookie, res);
   const text2 = (await res.text().catch(() => "")).trim();
@@ -26603,13 +26873,13 @@ async function lpWebLogin(fetchFn, sub, login, pass) {
   if (!cookie) throw Object.assign(new Error("LP-CRM \u043D\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u043B\u0430 \u0441\u0435\u0441\u0456\u044E \u043F\u0456\u0441\u043B\u044F \u0432\u0445\u043E\u0434\u0443."), { auth: true });
   return cookie;
 }
-async function lpWebReceipts(fetchFn, sub, cookie, ids) {
+async function lpWebReceipts(fetchFn, sub2, cookie, ids) {
   const body = ["status=0", "mode=point", ...ids.map((id) => `ids%5B%5D=${encodeURIComponent(id)}`)].join("&");
-  const res = await fetchFn(`${base(sub)}/getOrdersPage?m=point&s=on&c=miss&n=${ids.length}&i=${encodeURIComponent(ids[0] || "")}`, {
+  const res = await fetchFn(`${base(sub2)}/getOrdersPage?m=point&s=on&c=miss&n=${ids.length}&i=${encodeURIComponent(ids[0] || "")}`, {
     method: "POST",
     redirect: "manual",
     body,
-    headers: ajax(sub, `${base(sub)}/orders`, cookie)
+    headers: ajax(sub2, `${base(sub2)}/orders`, cookie)
   });
   const text2 = await res.text().catch(() => "");
   const b2 = blocked(res, text2, "\u0441\u043F\u0438\u0441\u043E\u043A \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C");
@@ -30038,7 +30308,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "943f9e41735e" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "a3f63e236ab9" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
@@ -31724,7 +31994,7 @@ var schema13 = {
 // src/modules/market/schema.js
 var schema14 = {
   name: "market",
-  version: 26,
+  version: 27,
   tables: [
     // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
     // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
@@ -31927,6 +32197,29 @@ var schema14 = {
     PRIMARY KEY (mp, account_id, id)
   )`,
     `CREATE INDEX IF NOT EXISTS mp_reviews_order ON mp_reviews (mp, account_id, order_id)`,
+    // Нагадування про відгук: кожен дотик менеджера (at — за Києвом, як дати відгуків; person: '' — замовник, recipient — отримувач).
+    `CREATE TABLE IF NOT EXISTS mp_review_asks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL,
+    order_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    by_id INTEGER DEFAULT 0,
+    by_name TEXT DEFAULT '',
+    via TEXT DEFAULT '',
+    tpl TEXT DEFAULT '',
+    person TEXT DEFAULT ''
+  )`,
+    `CREATE INDEX IF NOT EXISTS mp_review_asks_order ON mp_review_asks (order_id)`,
+    `CREATE INDEX IF NOT EXISTS mp_review_asks_at ON mp_review_asks (at)`,
+    // Шаблони нагадувань — спільні для всіх менеджерів; main — підставляється першим.
+    `CREATE TABLE IF NOT EXISTS mp_review_tpl (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    main INTEGER DEFAULT 0,
+    updated_at TEXT DEFAULT '',
+    updated_by TEXT DEFAULT ''
+  )`,
     // Реклама Епіцентру (Epicentr Ads): API реклами немає — статистику кампанії завантажують файлом CSV з кабінету (epcads.js).
     // Кампанія — дата старту реклами (вводять при першому завантаженні, далі береться звідси).
     `CREATE TABLE IF NOT EXISTS mp_epc_ads_camp (
@@ -31983,6 +32276,11 @@ var schema14 = {
   // після додавання колонок: дублі (кілька замовлень одного покупця) — пошук за останніми 9 цифрами телефону й за активними
   after: [
     `CREATE INDEX IF NOT EXISTS mp_reviews_goods ON mp_reviews (mp, account_id, goods_id)`,
+    `CREATE INDEX IF NOT EXISTS mp_reviews_any ON mp_reviews (mp, order_id)`,
+    // нагадування, зроблені до появи журналу (asked_at — UTC; літній час скінчився 25.10.2026)
+    `INSERT INTO mp_review_asks (account_id, order_id, at, by_name, via)
+      SELECT account_id, id, datetime(asked_at, CASE WHEN asked_at < '2026-10-25T01' THEN '+3 hours' ELSE '+2 hours' END), asked_by, asked_via FROM mp_orders
+      WHERE mp = 'rozetka' AND asked_at != '' AND NOT EXISTS (SELECT 1 FROM mp_review_asks a WHERE a.order_id = mp_orders.id AND a.account_id = mp_orders.account_id)`,
     `CREATE INDEX IF NOT EXISTS mp_orders_crm ON mp_orders (crm_code)`,
     `CREATE INDEX IF NOT EXISTS mp_orders_p9 ON mp_orders (substr(phone, -9))`,
     `CREATE INDEX IF NOT EXISTS mp_orders_active ON mp_orders (mp, status_group)`
