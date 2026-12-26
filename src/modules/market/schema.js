@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'market',
-  version: 26,
+  version: 27,
   tables: [
   // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
   // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
@@ -207,6 +207,29 @@ export const schema = {
     PRIMARY KEY (mp, account_id, id)
   )`,
   `CREATE INDEX IF NOT EXISTS mp_reviews_order ON mp_reviews (mp, account_id, order_id)`,
+  // Нагадування про відгук: кожен дотик менеджера (at — за Києвом, як дати відгуків; person: '' — замовник, recipient — отримувач).
+  `CREATE TABLE IF NOT EXISTS mp_review_asks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL,
+    order_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    by_id INTEGER DEFAULT 0,
+    by_name TEXT DEFAULT '',
+    via TEXT DEFAULT '',
+    tpl TEXT DEFAULT '',
+    person TEXT DEFAULT ''
+  )`,
+  `CREATE INDEX IF NOT EXISTS mp_review_asks_order ON mp_review_asks (order_id)`,
+  `CREATE INDEX IF NOT EXISTS mp_review_asks_at ON mp_review_asks (at)`,
+  // Шаблони нагадувань — спільні для всіх менеджерів; main — підставляється першим.
+  `CREATE TABLE IF NOT EXISTS mp_review_tpl (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    main INTEGER DEFAULT 0,
+    updated_at TEXT DEFAULT '',
+    updated_by TEXT DEFAULT ''
+  )`,
   // Реклама Епіцентру (Epicentr Ads): API реклами немає — статистику кампанії завантажують файлом CSV з кабінету (epcads.js).
   // Кампанія — дата старту реклами (вводять при першому завантаженні, далі береться звідси).
   `CREATE TABLE IF NOT EXISTS mp_epc_ads_camp (
@@ -263,6 +286,11 @@ export const schema = {
   // після додавання колонок: дублі (кілька замовлень одного покупця) — пошук за останніми 9 цифрами телефону й за активними
   after: [
     `CREATE INDEX IF NOT EXISTS mp_reviews_goods ON mp_reviews (mp, account_id, goods_id)`,
+    `CREATE INDEX IF NOT EXISTS mp_reviews_any ON mp_reviews (mp, order_id)`,
+    // нагадування, зроблені до появи журналу (asked_at — UTC; літній час скінчився 25.10.2026)
+    `INSERT INTO mp_review_asks (account_id, order_id, at, by_name, via)
+      SELECT account_id, id, datetime(asked_at, CASE WHEN asked_at < '2026-10-25T01' THEN '+3 hours' ELSE '+2 hours' END), asked_by, asked_via FROM mp_orders
+      WHERE mp = 'rozetka' AND asked_at != '' AND NOT EXISTS (SELECT 1 FROM mp_review_asks a WHERE a.order_id = mp_orders.id AND a.account_id = mp_orders.account_id)`,
     `CREATE INDEX IF NOT EXISTS mp_orders_crm ON mp_orders (crm_code)`,
     `CREATE INDEX IF NOT EXISTS mp_orders_p9 ON mp_orders (substr(phone, -9))`,
     `CREATE INDEX IF NOT EXISTS mp_orders_active ON mp_orders (mp, status_group)`,

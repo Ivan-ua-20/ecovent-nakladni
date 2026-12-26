@@ -16,6 +16,7 @@ import { createMarketPages } from './pages/market.js';
 import { createMpSettingsPage } from './pages/mpcrm.js';
 import { createMpAdsPage } from './pages/mpads.js';
 import { createMpInboxPage } from './pages/mpinbox.js';
+import { createMpReviews } from './pages/mpreviews.js';
 import { createMpEpcAdsPage } from './pages/mpepcads.js';
 import { createAnAiPages } from './pages/anai.js';
 import { createRahunkyPages } from './pages/rahunky.js';
@@ -99,6 +100,7 @@ const SECTIONS = [
     { id: 'mpepc', label: 'Епіцентр' },
     { id: 'mpsite', label: 'Сайт iHunt' },
     { id: 'mpinbox', label: 'Покупці' },
+    { id: 'mpreviews', label: 'Відгуки' },
     { id: 'mpads', label: 'Реклама' },
     { id: 'mpepcads', label: 'Реклама Епіцентру' },
     { id: 'mpset', label: 'Налаштування' },
@@ -345,7 +347,8 @@ const { viewFops, viewOffices, viewTemplates, viewInvFops } = createRefsPages(ct
 const { viewSettings, viewNakladniSettings, viewRahunkySettings } = createSettingsPages(ctx);
 const { viewNp } = createNpPages();
 const { viewCron } = createCronPages();
-const { viewMarket } = createMarketPages({ can });
+const REVIEWS = createMpReviews({ can, userName: () => boot.user?.name || boot.user?.login || '', isAdmin: () => ['owner', 'admin'].includes(boot.user?.role) });
+const { viewMarket } = createMarketPages({ can, reviews: REVIEWS });
 const { viewMpSettings } = createMpSettingsPage({ can });
 const MPINBOX = createMpInboxPage({ can });
 const { viewMpAds } = createMpAdsPage({ can });
@@ -428,6 +431,7 @@ const routes = {
   mpset: (tab) => viewMpSettings(tab),
   mpads: (id) => viewMpAds(id),
   mpinbox: (kind) => MPINBOX.viewInbox(kind),
+  mpreviews: (tab) => REVIEWS.view(tab),
   mpepcads: (id) => viewMpEpcAds(id),
   rzorders: (id) => RETAIL.viewOrders(id),
   rzcomments: () => RZCOMMENTS.view(),

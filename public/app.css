@@ -148,12 +148,12 @@ table.list td select, table.list td input { padding: 6px 8px; }
 .tpl-preview-wrap { overflow: hidden; border-radius: 8px; }
 
 /* ----- Модальне вікно ----- */
-.modal-bg { position: fixed; inset: 0; background: rgba(12, 22, 19, .45); display: grid; place-items: center; z-index: 50; padding: 20px; }
+.modal-bg { position: fixed; inset: 0; background: rgba(12, 22, 19, .45); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; z-index: 50; padding: 20px; }
 .modal { background: var(--surface); border-radius: 12px; width: min(920px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
 .modal-head { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .modal-head h3 { margin: 0; }
 .modal-body { padding: 16px 18px; overflow: auto; }
-.modal-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
+.modal-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .items-edit { width: 100%; border-collapse: collapse; margin-top: 8px; }
 .items-edit th { font-size: 12px; color: var(--muted); text-align: left; padding: 4px; }
 .items-edit td { padding: 3px 4px; }
@@ -1913,3 +1913,25 @@ table.list tr.ep-pickrow > td { background: var(--accent-soft, #eef7f5); }
   .ea-cols .card { right: auto; left: 0; }
 }
 #eaAcc { width: auto; }
+
+/* Відгуки Розетки: вікно нагадування, статистика, шаблони */
+.ok-t { color: var(--ok); }
+.rvm-h { margin: 14px 0 4px; font-size: 14px; }
+.rvm-p { margin: 8px 0; }
+.rvm-p .btn-row { margin-top: 5px; }
+.rvm-log { background: var(--warn-soft); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
+.rvm-log > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
+.rvs-f { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.rvs-f .f-chips { flex: 0 1 auto; }
+.rvs-f select { width: auto; max-width: 100%; }
+.rvs-f label input { width: auto; }
+.rvs-k { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.rvt { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 12px; align-items: start; }
+.rvt .card + .card { margin-top: 0; }
+.rvt-i { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 8px; cursor: pointer; }
+.rvt-i:hover { border-color: #a9c9c2; }
+.rvt-i.on { border-color: var(--accent); background: var(--accent-soft); }
+.rvt-i .small { display: block; margin-top: 3px; overflow-wrap: anywhere; }
+.rvt-v { display: flex; flex-wrap: wrap; gap: 6px; }
+.rvt-p { background: #eef3f1; border-radius: 10px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+@media (max-width: 860px) { .rvt { grid-template-columns: minmax(0, 1fr); } .rvs-k { grid-template-columns: 1fr 1fr; } }
