@@ -23393,7 +23393,10 @@ function adsStat({ camps, from, to, today: today3, nameKey: nameKey4 }) {
     m.yd = outSale(s5.yd);
     m.d7 = outSale(s5.d7);
     const l = outSale(s5.life);
-    m.life = { spend: r24(life.spend), ad_sum: r24(life.ad_sum), ad_orders: Math.round(life.ad_orders), orders: l.orders, sum: l.sum, drr: pc(life.spend, life.ad_sum), share: pc(life.spend, l.sum) };
+    m.life = { spend: r24(life.spend), ad_sum: r24(life.ad_sum), ad_orders: Math.round(life.ad_orders), views: Math.round(life.views), clicks: Math.round(life.clicks), orders: l.orders, sum: l.sum, drr: pc(life.spend, life.ad_sum), share: pc(life.spend, l.sum) };
+    m.life.ctr = pc(m.life.clicks, m.life.views);
+    m.life.cpc = m.life.clicks > 0 ? r24(m.life.spend / m.life.clicks) : null;
+    m.life.cpo = m.life.ad_orders > 0 ? r24(m.life.spend / m.life.ad_orders) : null;
     return m;
   };
   const zero = () => ({ views: 0, clicks: 0, spend: 0, ad_sum: 0, ad_orders: 0 });
@@ -23435,7 +23438,7 @@ function adsStat({ camps, from, to, today: today3, nameKey: nameKey4 }) {
         const l = maps.get(k.last.id)?.get(key2) || x;
         const n = (sum2) => sum2 > 0 && x.price > 0 ? Math.round(sum2 / x.price) || (sum2 >= x.price / 4 ? 1 : 0) : 0;
         ad.ad_orders = n(ad.ad_sum);
-        const it = { x, key: key2, ad, life: { ...zero(), spend: l.spend, ad_sum: l.ad_sum, ad_orders: n(l.ad_sum) }, s: sales() };
+        const it = { x, key: key2, ad, life: { views: Number(l.views) || 0, clicks: Number(l.clicks) || 0, spend: l.spend, ad_sum: l.ad_sum, ad_orders: n(l.ad_sum) }, s: sales() };
         node.items.push(it);
         node.ad.spend += ad.spend;
         node.life.spend += l.spend;
@@ -23444,6 +23447,7 @@ function adsStat({ camps, from, to, today: today3, nameKey: nameKey4 }) {
       }
       for (const f of ["views", "clicks", "ad_sum"]) node.ad[f] = totalAt(k.p1, f) - totalAt(k.p0, f);
       node.ad.ad_orders = totalAt(k.p1, "orders") - totalAt(k.p0, "orders");
+      for (const f of ["views", "clicks"]) node.life[f] = Number(k.last.total[f]) || 0;
       node.life.ad_sum = Number(k.last.total.ad_sum) || 0;
       node.life.ad_orders = Number(k.last.total.orders) || 0;
       plus(total.ad, node.ad);
@@ -30308,7 +30312,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "a3f63e236ab9" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "08200ce5b510" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);

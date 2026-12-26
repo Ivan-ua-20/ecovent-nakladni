@@ -87,7 +87,10 @@ export function adsStat({ camps, from, to, today, nameKey }) {
     m.ad_share = m.ad_sum <= m.sum ? pc(m.ad_sum, m.sum) : null; // понад 100 % — Епіцентр зарахував рекламі й скасовані
     m.td = outSale(s.td); m.yd = outSale(s.yd); m.d7 = outSale(s.d7);
     const l = outSale(s.life);
-    m.life = { spend: r2(life.spend), ad_sum: r2(life.ad_sum), ad_orders: Math.round(life.ad_orders), orders: l.orders, sum: l.sum, drr: pc(life.spend, life.ad_sum), share: pc(life.spend, l.sum) };
+    m.life = { spend: r2(life.spend), ad_sum: r2(life.ad_sum), ad_orders: Math.round(life.ad_orders), views: Math.round(life.views), clicks: Math.round(life.clicks), orders: l.orders, sum: l.sum, drr: pc(life.spend, life.ad_sum), share: pc(life.spend, l.sum) };
+    m.life.ctr = pc(m.life.clicks, m.life.views);
+    m.life.cpc = m.life.clicks > 0 ? r2(m.life.spend / m.life.clicks) : null;
+    m.life.cpo = m.life.ad_orders > 0 ? r2(m.life.spend / m.life.ad_orders) : null;
     return m;
   };
   const zero = () => ({ views: 0, clicks: 0, spend: 0, ad_sum: 0, ad_orders: 0 });
@@ -123,7 +126,7 @@ export function adsStat({ camps, from, to, today, nameKey }) {
         const l = maps.get(k.last.id)?.get(key) || x;
         const n = (sum) => (sum > 0 && x.price > 0 ? Math.round(sum / x.price) || (sum >= x.price / 4 ? 1 : 0) : 0); // по товарах Епіцентр дає лише суму
         ad.ad_orders = n(ad.ad_sum);
-        const it = { x, key, ad, life: { ...zero(), spend: l.spend, ad_sum: l.ad_sum, ad_orders: n(l.ad_sum) }, s: sales() };
+        const it = { x, key, ad, life: { views: Number(l.views) || 0, clicks: Number(l.clicks) || 0, spend: l.spend, ad_sum: l.ad_sum, ad_orders: n(l.ad_sum) }, s: sales() };
         node.items.push(it);
         node.ad.spend += ad.spend;
         node.life.spend += l.spend;
@@ -132,6 +135,7 @@ export function adsStat({ camps, from, to, today, nameKey }) {
       }
       for (const f of ['views', 'clicks', 'ad_sum']) node.ad[f] = totalAt(k.p1, f) - totalAt(k.p0, f);
       node.ad.ad_orders = totalAt(k.p1, 'orders') - totalAt(k.p0, 'orders');
+      for (const f of ['views', 'clicks']) node.life[f] = Number(k.last.total[f]) || 0;
       node.life.ad_sum = Number(k.last.total.ad_sum) || 0;
       node.life.ad_orders = Number(k.last.total.orders) || 0;
       plus(total.ad, node.ad);
