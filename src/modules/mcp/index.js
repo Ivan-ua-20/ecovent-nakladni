@@ -23,7 +23,7 @@ const isBlocked = (p) => under(p, BLOCKED);
 // Зміни, яких Claude не робить навіть з ключем «з правом змін»: вхід і паролі, користувачі й ролі, ключі доступу,
 // повне відновлення/імпорт, розклад, API партнерів, кабінет партнера, вебхуки зовнішніх сервісів; а також налаштування,
 // кабінети (акаунти) сервісів, каси й ФОП з реквізитами — там логіни, паролі, API-ключі й банківські дані, які вводить лише людина на сайті.
-const WRITE_BLOCKED = [...BLOCKED, '/api/me/', '/api/users', '/api/admin/', '/api/jobs/key', '/api/mp/epc-ads/keys', '/api/lpcrm/proxy-test',
+const WRITE_BLOCKED = [...BLOCKED, '/api/me/', '/api/users', '/api/admin/', '/api/jobs/key', '/api/mp/epc-ads/keys', '/api/b2b/feed-prices/key', '/api/lpcrm/proxy-test',
   '/api/tg/me', '/api/tg/link', '/api/tg/hook', '/api/odb/hook', '/api/rzs/hook', '/api/mp/rz/me', '/api/mp/rz/require',
   // відповідь покупцю в Розетку надсилає лише менеджер (ШІ лише записує пораду — /api/mp/inbox/ai/draft)
   '/api/mp/inbox/send', '/api/mp/inbox/skip', '/api/mp/review/chat', '/api/rzs/comments/text', '/api/rzs/comments/skip',

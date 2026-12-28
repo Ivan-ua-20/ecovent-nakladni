@@ -23,6 +23,7 @@ import { mountB2bClaims } from './claims.js';
 import { mountB2bRepair } from './repair.js';
 import { mountB2bRestock } from './restock.js';
 import { mountB2bFeeds } from './feeds.js';
+import { mountB2bFeedPrices } from './feedprices.js';
 import { mountB2bApi } from './api.js';
 import { mountB2bNews } from './news.js';
 import { mountB2bNpTtn } from './npttn.js';
@@ -748,6 +749,7 @@ export function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {}
   mountB2bClaims(app, { db, services, myPartner, orders, repair });
   mountB2bApi(app, { db, myPartner, tgPartner: orders.tgPartner, CLIENT_STATUS, orderNo, payState, PAY_NAME });
   mountB2bFeeds(app, { db, myPartner, tgPartner: orders.tgPartner, tgGroup: orders.tgGroup, link: orders.link });
+  mountB2bFeedPrices(app, { db, partnerPrice });
   const tgdocs = mountB2bTgDocs(app, { db, services, orders, hooks });
   const pay = mountB2bPay(app, { db, services, orders, hooks });
   onCleanup(() => hooks.cleanup?.());

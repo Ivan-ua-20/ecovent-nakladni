@@ -380,6 +380,7 @@ export function createB2bPages(ctx = {}) {
             <div class="head-row" style="margin:0"><h3 style="margin:0">Фіди й таблиці</h3>${!ro() ? '<button class="btn sm primary" id="fNew">+ Посилання</button>' : ''}</div>
             <div class="small muted">Довідкові посилання для партнера: XML-фід, Google-таблиця, прайс. Партнер бачить їх у своєму каталозі й може скопіювати. Товари й ціни на сайті — як і раніше з LP-CRM.</div>
             <div id="feeds"><span class="small muted">Завантаження…</span></div>
+            <div class="small muted" id="fpInfo"></div>
           </div>
           <div class="card form-stack">
             <h3>Контакти</h3>
@@ -452,6 +453,28 @@ export function createB2bPages(ctx = {}) {
     };
     loadFeeds().catch(() => { $('#feeds') && ($('#feeds').innerHTML = '<span class="small muted">Не вдалося завантажити.</span>'); });
     $('#fNew') && ($('#fNew').onclick = () => feedForm(p, null, loadFeeds));
+    // Ціни закупівлі у фіді нашого сайту: ключ один на сайт, номер партнера — для налаштувань модуля.
+    const loadFeedPrices = async () => {
+      if (ro()) return;
+      const k = await api('GET', '/api/b2b/feed-prices/key');
+      const box = $('#fpInfo');
+      if (!box) return;
+      box.innerHTML = `Ціна закупівлі у фіді сайту: номер партнера — <b>${p.id}</b>. ${k.exists ? `Ключ ${esc(k.prefix)}… (${esc(k.by)}), ціни забирали: ${k.used_at ? fmtDateTime(k.used_at) : 'ще ні'}.` : 'Ключа ще немає.'}
+        <button class="btn sm" id="fpKey">${k.exists ? 'Новий ключ' : 'Створити ключ'}</button>`;
+      $('#fpKey').onclick = async () => {
+        if (k.exists && !await confirmDanger('Створити новий ключ?', 'Старий ключ одразу перестане діяти — новий треба вставити в модуль на сайті. До того у фідах лишаться останні отримані ціни.', 'Створити')) return;
+        try {
+          const { key } = await api('POST', '/api/b2b/feed-prices/key');
+          const m = modal('Ключ цін для фідів', `<div class="form-stack"><div>Вставте його в адмінці сайту: модуль «Ecovent: ціна закупівлі у фідах». Ключ показується <b>лише один раз</b>.</div>
+            <input id="fpVal" readonly value="${esc(key)}"></div>`, { footer: '<button class="btn" data-close>Закрити</button><button class="btn primary" id="fpCopy">Копіювати</button>' });
+          $('#fpCopy', m.el).onclick = async () => {
+            try { await navigator.clipboard.writeText(key); toast('Скопійовано'); } catch { $('#fpVal', m.el).select(); toast('Скопіюйте виділене: Ctrl+C'); }
+          };
+          loadFeedPrices().catch(() => 0);
+        } catch (e) { toast(e.message, true); }
+      };
+    };
+    loadFeedPrices().catch(() => 0);
     apiKeysCard($('#apiKeys'), `/api/b2b/partners/${p.id}/api-keys`, { canEdit: !ro(), admin: true }).catch(() => { $('#apiKeys') && ($('#apiKeys').innerHTML = '<span class="small muted">Не вдалося завантажити API-ключі.</span>'); });
     // Менеджер і нотатки
     api('GET', '/api/b2b/managers').then((list) => {
