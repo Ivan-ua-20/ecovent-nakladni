@@ -2861,7 +2861,7 @@ async function cashierMe(fetchFn, fop) {
 }
 
 // src/modules/refs/index.js
-var noTel = (s5) => Object.fromEntries(Object.entries(s5).filter(([k]) => !k.startsWith("binotel_") && !k.startsWith("chk_")));
+var noTel = (s5) => Object.fromEntries(Object.entries(s5).filter(([k]) => !k.startsWith("binotel_") && !k.startsWith("chk_") && !/(^|_)(key|secret|token|hash)$/.test(k)));
 var SECRET_FOP_FIELDS = ["checkbox_password", "checkbox_pin", "checkbox_license"];
 var FOP_FIELDS = [
   "short_name",
@@ -5518,10 +5518,10 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
   });
   app.put("/api/an/products", async (c) => {
     const list = await c.req.json();
-    const norm4 = (x) => x === "" || x == null ? null : parseInt(x, 10);
+    const norm6 = (x) => x === "" || x == null ? null : parseInt(x, 10);
     const st = (Array.isArray(list) ? list : []).filter((r) => parseInt(r.id, 10)).map((r) => [
       `UPDATE an_products SET brand_manual = ?, cat_manual = ?, seen = 1 WHERE product_id = ?`,
-      [norm4(r.brand_manual), norm4(r.cat_manual), parseInt(r.id, 10)]
+      [norm6(r.brand_manual), norm6(r.cat_manual), parseInt(r.id, 10)]
     ]);
     await db.batch(st);
     const changed = await rebrand(db);
@@ -7001,19 +7001,19 @@ function mountCatalog(app, { db, fetchFn, onCron = () => {
     return { saved, batches, done: !st.cursor, cursor: st.cursor || 0, total: st.total };
   }
   onCron("catalog", "\u0422\u043E\u0432\u0430\u0440\u0438 LP-CRM: \u0441\u043B\u043E\u0432\u043D\u0438\u043A \u0434\u043B\u044F \u043F\u0440\u0438\u0432'\u044F\u0437\u043A\u0438 \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u043C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0456\u0432 (\u043F\u043E 50 \u0437\u0430 \u0437\u0430\u043F\u0438\u0442, \u043A\u0456\u043B\u044C\u043A\u0430 \u043F\u0430\u0440\u0442\u0456\u0439 \u0437\u0430 \u0437\u0430\u043F\u0443\u0441\u043A, \u043F\u043E\u0432\u043D\u0438\u0439 \u043F\u0440\u043E\u0445\u0456\u0434 \u0440\u0430\u0437 \u043D\u0430 \u0434\u043E\u0431\u0443)", () => scan());
-  const J7 = (a) => JSON.stringify(a);
+  const J8 = (a) => JSON.stringify(a);
   const pick2 = (r) => ({ id: r.product_id, name: r.name, code: r.code, sku: r.sku, price: Number(r.price) || 0, active: Boolean(r.active) });
   const byIds = async (ids) => {
     const list = [...new Set(ids.map((x) => Number(x)).filter(Boolean))];
-    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE product_id IN (SELECT value FROM json_each(?))`, [J7(list)])).map(pick2) : [];
+    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE product_id IN (SELECT value FROM json_each(?))`, [J8(list)])).map(pick2) : [];
   };
   const byCode = async (codes) => {
     const list = [...new Set(codes.map(String).filter(Boolean))];
-    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE code IN (SELECT value FROM json_each(?)) ORDER BY active DESC, product_id`, [J7(list)])).map(pick2) : [];
+    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE code IN (SELECT value FROM json_each(?)) ORDER BY active DESC, product_id`, [J8(list)])).map(pick2) : [];
   };
   const bySkun = async (skuns) => {
     const list = [...new Set(skuns.map(String).filter(Boolean))];
-    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE skun != '' AND skun IN (SELECT value FROM json_each(?)) ORDER BY active DESC, product_id`, [J7(list)])).map((r) => ({ ...pick2(r), skun: r.skun })) : [];
+    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE skun != '' AND skun IN (SELECT value FROM json_each(?)) ORDER BY active DESC, product_id`, [J8(list)])).map((r) => ({ ...pick2(r), skun: r.skun })) : [];
   };
   async function search(q, limit = 20) {
     const text2 = String(q || "").trim();
@@ -7061,6 +7061,472 @@ function mountCatalog(app, { db, fetchFn, onCron = () => {
   });
   return { search, byIds, byCode, bySkun, brands, scan, parseName, normSku };
 }
+
+// src/modules/b2b/sitepairs.js
+var SITE_PAIRS = {
+  313: 8069,
+  323: 8080,
+  325: 8082,
+  326: 8085,
+  329: 8090,
+  344: 8825,
+  355: 8103,
+  378: 8121,
+  403: 8141,
+  410: 8146,
+  432: 8201,
+  439: 8775,
+  448: 8779,
+  461: 8093,
+  485: 8842,
+  495: 8202,
+  505: 8181,
+  510: 8572,
+  512: 8520,
+  515: 8518,
+  516: 8517,
+  517: 8089,
+  519: 8391,
+  520: 8392,
+  523: 8531,
+  524: 8530,
+  525: 8514,
+  526: 8527,
+  527: 8803,
+  528: 8800,
+  529: 8777,
+  533: 8528,
+  541: 8525,
+  543: 8501,
+  544: 8500,
+  545: 8497,
+  546: 8486,
+  547: 8484,
+  549: 8485,
+  550: 8470,
+  555: 8503,
+  556: 8504,
+  557: 8502,
+  558: 8505,
+  559: 8507,
+  560: 8506,
+  561: 8508,
+  562: 8509,
+  563: 8521,
+  566: 8532,
+  567: 8533,
+  568: 8534,
+  571: 8539,
+  572: 8538,
+  573: 8537,
+  574: 8536,
+  575: 8535,
+  582: 8545,
+  583: 8513,
+  584: 8512,
+  585: 8511,
+  586: 8510,
+  593: 8806,
+  595: 8804,
+  596: 8824,
+  597: 8837,
+  598: 8524,
+  599: 8601,
+  600: 8550,
+  602: 8087,
+  605: 8729,
+  607: 8575,
+  608: 8574,
+  609: 8573,
+  610: 8730,
+  612: 8801,
+  613: 8802,
+  614: 8846,
+  618: 8602,
+  619: 8522,
+  621: 8827,
+  622: 8839,
+  625: 8783,
+  626: 8772,
+  628: 8838,
+  639: 8555,
+  640: 8564,
+  641: 8563,
+  644: 8560,
+  645: 8559,
+  646: 8561,
+  647: 8562,
+  649: 8782,
+  654: 8845,
+  656: 8554,
+  657: 8790,
+  658: 8848,
+  659: 8732,
+  660: 8773,
+  662: 8829,
+  665: 8557,
+  667: 8776,
+  668: 8581,
+  669: 8582,
+  670: 8583,
+  673: 8843,
+  675: 8799,
+  676: 8826,
+  677: 8830,
+  678: 8831,
+  680: 8833,
+  681: 8835,
+  682: 8784,
+  687: 8844,
+  688: 8832,
+  690: 8598,
+  691: 8523,
+  692: 8600,
+  693: 8584,
+  694: 8735,
+  695: 8576,
+  696: 8556,
+  697: 8558,
+  698: 8578,
+  699: 8579,
+  899: 8604,
+  901: 8606,
+  902: 8605,
+  903: 8608,
+  904: 8607,
+  909: 8745,
+  911: 8086,
+  914: 8778,
+  918: 8596,
+  919: 8722,
+  920: 8570,
+  921: 8597,
+  922: 8568,
+  923: 8727,
+  924: 8591,
+  925: 8725,
+  926: 8593,
+  927: 8719,
+  928: 8718,
+  929: 8720,
+  930: 8594,
+  931: 8595,
+  932: 8569,
+  933: 8592,
+  934: 8571,
+  935: 8726,
+  936: 8590,
+  937: 8721,
+  938: 8587,
+  939: 8588,
+  940: 8585,
+  941: 8567,
+  942: 8609,
+  943: 8610,
+  944: 8614,
+  945: 8613,
+  946: 8612,
+  947: 8611,
+  950: 8616,
+  951: 8615,
+  952: 8621,
+  953: 8630,
+  954: 8565,
+  955: 8544,
+  956: 8543,
+  958: 8631,
+  959: 8626,
+  960: 8634,
+  963: 8739,
+  964: 8738,
+  966: 8733,
+  967: 8724,
+  968: 8743,
+  969: 8744,
+  970: 8742,
+  971: 8741,
+  972: 8740,
+  973: 8748,
+  977: 8637,
+  979: 8754,
+  980: 8798,
+  982: 8794,
+  983: 8796,
+  984: 8792,
+  985: 8791,
+  986: 8797,
+  987: 8793,
+  990: 8795,
+  991: 8553,
+  992: 8551,
+  993: 8487,
+  994: 8488,
+  995: 8750,
+  996: 8749,
+  997: 8786,
+  998: 8785,
+  999: 8787,
+  1e3: 8788,
+  1003: 8780,
+  1005: 8755,
+  1006: 8847,
+  1008: 8828,
+  1010: 8805,
+  1011: 8781,
+  1012: 8757,
+  1013: 8821,
+  1016: 8823,
+  1022: 8763,
+  1023: 8761,
+  1025: 8764,
+  1026: 8765,
+  1027: 8768,
+  1028: 8769,
+  1029: 8770,
+  1030: 8771,
+  1031: 8767,
+  1032: 8766,
+  1033: 8808,
+  1034: 8810,
+  1035: 8811,
+  1036: 8809,
+  1037: 8818,
+  1038: 8812,
+  1039: 8813,
+  1040: 8822,
+  1041: 8851,
+  1042: 8816,
+  1043: 8853,
+  1044: 8852,
+  1062: 8819,
+  1063: 8863,
+  1064: 8855,
+  1065: 8854,
+  1067: 8617
+};
+
+// src/modules/b2b/sitestock.js
+var SITE_HOST = "ecovent-expert.com.ua";
+var DEF_URL = `https://${SITE_HOST}/index.php?route=extension/feed/unixml/portal`;
+var EVERY = 60 * 6e4;
+var RETRY = 15 * 6e4;
+var STALE_H = 6;
+var K = { url: "b2b_site_url", key: "b2b_site_key", show: "b2b_site_show", ok: "b2b_site_ok_at", run: "b2b_site_run" };
+var J = JSON.stringify;
+var SITE_JOIN = "LEFT JOIN b2b_site_products sp ON sp.id = c.site_id AND sp.enabled = 1 AND sp.gone = 0";
+var FRESH = `(SELECT value FROM settings WHERE key = '${K.ok}') > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${STALE_H} hours')`;
+var siteCols = (partner) => `COALESCE(sp.url, '') AS site_url, CASE WHEN ${FRESH}${partner ? ` AND COALESCE((SELECT value FROM settings WHERE key = '${K.show}'), '1') != '0'` : ""} THEN sp.in_stock END AS site_stock`;
+var siteSnapshot = (orderId) => [`UPDATE b2b_orders SET site_stock = COALESCE((SELECT json_group_object(CAST(product_id AS TEXT), site_stock) FROM (
+    SELECT DISTINCT i.product_id, ${siteCols(false)} FROM b2b_order_items i JOIN b2b_catalog c ON c.product_id = i.product_id ${SITE_JOIN} WHERE i.order_id = ?
+  ) WHERE site_stock IS NOT NULL), '{}') WHERE id = ?`, [orderId, orderId]];
+var norm = (s5) => String(s5 || "").toLowerCase().replace(/[^a-z0-9а-яіїєґ+]/g, "");
+function autoPair(item, site, taken = /* @__PURE__ */ new Set()) {
+  const one = (list) => {
+    const on = list.filter((p) => p.enabled);
+    const r = on.length ? on : list;
+    return r.length === 1 && !taken.has(r[0].id) ? r[0].id : null;
+  };
+  const code = String(item.name || "").match(/\[(\d{5})\]/)?.[1];
+  if (code) {
+    const list = site.filter((p) => new RegExp(`^\\s*${code}(\\s|$)`).test(p.model) || /^\d{12,14}$/.test(p.ean) && p.ean.endsWith(code));
+    if (list.length) return one(list);
+  }
+  const art = norm(item.article);
+  if (art.length < 4) return null;
+  return one(site.filter((p) => norm(p.model) === art || norm(p.sku) === art || norm(String(p.model).replace(/^\s*\d{5}\s+/, "")) === art));
+}
+function mountB2bSiteStock(app, { db, fetchFn, services, onCron }) {
+  const settings = async () => Object.fromEntries((await db.all(`SELECT key, value FROM settings WHERE key IN (SELECT value FROM json_each(?))`, [J(Object.values(K))])).map((r) => [r.key, r.value]));
+  const parse9 = (s5) => {
+    try {
+      return JSON.parse(s5) || {};
+    } catch {
+      return {};
+    }
+  };
+  const isStale = (okAt) => !okAt || Date.now() - Date.parse(okAt) > STALE_H * 36e5;
+  async function readFeed(s5) {
+    const u = new URL(s5[K.url] || DEF_URL);
+    u.searchParams.set("key", s5[K.key]);
+    let r;
+    try {
+      r = await fetchFn(u.toString(), { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(25e3) });
+    } catch (e) {
+      if (e.pending) throw e;
+      throw fail(502, "\u0421\u0430\u0439\u0442 \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454 \u2014 \u0441\u043F\u0440\u043E\u0431\u0443\u0454\u043C\u043E \u0449\u0435 \u0440\u0430\u0437 \u043F\u0456\u0437\u043D\u0456\u0448\u0435.");
+    }
+    const text2 = await r.text();
+    if (!r.ok) throw fail(502, `\u0421\u0430\u0439\u0442 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432 \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E ${r.status}.`);
+    let d;
+    try {
+      d = JSON.parse(text2);
+    } catch {
+      throw fail(502, /выключена|вимкнен/i.test(text2) ? "\u0424\u0456\u0434 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E: \u0443\u0432\u0456\u043C\u043A\u043D\u0456\u0442\u044C \xAB\u0421\u0442\u0430\u0442\u0443\u0441\xBB \u0443 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445 \u0444\u0456\u0434\u0443 portal (UniXML)." : "\u0421\u0430\u0439\u0442 \u043D\u0435 \u0432\u0456\u0434\u0434\u0430\u0432 \u0434\u0430\u043D\u0456: \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u043A\u043B\u044E\u0447 \u0444\u0456\u0434\u0443 \u0456 \u0447\u0438 \u0432\u0432\u0456\u043C\u043A\u043D\u0435\u043D\u043E \u0444\u0456\u0434 portal \u0432 UniXML.");
+    }
+    const list = (Array.isArray(d?.products) ? d.products : []).filter((p) => Number(p?.id) > 0).map((p) => ({
+      id: Number(p.id),
+      name: String(p.name || "").slice(0, 300),
+      model: String(p.model || "").slice(0, 120),
+      sku: String(p.sku || "").slice(0, 80),
+      ean: String(p.ean || "").slice(0, 40),
+      url: /^https?:\/\//.test(p.url || "") ? String(p.url).slice(0, 600) : "",
+      enabled: p.on ? 1 : 0,
+      in_stock: p.in_stock ? 1 : 0
+    }));
+    if (!list.length) throw fail(502, "\u0424\u0456\u0434 \u0441\u0430\u0439\u0442\u0443 \u043F\u043E\u0440\u043E\u0436\u043D\u0456\u0439 \u2014 \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456 \u0434\u0430\u043D\u0456 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.");
+    return list;
+  }
+  const FIELDS = ["name", "model", "sku", "ean", "url", "enabled", "in_stock"];
+  async function sync(s5) {
+    const list = await readFeed(s5);
+    const [old, free, busy] = await Promise.all([
+      db.all(`SELECT id, ${FIELDS.join(", ")}, gone FROM b2b_site_products`),
+      db.all(`SELECT product_id, name, article FROM b2b_catalog WHERE site_id IS NULL`),
+      db.all(`SELECT site_id FROM b2b_catalog WHERE site_id > 0`)
+    ]);
+    const was = new Map(old.map((r) => [r.id, r]));
+    const now = new Set(list.map((p) => p.id));
+    const live = old.filter((r) => !r.gone).length;
+    if (live > 20 && list.length < live / 2) throw fail(502, `\u0423 \u0444\u0456\u0434\u0456 \u0441\u0430\u0439\u0442\u0443 \u043B\u0438\u0448\u0435 ${list.length} \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u0437\u0430\u043C\u0456\u0441\u0442\u044C ${live} \u2014 \u0441\u0445\u043E\u0436\u0435 \u043D\u0430 \u0437\u0431\u0456\u0439, \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456 \u0434\u0430\u043D\u0456 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.`);
+    const changed = list.filter((p) => {
+      const o = was.get(p.id);
+      return !o || o.gone || FIELDS.some((f) => o[f] !== p[f]);
+    });
+    const gone = old.filter((r) => !r.gone && !now.has(r.id)).map((r) => r.id);
+    const taken = new Set(busy.map((r) => r.site_id));
+    const pairs = [];
+    const take = (pid, id) => {
+      taken.add(id);
+      pairs.push([pid, id]);
+    };
+    const rest = free.filter((f) => {
+      const id = SITE_PAIRS[f.product_id];
+      if (!id || !now.has(id) || taken.has(id)) return true;
+      take(f.product_id, id);
+      return false;
+    });
+    for (const f of rest) {
+      const id = autoPair(f, list, taken);
+      if (id) take(f.product_id, id);
+    }
+    const at = nowIso();
+    const st = [];
+    if (changed.length) st.push([`INSERT INTO b2b_site_products (id, ${FIELDS.join(", ")}, gone, updated_at)
+      SELECT json_extract(value, '$.id'), ${FIELDS.map((f) => `json_extract(value, '$.${f}')`).join(", ")}, 0, ? FROM json_each(?) WHERE true
+      ON CONFLICT(id) DO UPDATE SET ${FIELDS.map((f) => `${f} = excluded.${f}`).join(", ")}, gone = 0, updated_at = excluded.updated_at`, [at, J(changed)]]);
+    if (gone.length) st.push([`UPDATE b2b_site_products SET gone = 1, updated_at = ? WHERE id IN (SELECT value FROM json_each(?))`, [at, J(gone)]]);
+    if (pairs.length) st.push([`UPDATE b2b_catalog SET site_id = (SELECT json_extract(value, '$[1]') FROM json_each(?) WHERE json_extract(value, '$[0]') = b2b_catalog.product_id)
+      WHERE site_id IS NULL AND product_id IN (SELECT json_extract(value, '$[0]') FROM json_each(?))`, [J(pairs), J(pairs)]]);
+    if (st.length) await db.batch(st);
+    return { count: list.length, changed: changed.length, gone: gone.length, paired: pairs.length };
+  }
+  async function run(s5) {
+    const prev = parse9(s5[K.run]);
+    const at = nowIso();
+    try {
+      const r = await sync(s5);
+      await putSetting(db, K.ok, at);
+      await putSetting(db, K.run, J({ at, ok: true, ...r }));
+      if (prev.warned) await services.notify?.sendText({ admins: true, section: "b2b" }, "\u2705 \u041D\u0430\u044F\u0432\u043D\u0456\u0441\u0442\u044C \u0456\u0437 \u0441\u0430\u0439\u0442\u0443 \u0437\u043D\u043E\u0432\u0443 \u043E\u043D\u043E\u0432\u043B\u044E\u0454\u0442\u044C\u0441\u044F.").catch(() => 0);
+      return r;
+    } catch (e) {
+      if (e.pending) throw e;
+      const error = e.status ? e.message : "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043E\u043D\u043E\u0432\u0438\u0442\u0438 \u043D\u0430\u044F\u0432\u043D\u0456\u0441\u0442\u044C \u0456\u0437 \u0441\u0430\u0439\u0442\u0443.";
+      const warn = !prev.warned && s5[K.ok] && isStale(s5[K.ok]);
+      await putSetting(db, K.run, J({ at, ok: false, error, warned: Boolean(prev.warned || warn) }));
+      if (warn) await services.notify?.sendText({ admins: true, section: "b2b" }, `\u26A0\uFE0F \u041D\u0430\u044F\u0432\u043D\u0456\u0441\u0442\u044C \u0456\u0437 \u0441\u0430\u0439\u0442\u0443 \u043D\u0435 \u043E\u043D\u043E\u0432\u043B\u044E\u0454\u0442\u044C\u0441\u044F \u043F\u043E\u043D\u0430\u0434 ${STALE_H} \u0433\u043E\u0434: ${error}
+\u041F\u043E\u0437\u043D\u0430\u0447\u043A\u0438 \u043D\u0430\u044F\u0432\u043D\u043E\u0441\u0442\u0456 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430\u043C \u0442\u0438\u043C\u0447\u0430\u0441\u043E\u0432\u043E \u043F\u0440\u0438\u0445\u043E\u0432\u0430\u043D\u043E.`).catch(() => 0);
+      throw e.status ? e : fail(502, error);
+    }
+  }
+  onCron("b2b-site", "B2B: \u043D\u0430\u044F\u0432\u043D\u0456\u0441\u0442\u044C \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u0456\u0437 \u0441\u0430\u0439\u0442\u0443 ecovent-expert (\u0440\u0430\u0437 \u043D\u0430 \u0433\u043E\u0434\u0438\u043D\u0443)", async () => {
+    const s5 = await settings();
+    if (!s5[K.key]) return { skipped: "\u043A\u043B\u044E\u0447 \u0444\u0456\u0434\u0443 \u0441\u0430\u0439\u0442\u0443 \u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E" };
+    const last = parse9(s5[K.run]);
+    if (last.at && Date.now() - Date.parse(last.at) < (last.ok ? EVERY : RETRY) - 6e4) return { skipped: "\u0449\u0435 \u043D\u0435 \u0447\u0430\u0441" };
+    return run(s5);
+  });
+  const OPEN3 = `c.hidden = 0 AND c.rrp > 0 AND c.brand_id IN (SELECT m.brand_id FROM b2b_margins m JOIN b2b_partners p ON p.id = m.partner_id WHERE p.active = 1 AND COALESCE(p.deleted_at, '') = '')`;
+  app.get("/api/b2b/site-stock", async (c) => {
+    need(c, "b2b.admin");
+    const [s5, n, unpaired] = await Promise.all([
+      settings(),
+      db.get(`SELECT COUNT(CASE WHEN sp.id IS NOT NULL THEN 1 END) AS paired, COUNT(CASE WHEN sp.in_stock = 0 AND ${OPEN3} THEN 1 END) AS out_open FROM b2b_catalog c ${SITE_JOIN}`),
+      // без пари, а також із парою, яку на сайті вимкнено чи видалено
+      db.all(`SELECT c.product_id, c.name, c.article, c.site_id, x.name AS site_name FROM b2b_catalog c ${SITE_JOIN} LEFT JOIN b2b_site_products x ON x.id = c.site_id
+        WHERE ${OPEN3} AND sp.id IS NULL AND COALESCE(c.site_id, -1) != 0 ORDER BY c.name LIMIT 200`)
+    ]);
+    const last = parse9(s5[K.run]);
+    return c.json({
+      url: s5[K.url] || DEF_URL,
+      key: s5[K.key] ? MASK : "",
+      show: s5[K.show] !== "0",
+      ok_at: s5[K.ok] || "",
+      error: last.ok === false ? last.error || "" : "",
+      stale: isStale(s5[K.ok]),
+      stale_h: STALE_H,
+      paired: n?.paired || 0,
+      out_open: n?.out_open || 0,
+      unpaired: s5[K.ok] ? unpaired : []
+    });
+  });
+  app.put("/api/b2b/site-stock/settings", async (c) => {
+    need(c, "b2b.admin");
+    const b = await c.req.json();
+    const s5 = await settings();
+    if (b.url !== void 0) {
+      let u;
+      try {
+        u = new URL(String(b.url).trim() || DEF_URL);
+      } catch {
+        throw fail(400, "\u0410\u0434\u0440\u0435\u0441\u0430 \u0444\u0456\u0434\u0443 \u2014 \u043F\u043E\u0432\u043D\u0435 \u043F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F, \u0449\u043E \u043F\u043E\u0447\u0438\u043D\u0430\u0454\u0442\u044C\u0441\u044F \u0437 https://");
+      }
+      if (u.protocol !== "https:" || u.port || u.username || u.hostname !== SITE_HOST && u.hostname !== `www.${SITE_HOST}`) throw fail(400, `\u0410\u0434\u0440\u0435\u0441\u0430 \u0444\u0456\u0434\u0443 \u043C\u0430\u0454 \u0431\u0443\u0442\u0438 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456 ${SITE_HOST}.`);
+      const inUrl = u.searchParams.get("key");
+      u.searchParams.delete("key");
+      if (inUrl && (!b.key || b.key === MASK)) b.key = inUrl;
+      if (u.toString() !== (s5[K.url] || DEF_URL)) await putSetting(db, K.url, u.toString());
+    }
+    const key2 = String(b.key ?? "").trim();
+    if (key2 && key2 !== MASK) {
+      if (key2.length < 16) throw fail(400, "\u041A\u043B\u044E\u0447 \u0437\u0430\u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u2014 \u0432\u0456\u0434 16 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432. \u0412\u0456\u043D \u043C\u0430\u0454 \u0437\u0431\u0456\u0433\u0430\u0442\u0438\u0441\u044F \u0437 \u043F\u043E\u043B\u0435\u043C \xAB\u041A\u043B\u044E\u0447 \u0437\u0430\u0445\u0438\u0441\u0442\u0443 \u0432\u0456\u0434 \u0437\u0430\u043F\u0443\u0441\u043A\u0443\xBB \u0443 \u0444\u0456\u0434\u0456 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456.");
+      await putSetting(db, K.key, key2);
+    }
+    if (b.show !== void 0) await putSetting(db, K.show, b.show ? "1" : "0");
+    await logAudit(db, { user: c.get("user"), kind: "b2b", refId: 0, action: "\u0437\u043C\u0456\u043D\u0435\u043D\u043E \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \xAB\u041D\u0430\u044F\u0432\u043D\u0456\u0441\u0442\u044C \u0456\u0437 \u0441\u0430\u0439\u0442\u0443\xBB", changes: [] }).catch(() => 0);
+    return c.json({ ok: true });
+  });
+  app.post("/api/b2b/site-stock/sync", async (c) => {
+    need(c, "b2b.admin");
+    const s5 = await settings();
+    if (!s5[K.key]) throw fail(400, "\u0421\u043F\u0435\u0440\u0448\u0443 \u0432\u043A\u0430\u0436\u0456\u0442\u044C \u0456 \u0437\u0431\u0435\u0440\u0435\u0436\u0456\u0442\u044C \u043A\u043B\u044E\u0447 \u0444\u0456\u0434\u0443.");
+    return c.json(await run(s5));
+  });
+  app.get("/api/b2b/site-stock/products", async (c) => {
+    need(c, "b2b.admin");
+    const words = norm2(c.req.query("q")).slice(0, 6);
+    const rows = await db.all(`SELECT id, name, model, enabled, in_stock FROM b2b_site_products WHERE gone = 0 ORDER BY enabled DESC, name`);
+    return c.json({ rows: rows.filter((r) => {
+      const t = `${r.id} ${r.name} ${r.model}`.toLowerCase();
+      return words.every((w) => t.includes(w));
+    }).slice(0, 40) });
+  });
+  app.put("/api/b2b/site-stock/pair/:pid{[0-9]+}", async (c) => {
+    need(c, "b2b.admin");
+    const pid = Number(c.req.param("pid"));
+    const { site_id: raw2 } = await c.req.json();
+    const id = raw2 === null || raw2 === void 0 ? null : Number(raw2);
+    if (id !== null && (!Number.isInteger(id) || id < 0)) throw fail(400, "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0442\u043E\u0432\u0430\u0440 \u0437\u0456 \u0441\u043F\u0438\u0441\u043A\u0443.");
+    const cur = await db.get(`SELECT name FROM b2b_catalog WHERE product_id = ?`, [pid]);
+    if (!cur) throw fail(404, "\u0422\u043E\u0432\u0430\u0440\u0443 \u043D\u0435\u043C\u0430\u0454 \u0432 \u043A\u0430\u0442\u0430\u043B\u043E\u0437\u0456.");
+    const site = id ? await db.get(`SELECT name FROM b2b_site_products WHERE id = ? AND gone = 0`, [id]) : null;
+    if (id && !site) throw fail(404, "\u0422\u0430\u043A\u043E\u0433\u043E \u0442\u043E\u0432\u0430\u0440\u0443 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456 \u0432\u0436\u0435 \u043D\u0435\u043C\u0430\u0454 \u2014 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A.");
+    await db.run(`UPDATE b2b_catalog SET site_id = ? WHERE product_id = ?`, [id, pid]);
+    await logAudit(db, { user: c.get("user"), kind: "b2b", refId: 0, action: `\u0442\u043E\u0432\u0430\u0440 \u043D\u0430 \u0441\u0430\u0439\u0442\u0456 \u0434\u043B\u044F \xAB${cur.name}\xBB: ${site ? site.name : id === 0 ? "\u043D\u0430 \u0441\u0430\u0439\u0442\u0456 \u043D\u0435\u043C\u0430\u0454" : "\u0448\u0443\u043A\u0430\u0442\u0438 \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u043E"}`, changes: [] }).catch(() => 0);
+    return c.json({ ok: true });
+  });
+}
+var norm2 = (q) => String(q || "").toLowerCase().split(/\s+/).filter(Boolean);
 
 // src/modules/b2b/filters.js
 function kyivOffsetMin(ms2) {
@@ -7864,7 +8330,7 @@ ${e.email}` : ""}`;
       [p.id, e.id, entityText(e), total, String(b.comment || "").trim().slice(0, 1e3), userName3(c.get("user")), now, now, deliveryOf(b.delivery), terms, payDays, c.get("user")?.id || null]
     );
     if (pk || ship) await db.batch(pkRows(r.lastId));
-    await db.batch([...itemRows(r.lastId, items), [
+    await db.batch([...itemRows(r.lastId, items), siteSnapshot(r.lastId), [
       `INSERT INTO b2b_order_log (order_id, at, user_name, action) VALUES (?, ?, ?, ?)`,
       [r.lastId, now, userName3(c.get("user")), `\u043E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u043E \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u043D\u0430 ${uah3(total)}${deliveryOf(b.delivery) === "pickup" ? ` (\u0441\u0430\u043C\u043E\u0432\u0438\u0432\u0456\u0437${pk ? `, \u0437\u0430\u0431\u0438\u0440\u0430\u0454: ${pickupTxt(pk)}` : ""})` : ""}: ${itemsTxt(items)}`.slice(0, 2e3)]
     ]]);
@@ -8055,6 +8521,7 @@ ${link(c, `b2borders/${o.id}`)}`);
       `UPDATE b2b_orders SET status = 'invoice_wait', entity_id = ?, entity = ?, comment = ?, updated_at = ? WHERE id = ?`,
       [e.id, entityText(e), String(b.comment || "").trim().slice(0, 1e3), now, open.id]
     );
+    await db.batch([siteSnapshot(open.id)]);
     await log(open.id, c.get("user"), `\u0441\u0444\u043E\u0440\u043C\u043E\u0432\u0430\u043D\u043E \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043D\u0430 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E: ${uah3(open.total)}, \u044E\u0440\u043E\u0441\u043E\u0431\u0430 ${e.name}`);
     const items = await db.all(`SELECT product_id, name, article, qty, price FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [open.id]);
     const full = orderText("\u{1F195} \u0421\u0444\u043E\u0440\u043C\u043E\u0432\u0430\u043D\u043E \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E (\u0437 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C \u043A\u043B\u0456\u0454\u043D\u0442\u0456\u0432)", { id: open.id, entity: entityText(e), total: open.total, comment: b.comment }, p, items);
@@ -8082,6 +8549,7 @@ ${link(c, `b2borders/${open.id}`)}`);
       [e.id, entityText(e), comment, terms, payDays, nowIso(), open.id]
     );
     if (!claim.changes) throw fail(409, "\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u0432\u0436\u0435 \u0441\u0444\u043E\u0440\u043C\u043E\u0432\u0430\u043D\u043E \u2014 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
+    await db.batch([siteSnapshot(open.id)]);
     await log(open.id, c.get("user"), `\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u0441\u0444\u043E\u0440\u043C\u0443\u0432\u0430\u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u0456\u0437 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C \u043A\u043B\u0456\u0454\u043D\u0442\u0456\u0432: ${uah3(open.total)}, \u044E\u0440\u043E\u0441\u043E\u0431\u0430 ${e.name}${terms === "postpay" ? `, \u0432\u0456\u0434\u0441\u0442\u0440\u043E\u0447\u043A\u0430 ${payDays} \u0434\u043D.` : ""}`);
     const items = await db.all(`SELECT product_id, name, article, qty, price FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [open.id]);
     const full = orderText("\u{1F195} \u0421\u0444\u043E\u0440\u043C\u043E\u0432\u0430\u043D\u043E \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E (\u0437 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u044C \u043A\u043B\u0456\u0454\u043D\u0442\u0456\u0432)", { id: open.id, entity: entityText(e), total: open.total, comment, pay_terms: terms, pay_days: payDays }, p, items);
@@ -8129,6 +8597,7 @@ ${link(c, `porders/${open.id}`)}`);
   }
   const publicOrder = (o) => {
     const out = { ...o, number: orderNo(o.id), status_name: ANY_STATUS[o.status] || o.status };
+    delete out.site_stock;
     if (o.kind === "supply") {
       out.delivery = deliveryOf(o.delivery);
       out.delivery_name = DELIVERY[out.delivery];
@@ -8228,18 +8697,27 @@ ${link(c, `porders/${open.id}`)}`);
       [exceptId, supplyId]
     ).then(aggLines);
   }
-  async function orderDetail(o) {
+  async function orderDetail(o, { partner = false } = {}) {
     if (o.kind === "client" && o.supply_id && o.supply_status === void 0) {
       o = { ...o, supply_status: (await db.get(`SELECT status FROM b2b_orders WHERE id = ?`, [o.supply_id]))?.status || "" };
     }
     const [items, files, history, clients] = await Promise.all([
-      db.all(`SELECT product_id, name, article, qty, price, rrp, COALESCE(restocked, 0) AS restocked FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [o.id]),
+      db.all(`SELECT i.product_id, i.name, i.article, i.qty, i.price, i.rrp, COALESCE(i.restocked, 0) AS restocked, ${siteCols(partner)}
+        FROM b2b_order_items i LEFT JOIN b2b_catalog c ON c.product_id = i.product_id ${SITE_JOIN} WHERE i.order_id = ? ORDER BY i.id`, [o.id]),
       db.all(`SELECT f.id, f.kind, f.name, f.mime, f.size, f.created_by, f.created_at, f.doc_type, f.ttn, t.name AS doc_name
         FROM b2b_files f LEFT JOIN b2b_doc_types t ON t.id = f.doc_type WHERE f.order_id = ? ORDER BY f.id`, [o.id]),
       db.all(`SELECT at, user_name, action FROM b2b_order_log WHERE order_id = ? ORDER BY id DESC LIMIT 100`, [o.id]),
       o.kind === "supply" ? db.all(`SELECT id, status, client_name, total, created_at, restock_state FROM b2b_orders WHERE supply_id = ? AND kind = 'client' ORDER BY id DESC`, [o.id]) : []
     ]);
     const out = { order: publicOrder(o), items, files: files.map((f) => ({ ...f, kind_name: f.doc_name || FILE_KIND[f.kind] || f.kind })), history };
+    if (!partner && o.site_stock) {
+      let was = {};
+      try {
+        was = JSON.parse(o.site_stock) || {};
+      } catch {
+      }
+      for (const i of items) i.site_was = was[i.product_id] ?? null;
+    }
     if (o.kind === "supply") {
       out.clients = clients.map((x) => ({ ...x, number: orderNo(x.id), status_name: CLIENT_STATUS[x.status] || x.status }));
       out.left = clients.length ? await supplyLeft(o.id) : aggLines(items.map((i) => ({ ...i, used: 0 })));
@@ -8267,7 +8745,7 @@ ${link(c, `porders/${open.id}`)}`);
     const p = await myPartner(c);
     const o = await orderOf(c.req.param("id"), p.id);
     if (o.kind !== "supply") throw fail(404, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
-    return c.json({ ...await orderDetail(o), can_send: await canSend(c, p) });
+    return c.json({ ...await orderDetail(o, { partner: true }), can_send: await canSend(c, p) });
   });
   app.put("/api/b2b/p/orders/:id", async (c) => {
     const p = await myPartner(c);
@@ -8300,6 +8778,7 @@ ${link(c, `porders/${open.id}`)}`);
     await db.batch([
       [`DELETE FROM b2b_order_items WHERE order_id = ?`, [o.id]],
       ...itemRows(o.id, items),
+      ...isDraft ? [] : [siteSnapshot(o.id)],
       [
         `UPDATE b2b_orders SET entity_id = ?, entity = ?, total = ?, comment = ?, delivery = ?, ship_to = ?, pay_terms = ?, pay_days = ?, updated_at = ? WHERE id = ?`,
         [e.id, entityText(e), total, String(b.comment ?? o.comment ?? "").trim().slice(0, 1e3), delivery, ship ? JSON.stringify(ship) : "", terms, payDays, nowIso(), o.id]
@@ -8338,6 +8817,7 @@ ${link(c, `b2borders/${o.id}`)}`);
     await checkTerms(p, o.pay_terms === "postpay" ? "postpay" : "prepay", o.total, o.id);
     const claim = await db.run(`UPDATE b2b_orders SET status = 'invoice_wait', entity = ?, created_at = ?, updated_at = ?, author_id = ? WHERE id = ? AND status = 'draft'`, [entityText(e), nowIso(), nowIso(), c.get("user")?.id || null, o.id]);
     if (!claim.changes) throw fail(409, "\u0427\u0435\u0440\u043D\u0435\u0442\u043A\u0443 \u0432\u0436\u0435 \u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E.");
+    await db.batch([siteSnapshot(o.id)]);
     await log(o.id, c.get("user"), `\u0432\u0456\u0434\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u043D\u0430 ${uah3(o.total)}: ${itemsTxt(items)}`);
     const full = orderText("\u{1F195} \u041D\u043E\u0432\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F", { id: o.id, entity: entityText(e), total: o.total, comment: o.comment, delivery: o.delivery, pay_terms: o.pay_terms, pay_days: o.pay_days, pickup_by: o.pickup_by }, p, items) + await authorLine(c.get("user")?.id);
     await tgAdmins(`${full}
@@ -8476,6 +8956,7 @@ ${link(c, `porders/${r.lastId}`)}`;
     const now = nowIso();
     const claim = await db.run(`UPDATE b2b_orders SET status = 'invoice_wait', entity_id = ?, entity = ?, updated_at = ? WHERE id = ? AND status = 'confirm'`, [e.id, entityText(e), now, o.id]);
     if (!claim.changes) throw fail(409, "\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u0432\u0436\u0435 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E.");
+    await db.batch([siteSnapshot(o.id)]);
     await log(o.id, c.get("user"), `\u043F\u0430\u0440\u0442\u043D\u0435\u0440 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E; \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043D\u0430 ${e.name}`);
     const items = await db.all(`SELECT product_id, name, article, qty, price FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [o.id]);
     const full = orderText("\u2705 \u041F\u0430\u0440\u0442\u043D\u0435\u0440 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E", { ...o, entity: entityText(e) }, p, items);
@@ -9813,7 +10294,7 @@ ${link(base2, `porders/${s5.id}`)}` : ""}`);
     const p = await myPartner(c);
     const o = await myClientOrder(c, p);
     if (o.crm_id) await refreshCrm({ partnerId: p.id });
-    return c.json({ ...await orderDetail(await orderOf(o.id, p.id)), missing: await missingDocs(o) });
+    return c.json({ ...await orderDetail(await orderOf(o.id, p.id), { partner: true }), missing: await missingDocs(o) });
   });
   const docTypes = (partnerId) => db.all(`SELECT id, name, required, print FROM b2b_doc_types WHERE partner_id = ? AND active = 1 ORDER BY sort, id`, [partnerId]);
   app.get("/api/b2b/p/doc-types", async (c) => c.json(await docTypes((await myPartner(c)).id)));
@@ -12196,14 +12677,14 @@ ${link(c, `porders/${o.id}`)}`);
     if (!changed.length) return;
     const ids = (await db.all(`SELECT id FROM b2b_orders WHERE supply_id = ? AND kind = 'client' AND status != 'cancelled'`, [o.id])).map((r) => r.id);
     if (!ids.length) return;
-    const J7 = JSON.stringify(ids);
+    const J8 = JSON.stringify(ids);
     const hit = await db.all(
       `SELECT DISTINCT order_id FROM b2b_order_items WHERE order_id IN (SELECT value FROM json_each(?)) AND product_id IN (SELECT value FROM json_each(?))`,
-      [J7, JSON.stringify(changed.map((i) => i.product_id))]
+      [J8, JSON.stringify(changed.map((i) => i.product_id))]
     );
     if (!hit.length) return;
     await db.batch([
-      ...changed.map((i) => [`UPDATE b2b_order_items SET price = ?, rrp = ? WHERE product_id = ? AND order_id IN (SELECT value FROM json_each(?))`, [i.price, i.rrp, i.product_id, J7]]),
+      ...changed.map((i) => [`UPDATE b2b_order_items SET price = ?, rrp = ? WHERE product_id = ? AND order_id IN (SELECT value FROM json_each(?))`, [i.price, i.rrp, i.product_id, J8]]),
       [`UPDATE b2b_orders SET total = (SELECT ROUND(COALESCE(SUM(ROUND(qty * price, 2)), 0), 2) FROM b2b_order_items WHERE order_id = b2b_orders.id), updated_at = ?
         WHERE id IN (SELECT value FROM json_each(?))`, [nowIso(), JSON.stringify(hit.map((r) => r.order_id))]]
     ]);
@@ -12820,7 +13301,7 @@ var OPEN = ["new", "review", "approved"];
 function mountB2bClaims(app, { db, services = {}, myPartner, orders, repair = null }) {
   const { orderOf, itemRows, storeFile, sendFile, groupOf: groupOf2, log, tgAdmins, tgPartner, tgGroup, link, uah: uah5, h: h11, entityText } = orders;
   const userName9 = (u) => u?.name || u?.login || "";
-  const J7 = (v, d) => {
+  const J8 = (v, d) => {
     try {
       return JSON.parse(v || "") ?? d;
     } catch {
@@ -12840,8 +13321,8 @@ function mountB2bClaims(app, { db, services = {}, myPartner, orders, repair = nu
     want_name: CLAIM_WANT[r.want] || r.want,
     return_name: RETURN_MODE[r.return_mode] || "",
     defect_name: DEFECT_STATE[r.defect] || "",
-    items: J7(r.items, []),
-    want_items: J7(r.want_items, []),
+    items: J8(r.items, []),
+    want_items: J8(r.want_items, []),
     order_number: r.order_id ? orderNo(r.order_id) : "",
     exch_number: r.exch_supply_id ? orderNo(r.exch_supply_id) : ""
   });
@@ -13105,7 +13586,7 @@ ${link(c, `b2bclaims/${r.id}`)}`);
         entity = entityText(e);
       }
     }
-    const base2 = cl.want === "other" ? J7(cl.want_items, []) : J7(cl.items, []);
+    const base2 = cl.want === "other" ? J8(cl.want_items, []) : J8(cl.items, []);
     const rrp = new Map((await db.all(
       `SELECT product_id, rrp FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`,
       [JSON.stringify(base2.map((i) => i.product_id))]
@@ -13750,7 +14231,7 @@ var MAX_D1 = 5 * 1024 * 1024;
 var MAX_R2 = 100 * 1024 * 1024;
 var PART2 = 600 * 1024;
 var SEND_PER_CALL = 20;
-var J = (a) => JSON.stringify(a);
+var J2 = (a) => JSON.stringify(a);
 var h8 = (s5) => String(s5 ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 var str2 = (v, n) => String(v ?? "").trim().slice(0, n);
 var toB642 = (bytes) => {
@@ -13874,7 +14355,7 @@ function mountB2bNews(app, { db, fetchFn = fetch, services = {}, myPartner, part
   const filesOf = async (n) => {
     const ids = parseJson(n.body, []).map((b) => b.file).filter(Boolean);
     if (!ids.length) return /* @__PURE__ */ new Map();
-    return new Map((await db.all(`SELECT id, name, mime, size FROM b2b_news_files WHERE id IN (SELECT value FROM json_each(?))`, [J(ids)])).map((f) => [f.id, f]));
+    return new Map((await db.all(`SELECT id, name, mime, size FROM b2b_news_files WHERE id IN (SELECT value FROM json_each(?))`, [J2(ids)])).map((f) => [f.id, f]));
   };
   const coverOf = (n, partner = false) => {
     if (n.cover) return fileUrl(n.cover, partner);
@@ -13890,7 +14371,7 @@ function mountB2bNews(app, { db, fetchFn = fetch, services = {}, myPartner, part
   const partnersOf = async (n) => {
     const aud = audienceOf(n);
     return db.all(`SELECT id, name, tg_group, tg_group_title FROM b2b_partners WHERE active = 1 AND COALESCE(deleted_at, '') = ''
-      ${aud.length ? "AND id IN (SELECT value FROM json_each(?))" : ""} ORDER BY name`, aud.length ? [J(aud)] : []);
+      ${aud.length ? "AND id IN (SELECT value FROM json_each(?))" : ""} ORDER BY name`, aud.length ? [J2(aud)] : []);
   };
   app.get("/api/b2b/news", async (c) => {
     need(c, "b2b.view");
@@ -13958,11 +14439,11 @@ function mountB2bNews(app, { db, fetchFn = fetch, services = {}, myPartner, part
       title: str2(b.title, 200),
       summary: str2(b.summary, 600),
       category: cat,
-      brands: J([...new Set((Array.isArray(b.brands) ? b.brands : []).map(Number).filter((x) => x > 0))].slice(0, 20)),
+      brands: J2([...new Set((Array.isArray(b.brands) ? b.brands : []).map(Number).filter((x) => x > 0))].slice(0, 20)),
       cover: Number(b.cover) || null,
       cover_url: /^https:\/\//.test(String(b.cover_url || "")) ? str2(b.cover_url, 500) : "",
-      body: J(cleanBlocks(b.body)),
-      audience: Array.isArray(b.audience) && b.audience.length ? J([...new Set(b.audience.map(Number).filter(Boolean))]) : "",
+      body: J2(cleanBlocks(b.body)),
+      audience: Array.isArray(b.audience) && b.audience.length ? J2([...new Set(b.audience.map(Number).filter(Boolean))]) : "",
       pinned: b.pinned ? 1 : 0,
       tg: b.tg === false ? 0 : 1,
       // для вибраних партнерів — завжди внутрішня; інакше публічна, якщо не вимкнено явно
@@ -14340,10 +14821,10 @@ function mountB2bNews(app, { db, fetchFn = fetch, services = {}, myPartner, part
     const ids = [...new Set(parseJson(n.body, []).filter((b) => b.t === "product").map((b) => b.product_id))];
     if (!ids.length) return [];
     if (!partner) {
-      return (await db.all(`SELECT product_id, name, article, rrp, image FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`, [J(ids)])).map((r) => ({ id: r.product_id, name: r.name, article: r.article, rrp: r.rrp, image: r.image }));
+      return (await db.all(`SELECT product_id, name, article, rrp, image FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`, [J2(ids)])).map((r) => ({ id: r.product_id, name: r.name, article: r.article, rrp: r.rrp, image: r.image }));
     }
     const rows = await db.all(`SELECT c.product_id, c.name, c.article, c.rrp, c.image, ${PM_COLS} FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN}
-      WHERE m.partner_id = ? AND c.product_id IN (SELECT value FROM json_each(?)) AND c.hidden = 0`, [kyivDay(), partner.id, J(ids)]);
+      WHERE m.partner_id = ? AND c.product_id IN (SELECT value FROM json_each(?)) AND c.hidden = 0`, [kyivDay(), partner.id, J2(ids)]);
     return rows.map((r) => ({ id: r.product_id, name: r.name, article: r.article, rrp: r.rrp, image: r.image, price: r.rrp > 0 ? partnerPrice2(r.rrp, r.margin) : null }));
   }
   app.get("/api/b2b/news/products", async (c) => {
@@ -14560,9 +15041,9 @@ function npUpdateProps(doc, dateTime) {
   return out;
 }
 var KEEP = ["Cost", "Weight", "SeatsAmount", "PayerType", "PaymentMethod", "RecipientsPhone", "RecipientAddress", "CityRecipient", "AfterpaymentOnGoodsCost", "BackwardDeliverySum", "ServiceType"];
-var norm = (k, v) => ["Cost", "Weight", "AfterpaymentOnGoodsCost", "BackwardDeliverySum", "SeatsAmount"].includes(k) ? money2(v) : String(v ?? "").trim();
+var norm3 = (k, v) => ["Cost", "Weight", "AfterpaymentOnGoodsCost", "BackwardDeliverySum", "SeatsAmount"].includes(k) ? money2(v) : String(v ?? "").trim();
 function npDocDiff(a, b) {
-  return KEEP.filter((k) => norm(k, a[k]) !== norm(k, b[k])).map((k) => `${k}: ${a[k] ?? "\u2014"} \u2192 ${b[k] ?? "\u2014"}`);
+  return KEEP.filter((k) => norm3(k, a[k]) !== norm3(k, b[k])).map((k) => `${k}: ${a[k] ?? "\u2014"} \u2192 ${b[k] ?? "\u2014"}`);
 }
 async function npSetSendDate(fetchFn, apiKey, doc, dateTime) {
   return (await npCall(fetchFn, apiKey, "InternetDocument", "update", npUpdateProps(doc, dateTime)))[0] || {};
@@ -14980,7 +15461,7 @@ ${link(c, `pclients/${o.id}`)}`).catch(() => 0);
 
 // src/modules/b2b/margins.js
 var LEVELS = { brand: "\u0411\u0440\u0435\u043D\u0434", category: "\u041A\u0430\u0442\u0435\u0433\u043E\u0440\u0456\u044F", product: "\u0422\u043E\u0432\u0430\u0440" };
-var J2 = (a) => JSON.stringify(a);
+var J3 = (a) => JSON.stringify(a);
 var day = (v) => {
   const s5 = String(v ?? "").trim();
   if (!s5) return "";
@@ -15012,7 +15493,7 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
   async function describe(rows) {
     const [brands, cats, partners] = await Promise.all([brandNames(), catNames(), db.all(`SELECT id, name FROM b2b_partners WHERE COALESCE(deleted_at, '') = ''`)]);
     const pIds = [...new Set(rows.filter((r) => r.level === "product").map((r) => r.ref_id))];
-    const prods = new Map(pIds.length ? (await db.all(`SELECT product_id, name, rrp FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`, [J2(pIds)])).map((p) => [p.product_id, p]) : []);
+    const prods = new Map(pIds.length ? (await db.all(`SELECT product_id, name, rrp FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`, [J3(pIds)])).map((p) => [p.product_id, p]) : []);
     const pn = new Map(partners.map((p) => [p.id, p.name]));
     const t = kyivDay();
     return rows.map((r) => {
@@ -15085,9 +15566,9 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     let partners = "";
     if (Array.isArray(b.partners) && b.partners.length) {
       const ids = [...new Set(b.partners.map(Number).filter(Boolean))];
-      const ok = await db.all(`SELECT id FROM b2b_partners WHERE id IN (SELECT value FROM json_each(?)) AND COALESCE(deleted_at, '') = ''`, [J2(ids)]);
+      const ok = await db.all(`SELECT id FROM b2b_partners WHERE id IN (SELECT value FROM json_each(?)) AND COALESCE(deleted_at, '') = ''`, [J3(ids)]);
       if (ok.length !== ids.length) throw fail(400, "\u041D\u0435 \u0432\u0441\u0456\u0445 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0456\u0432 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u2014 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
-      partners = J2(ids.sort((x, y) => x - y));
+      partners = J3(ids.sort((x, y) => x - y));
     }
     return { name: String(b.name ?? "").trim().slice(0, 80), level, ref_id: ref3, margin, margin_wh: marginWh, date_from: from, date_to: to, partners };
   }
@@ -15148,7 +15629,7 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
   };
   async function covered(items) {
     if (!items.length) return [];
-    const ids = (lv) => J2([...new Set(items.filter((i) => i.level === lv).map((i) => Number(i.ref_id)))]);
+    const ids = (lv) => J3([...new Set(items.filter((i) => i.level === lv).map((i) => Number(i.ref_id)))]);
     return db.all(`SELECT c.product_id, c.name, c.article, c.rrp, c.brand_id, COALESCE(a.cat_manual, a.category_id, 0) AS cat
       FROM b2b_catalog c LEFT JOIN an_products a ON a.product_id = c.product_id
       WHERE c.hidden = 0 AND (c.brand_id IN (SELECT value FROM json_each(?)) OR COALESCE(a.cat_manual, a.category_id, 0) IN (SELECT value FROM json_each(?))
@@ -15159,7 +15640,7 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     if (!rows.length) return /* @__PURE__ */ new Map();
     const logs = await db.all(
       `SELECT product_id, old_rrp FROM b2b_price_log WHERE at >= ? AND product_id IN (SELECT value FROM json_each(?)) ORDER BY at, id`,
-      [kyivStartIso(d), J2(rows.map((r) => r.product_id))]
+      [kyivStartIso(d), J3(rows.map((r) => r.product_id))]
     );
     const first = /* @__PURE__ */ new Map();
     for (const l of logs) if (!first.has(l.product_id) && l.old_rrp > 0) first.set(l.product_id, l.old_rrp);
@@ -15194,9 +15675,9 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     let partners = "";
     if (Array.isArray(b.partners) && b.partners.length) {
       const ids = [...new Set(b.partners.map(Number).filter(Boolean))];
-      const ok = await db.all(`SELECT id FROM b2b_partners WHERE id IN (SELECT value FROM json_each(?)) AND COALESCE(deleted_at, '') = ''`, [J2(ids)]);
+      const ok = await db.all(`SELECT id FROM b2b_partners WHERE id IN (SELECT value FROM json_each(?)) AND COALESCE(deleted_at, '') = ''`, [J3(ids)]);
       if (ok.length !== ids.length) throw fail(400, "\u041D\u0435 \u0432\u0441\u0456\u0445 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0456\u0432 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u2014 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
-      partners = J2(ids.sort((x, y) => x - y));
+      partners = J3(ids.sort((x, y) => x - y));
     }
     const raw2 = Array.isArray(b.items) ? b.items : [];
     if (!raw2.length) throw fail(400, "\u0414\u043E\u0434\u0430\u0439\u0442\u0435 \u0432 \u0430\u043A\u0446\u0456\u044E \u0445\u043E\u0447\u0430 \u0431 \u043E\u0434\u0438\u043D \u0431\u0440\u0435\u043D\u0434, \u043A\u0430\u0442\u0435\u0433\u043E\u0440\u0456\u044E \u0447\u0438 \u0442\u043E\u0432\u0430\u0440.");
@@ -15204,7 +15685,7 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     const brands = await brandNames();
     const cats = await catNames();
     const prodIds = raw2.filter((i) => i.level === "product").map((i) => Number(i.ref_id));
-    const prods = new Map(prodIds.length ? (await db.all(`SELECT product_id, name FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`, [J2(prodIds)])).map((r) => [r.product_id, r.name]) : []);
+    const prods = new Map(prodIds.length ? (await db.all(`SELECT product_id, name FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`, [J3(prodIds)])).map((r) => [r.product_id, r.name]) : []);
     const minRaw = String(b.min_margin ?? "").trim().replace(",", ".");
     const minM = minRaw === "" ? null : Number(minRaw);
     if (minM != null && (!Number.isFinite(minM) || minM < 0 || minM > 60)) throw fail(400, "\u041C\u0456\u043D\u0456\u043C\u0430\u043B\u044C\u043D\u0430 \u043C\u0430\u0440\u0436\u0430 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0430 \u2014 \u0432\u0456\u0434 0 \u0434\u043E 60 % (\u0430\u0431\u043E \u043F\u043E\u0440\u043E\u0436\u043D\u044C\u043E).");
@@ -15317,7 +15798,7 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     const rules = await db.all(`SELECT level, ref_id, margin, margin_wh, sale_price, margin_set, margin_wh_set FROM b2b_margin_rules WHERE promo_id = ? ORDER BY id`, [p.id]);
     const [brands, cats] = await Promise.all([brandNames(), catNames()]);
     const pIds = rules.filter((r) => r.level === "product").map((r) => r.ref_id);
-    const prods = new Map(pIds.length ? (await db.all(`SELECT product_id, name, article, rrp, brand_id FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`, [J2(pIds)])).map((r) => [r.product_id, r]) : []);
+    const prods = new Map(pIds.length ? (await db.all(`SELECT product_id, name, article, rrp, brand_id FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`, [J3(pIds)])).map((r) => [r.product_id, r]) : []);
     const ids = parseIds(p.partners);
     return c.json({
       id: p.id,
@@ -15415,12 +15896,12 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     const items = await db.all(`SELECT level, ref_id, margin, margin_wh, sale_price FROM b2b_margin_rules WHERE promo_id = ? AND deleted_at = ''`, [promo.id]);
     const cov = await covered(items);
     if (!cov.length) return [];
-    const ids = J2(cov.map((r) => r.product_id));
+    const ids = J3(cov.map((r) => r.product_id));
     const q = (d) => db.all(`SELECT c.product_id, c.name, c.article, c.rrp, c.brand_id, COALESCE(a.cat_manual, a.category_id, 0) AS cat, ${PM_COLS}
       FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN} LEFT JOIN an_products a ON a.product_id = c.product_id
       WHERE m.partner_id = ? AND c.hidden = 0 AND c.rrp > 0 AND c.product_id IN (SELECT value FROM json_each(?)) ORDER BY c.name`, [d, p.id, ids]);
-    const [now, norm4, brands, cats] = await Promise.all([q(promo.at), q("0000-00-00"), brandNames(), catNames()]);
-    const nm = new Map(norm4.map((r) => [r.product_id, r]));
+    const [now, norm6, brands, cats] = await Promise.all([q(promo.at), q("0000-00-00"), brandNames(), catNames()]);
+    const nm = new Map(norm6.map((r) => [r.product_id, r]));
     return now.map((r) => {
       const n = nm.get(r.product_id) || r;
       return {
@@ -15474,7 +15955,7 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     const codes = [...new Set(String(b.text || "").split(/[\n\r\t;,]+/).map((x) => x.trim()).filter(Boolean))].slice(0, 1e3);
     if (!codes.length) return c.json({ found: [], missing: [] });
     const rows = await db.all(`SELECT c.product_id AS id, c.name, c.article, c.rrp, c.brand_id FROM b2b_catalog c
-      WHERE c.hidden = 0 AND (LOWER(TRIM(c.article)) IN (SELECT LOWER(value) FROM json_each(?)) OR CAST(c.product_id AS TEXT) IN (SELECT value FROM json_each(?)))`, [J2(codes), J2(codes)]);
+      WHERE c.hidden = 0 AND (LOWER(TRIM(c.article)) IN (SELECT LOWER(value) FROM json_each(?)) OR CAST(c.product_id AS TEXT) IN (SELECT value FROM json_each(?)))`, [J3(codes), J3(codes)]);
     const brands = await brandNames();
     const byArt = /* @__PURE__ */ new Map();
     const byId = /* @__PURE__ */ new Map();
@@ -15520,14 +16001,14 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     const raised = rows.filter((r) => itemFor(items, r)?.need > (itemFor(items, r)?.margin_set ?? 0)).length;
     if (raised && f?.min_margin) warnings.push(`\u0417\u043D\u0438\u0436\u043A\u0443 \u043F\u0456\u0434\u043D\u044F\u0442\u043E \u0434\u043E \u043C\u0456\u043D\u0456\u043C\u0430\u043B\u044C\u043D\u043E\u0457 \u043C\u0430\u0440\u0436\u0456 ${f.min_margin} % \u0432\u0456\u0434 \u0430\u043A\u0446\u0456\u0439\u043D\u043E\u0457 \u0446\u0456\u043D\u0438: ${raised} ${raised === 1 ? "\u0442\u043E\u0432\u0430\u0440" : "\u0442\u043E\u0432\u0430\u0440\u0456\u0432"} (\u0443 \u043A\u043E\u043B\u043E\u043D\u0446\u0456 \xAB%\xBB \u2014 \u043F\u0456\u0434\u0441\u0443\u043C\u043E\u043A)`);
     const ids = f ? parseIds(f.partners) : [];
-    const partners = await db.all(`SELECT id, name FROM b2b_partners WHERE active = 1 AND COALESCE(deleted_at, '') = '' ${ids.length ? "AND id IN (SELECT value FROM json_each(?))" : ""} ORDER BY name`, ids.length ? [J2(ids)] : []);
+    const partners = await db.all(`SELECT id, name FROM b2b_partners WHERE active = 1 AND COALESCE(deleted_at, '') = '' ${ids.length ? "AND id IN (SELECT value FROM json_each(?))" : ""} ORDER BY name`, ids.length ? [J3(ids)] : []);
     const byId = new Map(rows.map((r) => [r.product_id, r]));
     const higher = [];
     if (rows.length) {
       for (const p of partners.slice(0, 30)) {
-        const norm4 = await db.all(`SELECT c.product_id, ${PM_COLS} FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN}
-          WHERE m.partner_id = ? AND c.hidden = 0 AND c.rrp > 0 AND c.product_id IN (SELECT value FROM json_each(?))`, ["0000-00-00", p.id, J2(rows.map((r) => r.product_id))]);
-        const n = norm4.filter((r) => {
+        const norm6 = await db.all(`SELECT c.product_id, ${PM_COLS} FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN}
+          WHERE m.partner_id = ? AND c.hidden = 0 AND c.rrp > 0 AND c.product_id IN (SELECT value FROM json_each(?))`, ["0000-00-00", p.id, J3(rows.map((r) => r.product_id))]);
+        const n = norm6.filter((r) => {
           const it = itemFor(items, byId.get(r.product_id));
           return it && Number(r.margin) > Number(it.margin);
         }).length;
@@ -16052,11 +16533,11 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
       params.push(parseInt(brand, 10) || 0);
     }
     if (q) {
-      where.push("(LOWER(name) LIKE ? OR CAST(product_id AS TEXT) = ?)");
+      where.push("(LOWER(c.name) LIKE ? OR CAST(c.product_id AS TEXT) = ?)");
       params.push(`%${q}%`, q);
     }
     const [rows, names, state] = await Promise.all([
-      db.all(`SELECT * FROM b2b_catalog ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY brand_id, name LIMIT 500`, params),
+      db.all(`SELECT c.*, ${siteCols(false)} FROM b2b_catalog c ${SITE_JOIN} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY c.brand_id, c.name LIMIT 500`, params),
       brandNames(),
       catalogState()
     ]);
@@ -16254,8 +16735,8 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
   app.get("/api/b2b/p/catalog", async (c) => {
     const p = await myPartner(c);
     const [rows, names, cats] = await Promise.all([
-      db.all(`SELECT c.product_id, c.name, c.article, c.rrp, c.image, c.brand_id, c.announced_at, ${PM_COLS}, COALESCE(a.cat_manual, a.category_id, 0) AS cat
-        FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN} LEFT JOIN an_products a ON a.product_id = c.product_id
+      db.all(`SELECT c.product_id, c.name, c.article, c.rrp, c.image, c.brand_id, c.announced_at, ${siteCols(true)}, ${PM_COLS}, COALESCE(a.cat_manual, a.category_id, 0) AS cat
+        FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN} ${SITE_JOIN} LEFT JOIN an_products a ON a.product_id = c.product_id
         WHERE m.partner_id = ? AND c.hidden = 0 AND c.rrp > 0 ORDER BY c.name`, [kyivDay(), p.id]).then((r) => withGrace(db, p, r)),
       // ціна з урахуванням відстрочки підвищення
       brandNames(),
@@ -16291,6 +16772,9 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
         special_until: r.special_until || "",
         price_wh: partnerPrice(r.rrp, r.margin_wh),
         // ціна закупівлі на склад партнера
+        site_url: r.site_url,
+        site_stock: r.site_stock ?? null,
+        // сторінка на сайті й наявність (1 / 0, null — невідомо)
         // відстрочка підвищення: поки діє стара ціна — нова й коли почне діяти
         ...r.rrp_new ? { rrp_new: r.rrp_new, price_new: partnerPrice(r.rrp_new, r.margin), price_wh_new: partnerPrice(r.rrp_new, r.margin_wh), grace_until: r.grace_until } : {},
         // «Новинка» — 14 днів після того, як адмін надіслав її партнерам (до розсилки партнер про неї не дізнається).
@@ -16311,6 +16795,7 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
   mountB2bApi(app, { db, myPartner, tgPartner: orders.tgPartner, CLIENT_STATUS, orderNo, payState, PAY_NAME });
   mountB2bFeeds(app, { db, myPartner, tgPartner: orders.tgPartner, tgGroup: orders.tgGroup, link: orders.link });
   mountB2bFeedPrices(app, { db, partnerPrice });
+  mountB2bSiteStock(app, { db, fetchFn, services, onCron });
   const tgdocs = mountB2bTgDocs(app, { db, services, orders, hooks });
   const pay = mountB2bPay(app, { db, services, orders, hooks });
   onCleanup(() => hooks.cleanup?.());
@@ -17716,7 +18201,7 @@ var HEAD = {
 var NEED = ["id", "author", "at", "text", "url"];
 var MAX_ROWS = 3e3;
 var str3 = (v, n) => String(v ?? "").trim().slice(0, n);
-var norm2 = (v) => String(v ?? "").toLowerCase().replace(/[^\p{L}\d]+/gu, " ").trim();
+var norm4 = (v) => String(v ?? "").toLowerCase().replace(/[^\p{L}\d]+/gu, " ").trim();
 var parse3 = (s5, d) => {
   try {
     return JSON.parse(s5 || "") ?? d;
@@ -17745,8 +18230,8 @@ function split(raw2) {
   return { text: plain(body.replace(/<b>\s*(?:Переваги|Достоинства|Недоліки|Недостатки)[\s\S]*$/i, "")), pros: part("\u041F\u0435\u0440\u0435\u0432\u0430\u0433\u0438|\u0414\u043E\u0441\u0442\u043E\u0438\u043D\u0441\u0442\u0432\u0430"), cons: part("\u041D\u0435\u0434\u043E\u043B\u0456\u043A\u0438|\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043A\u0438"), replies };
 }
 function threadsOf(rows) {
-  const head = (rows[0] || []).map(norm2);
-  const col = Object.fromEntries(Object.entries(HEAD).map(([k, t]) => [k, head.findIndex((h11) => h11 === norm2(t) || h11.startsWith(norm2(t)))]));
+  const head = (rows[0] || []).map(norm4);
+  const col = Object.fromEntries(Object.entries(HEAD).map(([k, t]) => [k, head.findIndex((h11) => h11 === norm4(t) || h11.startsWith(norm4(t)))]));
   if (NEED.some((k) => col[k] < 0)) throw fail(400, "\u0426\u0435 \u043D\u0435 \u0444\u0430\u0439\u043B \u043A\u043E\u043C\u0435\u043D\u0442\u0430\u0440\u0456\u0432 \u0420\u043E\u0437\u0435\u0442\u043A\u0438. \u0423 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456 \u043F\u043E\u0441\u0442\u0430\u0447\u0430\u043B\u044C\u043D\u0438\u043A\u0430 \u0432\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 \xAB\u041A\u043E\u043C\u0435\u043D\u0442\u0430\u0440\u0456 \u2192 \u041A\u043E\u043C\u0435\u043D\u0442\u0430\u0440\u0456 \u0434\u043E \u0442\u043E\u0432\u0430\u0440\u0456\u0432\xBB \u0456 \u0432\u0438\u0432\u0430\u043D\u0442\u0430\u0436\u0442\u0435 Excel \u0437\u0432\u0456\u0434\u0442\u0438.");
   const map = /* @__PURE__ */ new Map();
   let skipped = 0;
@@ -19084,14 +19569,14 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     if (rows.some((r) => r.ttn)) await services.analytics?.ttnQuick?.().catch(() => 0);
     const ttns = [...new Set(rows.map((r) => normTtn2(r.ttn)).filter(Boolean))];
     const phones = suggest ? [...new Set(rows.map((r) => phone94(r.phone)).filter((p) => p.length === 9))] : [];
-    const J7 = (a2) => JSON.stringify(a2);
+    const J8 = (a2) => JSON.stringify(a2);
     const [a, b, k] = await Promise.all([
-      ttns.length ? db.all(`SELECT code FROM an_ttn_recent WHERE ttn IN (SELECT value FROM json_each(?))`, [J7(ttns)]).catch(() => []) : [],
-      ttns.length ? db.all(`SELECT code FROM an_orders WHERE ttn IN (SELECT value FROM json_each(?))`, [J7(ttns)]).catch(() => []) : [],
-      db.all(`SELECT code FROM order_keys WHERE k IN (SELECT value FROM json_each(?))`, [J7([...ttns, ...phones.map((p) => `p:${p}`)])]).catch(() => [])
+      ttns.length ? db.all(`SELECT code FROM an_ttn_recent WHERE ttn IN (SELECT value FROM json_each(?))`, [J8(ttns)]).catch(() => []) : [],
+      ttns.length ? db.all(`SELECT code FROM an_orders WHERE ttn IN (SELECT value FROM json_each(?))`, [J8(ttns)]).catch(() => []) : [],
+      db.all(`SELECT code FROM order_keys WHERE k IN (SELECT value FROM json_each(?))`, [J8([...ttns, ...phones.map((p) => `p:${p}`)])]).catch(() => [])
     ]);
     let codes = [...new Set([...a, ...b, ...k].map((r) => String(r.code)))];
-    const used = new Set(codes.length ? (await db.all(`SELECT crm_code FROM rzs_orders WHERE crm_code IN (SELECT value FROM json_each(?))`, [J7(codes)])).map((r) => r.crm_code) : []);
+    const used = new Set(codes.length ? (await db.all(`SELECT crm_code FROM rzs_orders WHERE crm_code IN (SELECT value FROM json_each(?))`, [J8(codes)])).map((r) => r.crm_code) : []);
     codes = codes.filter((c) => !used.has(c)).slice(0, 300);
     const crm = codes.length ? await getOrdersBatch(fetchFn, { subdomain: s5.lpcrm_subdomain, key: s5.lpcrm_key }, codes).catch((e) => {
       throw fail(502, `LP-CRM: ${e.message}`);
@@ -20177,10 +20662,10 @@ function mountOdb(app, { db, fetchFn, services = {}, base: base2 = ODB_BASE, not
     const empty = await db.all(`SELECT id, iban, code, alias FROM odb_accounts WHERE name = ''`);
     if (!empty.length) return;
     const known = await db.all(`SELECT full_name, short_name, ipn, iban FROM inv_fops UNION ALL SELECT full_name, short_name, ipn, iban FROM fops`);
-    const norm4 = (x) => String(x || "").replace(/\s/g, "").toUpperCase();
+    const norm6 = (x) => String(x || "").replace(/\s/g, "").toUpperCase();
     const st = [];
     for (const a of empty) {
-      const f = known.find((k) => norm4(k.iban) === a.iban) || (a.code ? known.find((k) => String(k.ipn || "").trim() === a.code) : null);
+      const f = known.find((k) => norm6(k.iban) === a.iban) || (a.code ? known.find((k) => String(k.ipn || "").trim() === a.code) : null);
       let base3 = a.alias || (f ? (f.full_name || f.short_name || "").trim() : "");
       if (f && !/^(ФОП|ТОВ|ПП)(\s|$)/i.test(base3) && kindOf2(a.code) === "fop") base3 = `\u0424\u041E\u041F ${base3}`;
       if (!base3) continue;
@@ -20879,7 +21364,7 @@ var STEP_MS = 15e3;
 var LIST_LIMIT = 300;
 var KEY = "mp_crm_index";
 var LOCK = "mp_crm_index_lock";
-var J3 = JSON.stringify;
+var J4 = JSON.stringify;
 var addDays7 = (day3, n) => new Date(Date.parse(`${day3}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 var span = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
 function createCrmIndex({ db, fetchFn }) {
@@ -20890,7 +21375,7 @@ function createCrmIndex({ db, fetchFn }) {
       return null;
     }
   };
-  const save = (s5) => putSetting(db, KEY, J3(s5));
+  const save = (s5) => putSetting(db, KEY, J4(s5));
   const view = (s5) => ({ done: Boolean(s5.done), left: s5.units.length, orders: s5.pending.length, read: s5.read, warnings: s5.warnings });
   async function start() {
     const to = kyivDay();
@@ -20907,7 +21392,7 @@ function createCrmIndex({ db, fetchFn }) {
       s5.units.splice(0, 1, { s: u.s, from: u.from, to: mid }, { s: u.s, from: addDays7(mid, 1), to: u.to });
       return;
     }
-    const known = codes.length ? new Map((await db.all(`SELECT code, status, ttn FROM mp_crm_index WHERE code IN (SELECT value FROM json_each(?))`, [J3(codes)])).map((r) => [r.code, r])) : /* @__PURE__ */ new Map();
+    const known = codes.length ? new Map((await db.all(`SELECT code, status, ttn FROM mp_crm_index WHERE code IN (SELECT value FROM json_each(?))`, [J4(codes)])).map((r) => [r.code, r])) : /* @__PURE__ */ new Map();
     const queued = new Set(s5.pending.map((x) => x[0]));
     for (const code of codes) {
       const k = known.get(code);
@@ -20926,7 +21411,7 @@ function createCrmIndex({ db, fetchFn }) {
         SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]'), json_extract(value, '$[4]') FROM json_each(?) WHERE true
         ON CONFLICT(code) DO UPDATE SET status = excluded.status, day = excluded.day, ttn = excluded.ttn, phone = excluded.phone
         WHERE status != excluded.status OR ttn != excluded.ttn OR phone != excluded.phone`,
-        [J3(got.map((o) => [String(o.order_id), st.get(String(o.order_id)), String(o.datetime || "").slice(0, 10) || kyivDay(), ttnOf(o), String(o.phone || "").replace(/\D/g, "").slice(-9)]))]
+        [J4(got.map((o) => [String(o.order_id), st.get(String(o.order_id)), String(o.datetime || "").slice(0, 10) || kyivDay(), ttnOf(o), String(o.phone || "").replace(/\D/g, "").slice(-9)]))]
       );
     }
     s5.read += got.length;
@@ -20960,7 +21445,7 @@ function createCrmIndex({ db, fetchFn }) {
       await putSetting(db, LOCK, "");
     }
   }
-  const codesFor = (ttns, phones) => db.all(`SELECT code FROM mp_crm_index WHERE ttn IN (SELECT value FROM json_each(?)) UNION SELECT code FROM mp_crm_index WHERE phone IN (SELECT value FROM json_each(?))`, [J3(ttns), J3(phones)]);
+  const codesFor = (ttns, phones) => db.all(`SELECT code FROM mp_crm_index WHERE ttn IN (SELECT value FROM json_each(?)) UNION SELECT code FROM mp_crm_index WHERE phone IN (SELECT value FROM json_each(?))`, [J4(ttns), J4(phones)]);
   const cleanup = () => db.run(`DELETE FROM mp_crm_index WHERE day < ?`, [addDays7(kyivDay(), -INDEX_DAYS - 10)]);
   return { step, codesFor, cleanup };
 }
@@ -20969,7 +21454,7 @@ function createCrmIndex({ db, fetchFn }) {
 var newCode3 = () => `${Math.round(Date.now() / 100)}${String(Math.floor(1e4 + Math.random() * 9e4))}`;
 var normTtn = (v) => String(v ?? "").replace(/\s/g, "").toUpperCase();
 var phone92 = (v) => String(v ?? "").replace(/\D/g, "").slice(-9);
-var J4 = (a) => JSON.stringify(a);
+var J5 = (a) => JSON.stringify(a);
 var CHECK_MS = 10 * 6e4;
 var CRM_FROM_STATUS = "26";
 var MP_OFFICE = "5";
@@ -21152,7 +21637,7 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     const b = await c.req.json().catch(() => ({}));
     const cur = await flowOf();
     const next = { check: b.check === void 0 ? cur.check : Boolean(b.check), newItem: b.newItem === void 0 ? cur.newItem : Boolean(b.newItem) };
-    await db.run(`INSERT INTO settings (key, value) VALUES ('mp_crm_flow', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [J4(next)]);
+    await db.run(`INSERT INTO settings (key, value) VALUES ('mp_crm_flow', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [J5(next)]);
     return c.json(next);
   });
   app.put("/api/mp/crm/settings/:account", async (c) => {
@@ -21165,7 +21650,7 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     if (office && !/^\d{1,10}$/.test(office)) throw fail(400, "ID \u0432\u0456\u0434\u0434\u0456\u043B\u0443 LP-CRM \u2014 \u043B\u0438\u0448\u0435 \u0446\u0438\u0444\u0440\u0438.");
     const all = await shopCfgAll();
     all[acc] = { office, site: String(b.site ?? "").trim().slice(0, 120), delivery: String(b.delivery ?? "").trim().slice(0, 20), field1: String(b.field1 ?? "").trim().slice(0, 120) };
-    await db.run(`INSERT INTO settings (key, value) VALUES ('mp_crm_shops', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [J4(all)]);
+    await db.run(`INSERT INTO settings (key, value) VALUES ('mp_crm_shops', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [J5(all)]);
     return c.json({ ok: true, shops: all });
   });
   app.get("/api/mp/crm/delivery", async (c) => {
@@ -21182,7 +21667,7 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
       if (v && !/^\d{1,10}$/.test(v)) throw fail(400, `ID \u0441\u043B\u0443\u0436\u0431\u0438 \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0438 \xAB${DELIVERY_NAMES[k]}\xBB \u2014 \u043B\u0438\u0448\u0435 \u0446\u0438\u0444\u0440\u0438 (\u044F\u043A \u0443 LP-CRM \u2192 \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u0421\u043B\u0443\u0436\u0431\u0438 \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0438).`);
       next[k] = v;
     }
-    await db.run(`INSERT INTO settings (key, value) VALUES ('mp_crm_delivery', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [J4(next)]);
+    await db.run(`INSERT INTO settings (key, value) VALUES ('mp_crm_delivery', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [J5(next)]);
     return c.json(next);
   });
   const learn = async (mp, o, crmOrder) => {
@@ -21417,13 +21902,13 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     const ttns = [...new Set(rows.map((r) => normTtn(r.ttn)).filter(Boolean))];
     const phones = [...new Set(rows.flatMap((r) => [phone92(r.phone), phone92(r.recipient_phone)]).filter((p) => p.length === 9))];
     const [a, b, k, x] = await Promise.all([
-      ttns.length ? db.all(`SELECT code FROM an_ttn_recent WHERE ttn IN (SELECT value FROM json_each(?))`, [J4(ttns)]).catch(() => []) : [],
-      ttns.length ? db.all(`SELECT code FROM an_orders WHERE ttn IN (SELECT value FROM json_each(?))`, [J4(ttns)]).catch(() => []) : [],
-      db.all(`SELECT code FROM order_keys WHERE k IN (SELECT value FROM json_each(?))`, [J4([...ttns, ...phones.map((p) => `p:${p}`)])]).catch(() => []),
+      ttns.length ? db.all(`SELECT code FROM an_ttn_recent WHERE ttn IN (SELECT value FROM json_each(?))`, [J5(ttns)]).catch(() => []) : [],
+      ttns.length ? db.all(`SELECT code FROM an_orders WHERE ttn IN (SELECT value FROM json_each(?))`, [J5(ttns)]).catch(() => []) : [],
+      db.all(`SELECT code FROM order_keys WHERE k IN (SELECT value FROM json_each(?))`, [J5([...ttns, ...phones.map((p) => `p:${p}`)])]).catch(() => []),
       index.codesFor(ttns, phones)
     ]);
     let codes = [...new Set([...a, ...b, ...k, ...x].map((r) => String(r.code)))];
-    const used = new Set(codes.length ? (await db.all(`SELECT crm_code FROM mp_orders WHERE crm_code IN (SELECT value FROM json_each(?))`, [J4(codes)])).map((r) => r.crm_code) : []);
+    const used = new Set(codes.length ? (await db.all(`SELECT crm_code FROM mp_orders WHERE crm_code IN (SELECT value FROM json_each(?))`, [J5(codes)])).map((r) => r.crm_code) : []);
     codes = codes.filter((x2) => !used.has(x2)).slice(0, 300);
     const crm = codes.length ? await getOrdersBatch(fetchFn, cr, codes).catch((e) => {
       throw fail(502, `LP-CRM: ${e.message}`);
@@ -21447,7 +21932,7 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     })).filter((o) => /^\d+$/.test(o.id) && o.code);
     const sp = list.length ? [...new Set(rows.filter((x2) => x2.mp === "site").map((x2) => phone92(x2.phone)).filter((p) => p.length === 9))] : [];
     const twins = sp.length ? await db.all(`SELECT account_id, id, substr(phone, -9) AS p9, total, created_at, status_group FROM mp_orders
-      WHERE mp = 'site' AND crm_id = '' AND crm_code = '' AND status != 'trash' AND substr(phone, -9) IN (SELECT value FROM json_each(?))`, [J4(sp)]) : [];
+      WHERE mp = 'site' AND crm_id = '' AND crm_code = '' AND status != 'trash' AND substr(phone, -9) IN (SELECT value FROM json_each(?))`, [J5(sp)]) : [];
     const linkedEv = [];
     const taken = /* @__PURE__ */ new Set();
     const now = nowIso();
@@ -21508,7 +21993,7 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
         const a = accessOf(c.get("user"));
         if (a?.shops) {
           where.push("account_id IN (SELECT value FROM json_each(?))");
-          params.push(J4(a.shops.filter((x) => x.startsWith(`${mp}:`)).map((x) => Number(x.split(":")[1]))));
+          params.push(J5(a.shops.filter((x) => x.startsWith(`${mp}:`)).map((x) => Number(x.split(":")[1]))));
         }
       }
       if (isDay5(b.from)) {
@@ -21588,7 +22073,7 @@ function mountMarketCrm(app, { ev = () => ({}), db, fetchFn, services = {}, onCr
     }
     if (cache?.map && cache.sub === cr.subdomain && Date.now() - cache.at < 864e5) return cache.map;
     const map = await getStatuses(fetchFn, cr);
-    await db.run(`INSERT INTO settings (key, value) VALUES ('statuses_cache', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [J4({ at: Date.now(), sub: cr.subdomain, map })]);
+    await db.run(`INSERT INTO settings (key, value) VALUES ('statuses_cache', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [J5({ at: Date.now(), sub: cr.subdomain, map })]);
     return map;
   }
   async function refreshStatus({ force = false, only = null } = {}) {
@@ -24018,7 +24503,7 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
 var leadCode = (article) => (String(article || "").trim().match(/^(\d{3,12})\b/) || [])[1] || "";
 var latinPart = (article) => String(article || "").trim().replace(/^\d{3,12}\b[\s_-]*/, "");
 var AUTO_LIMIT = 40;
-var J5 = (a) => JSON.stringify(a);
+var J6 = (a) => JSON.stringify(a);
 var uniq = (ids) => {
   const s5 = [...new Set(ids.map(Number).filter(Boolean))];
   return s5.length === 1 ? s5[0] : 0;
@@ -24033,7 +24518,7 @@ function mountMarketItems({ db, services = {}, onCron = () => {
     for (const p of await (cat()?.byIds(list2) ?? [])) out.set(p.id, p.name);
     const missing = list2.filter((id) => !out.has(id));
     if (missing.length) {
-      for (const r of await db.all(`SELECT product_id, name FROM an_products WHERE product_id IN (SELECT value FROM json_each(?))`, [J5(missing)]).catch(() => [])) out.set(r.product_id, r.name || "");
+      for (const r of await db.all(`SELECT product_id, name FROM an_products WHERE product_id IN (SELECT value FROM json_each(?))`, [J6(missing)]).catch(() => [])) out.set(r.product_id, r.name || "");
     }
     return out;
   }
@@ -24042,12 +24527,12 @@ function mountMarketItems({ db, services = {}, onCron = () => {
     if (!list2.length) return [];
     const ids = list2.map((it) => it.id);
     const result = /* @__PURE__ */ new Map();
-    for (const r of await db.all(`SELECT item_id, product_id, link_source FROM mp_items WHERE mp = ? AND account_id = ? AND product_id IS NOT NULL AND item_id IN (SELECT value FROM json_each(?))`, [mp, account, J5(ids)])) {
+    for (const r of await db.all(`SELECT item_id, product_id, link_source FROM mp_items WHERE mp = ? AND account_id = ? AND product_id IS NOT NULL AND item_id IN (SELECT value FROM json_each(?))`, [mp, account, J6(ids)])) {
       result.set(r.item_id, { product_id: r.product_id, from: "saved" });
     }
     let rest = list2.filter((it) => !result.has(it.id));
     if (rest.length) {
-      for (const r of await db.all(`SELECT item_id, product_id FROM mp_crm_items WHERE mp = ? AND item_id IN (SELECT value FROM json_each(?))`, [mp, J5(rest.map((it) => it.id))]).catch(() => [])) {
+      for (const r of await db.all(`SELECT item_id, product_id FROM mp_crm_items WHERE mp = ? AND item_id IN (SELECT value FROM json_each(?))`, [mp, J6(rest.map((it) => it.id))]).catch(() => [])) {
         if (!result.has(r.item_id)) result.set(r.item_id, { product_id: r.product_id, from: "saved", write: "manual" });
       }
       rest = rest.filter((it) => !result.has(it.id));
@@ -24058,7 +24543,7 @@ function mountMarketItems({ db, services = {}, onCron = () => {
       const rows = arts.length || offers.length ? await db.all(
         `SELECT item_id, article, offer_id, product_id FROM mp_items WHERE mp = ? AND account_id = ? AND product_id IS NOT NULL
         AND ((article != '' AND article IN (SELECT value FROM json_each(?))) OR (offer_id != '' AND offer_id IN (SELECT value FROM json_each(?))))`,
-        [mp, account, J5(arts), J5(offers)]
+        [mp, account, J6(arts), J6(offers)]
       ) : [];
       for (const it of rest) {
         const hits = rows.filter((r) => r.item_id !== it.id && (it.article && r.article === it.article || it.offer && r.offer_id === it.offer));
@@ -24106,7 +24591,7 @@ function mountMarketItems({ db, services = {}, onCron = () => {
     if (!items.length) return 0;
     const cur = new Map((await db.all(
       `SELECT item_id, product_id FROM mp_items WHERE mp = ? AND account_id = ? AND item_id IN (SELECT value FROM json_each(?))`,
-      [mp, account, J5(items.map((x) => String(x.item_id || x.id)))]
+      [mp, account, J6(items.map((x) => String(x.item_id || x.id)))]
     )).map((r) => [r.item_id, r.product_id]));
     const at = nowIso();
     const st = [];
@@ -24141,8 +24626,8 @@ function mountMarketItems({ db, services = {}, onCron = () => {
     const list2 = [...new Set(ids.map(String).filter(Boolean))];
     if (!list2.length) return out;
     const [main, parts] = await Promise.all([
-      db.all(`SELECT item_id, product_id, qty, confirmed_at, confirmed_by FROM mp_items WHERE mp = ? AND account_id = ? AND item_id IN (SELECT value FROM json_each(?))`, [mp, account, J5(list2)]),
-      db.all(`SELECT item_id, pos, product_id, qty, price FROM mp_item_parts WHERE mp = ? AND account_id = ? AND item_id IN (SELECT value FROM json_each(?)) ORDER BY item_id, pos`, [mp, account, J5(list2)])
+      db.all(`SELECT item_id, product_id, qty, confirmed_at, confirmed_by FROM mp_items WHERE mp = ? AND account_id = ? AND item_id IN (SELECT value FROM json_each(?))`, [mp, account, J6(list2)]),
+      db.all(`SELECT item_id, pos, product_id, qty, price FROM mp_item_parts WHERE mp = ? AND account_id = ? AND item_id IN (SELECT value FROM json_each(?)) ORDER BY item_id, pos`, [mp, account, J6(list2)])
     ]);
     for (const r of main) {
       if (!r.product_id) {
@@ -24165,7 +24650,7 @@ function mountMarketItems({ db, services = {}, onCron = () => {
     if (!items.length) return 0;
     const cur = new Map((await db.all(
       `SELECT item_id, product_id FROM mp_items WHERE mp = ? AND account_id = ? AND item_id IN (SELECT value FROM json_each(?))`,
-      [mp, account, J5(items.map((x) => String(x.item_id)))]
+      [mp, account, J6(items.map((x) => String(x.item_id)))]
     )).map((r) => [r.item_id, r.product_id]));
     const who = String(by).slice(0, 80);
     const st = [];
@@ -24222,13 +24707,13 @@ function mountMarketItems({ db, services = {}, onCron = () => {
     const args = [];
     if (scopes) {
       where.push(`(${scopes.map(() => "(mp = ? AND account_id IN (SELECT value FROM json_each(?)))").join(" OR ")})`);
-      for (const x of scopes) args.push(x.mp, J5(x.accounts.map(Number)));
+      for (const x of scopes) args.push(x.mp, J6(x.accounts.map(Number)));
     } else {
       where.push("mp = ?");
       args.push(mp);
       if (accounts) {
         where.push("account_id IN (SELECT value FROM json_each(?))");
-        args.push(J5(accounts.map(Number)));
+        args.push(J6(accounts.map(Number)));
       }
     }
     const base2 = where.join(" AND ");
@@ -25073,7 +25558,7 @@ function mountMarketInbox(app, { done = () => {
 
 // src/modules/market/reviews.js
 var RV_VIA = { viber: "Viber", telegram: "Telegram", phone: "\u0434\u0437\u0432\u0456\u043D\u043E\u043A", copy: "\u0441\u043A\u043E\u043F\u0456\u0439\u043E\u0432\u0430\u043D\u043E \u0442\u0435\u043A\u0441\u0442", chat: "\u0447\u0430\u0442 \u0420\u043E\u0437\u0435\u0442\u043A\u0438", manual: "\u0456\u043D\u0448\u0438\u043C \u0441\u043F\u043E\u0441\u043E\u0431\u043E\u043C" };
-var J6 = JSON.stringify;
+var J7 = JSON.stringify;
 var RZ_SHOPS = `SELECT account_id FROM mp_sync WHERE mp = 'rozetka'`;
 var creditOf = (asks, reviewAt) => asks.filter((a) => a.at <= reviewAt).at(-1) || null;
 var sub = (what) => `(SELECT ${what} FROM mp_reviews r WHERE r.mp = 'rozetka' AND r.order_id = mp_orders.id)`;
@@ -25083,7 +25568,7 @@ var DIFF_SQL = `(review_n IS NOT ${N_SQL} OR review_mark IS NOT ${MARK_SQL})`;
 var markReviewsSql = (accountId, orderIds) => [
   `UPDATE mp_orders SET review_n = ${N_SQL}, review_mark = ${MARK_SQL}
     WHERE mp = 'rozetka' AND account_id IN (${RZ_SHOPS} UNION SELECT CAST(? AS INTEGER)) AND id IN (SELECT value FROM json_each(?)) AND ${DIFF_SQL}`,
-  [accountId, J6([...new Set(orderIds.map(String))])]
+  [accountId, J7([...new Set(orderIds.map(String))])]
 ];
 var markAllReviewsSql = () => [
   `UPDATE mp_orders SET review_n = ${N_SQL}, review_mark = ${MARK_SQL}
@@ -25096,7 +25581,7 @@ function mountMarketReviews(app, { db, done, kyivDT: kyivDT2, rzOrderOf, accOf, 
   const who = (u) => String(u?.name || u?.login || "").slice(0, 80);
   const asksOf = (ids) => ids.length ? db.all(
     `SELECT id, account_id, order_id, at, by_id, by_name, via, tpl, person FROM mp_review_asks WHERE order_id IN (SELECT value FROM json_each(?)) ORDER BY at, id`,
-    [J6(ids)]
+    [J7(ids)]
   ) : [];
   const setLast = async (o, last) => {
     const v = last ? { asked_at: last.iso || (/* @__PURE__ */ new Date(`${last.at.replace(" ", "T")}Z`)).toISOString(), asked_by: last.by_name, asked_via: last.via } : { asked_at: "", asked_by: "", asked_via: "" };
@@ -25207,7 +25692,7 @@ function mountMarketReviews(app, { db, done, kyivDT: kyivDT2, rzOrderOf, accOf, 
     const askedIds = [...new Set(asks.map((a) => a.order_id))];
     const [history, answers] = await Promise.all([
       asksOf([.../* @__PURE__ */ new Set([...askedIds, ...revs.map((r) => r.order_id)])]),
-      askedIds.length ? db.all(`SELECT DISTINCT id, order_id, created_at FROM mp_reviews WHERE mp = 'rozetka' AND order_id IN (SELECT value FROM json_each(?))`, [J6(askedIds)]) : []
+      askedIds.length ? db.all(`SELECT DISTINCT id, order_id, created_at FROM mp_reviews WHERE mp = 'rozetka' AND order_id IN (SELECT value FROM json_each(?))`, [J7(askedIds)]) : []
     ]);
     const byOrder = /* @__PURE__ */ new Map();
     for (const a of history) byOrder.set(a.order_id, [...byOrder.get(a.order_id) || [], a]);
@@ -25305,7 +25790,7 @@ function mountMarketReviews(app, { db, done, kyivDT: kyivDT2, rzOrderOf, accOf, 
         comment: str7(r.comment, 1e3)
       });
     }
-    const have = new Map((await db.all(`SELECT id, status_group FROM mp_orders WHERE mp = 'rozetka' AND account_id = ? AND id IN (SELECT value FROM json_each(?))`, [acc.id, J6([...rows.keys()])])).map((x) => [x.id, x]));
+    const have = new Map((await db.all(`SELECT id, status_group FROM mp_orders WHERE mp = 'rozetka' AND account_id = ? AND id IN (SELECT value FROM json_each(?))`, [acc.id, J7([...rows.keys()])])).map((x) => [x.id, x]));
     const fresh = [...rows.values()].filter((r) => !have.has(r.id));
     const upd = [...rows.values()].filter((r) => have.get(r.id)?.status_group === 1);
     if (rows.size) {
@@ -25396,7 +25881,7 @@ var siteRow = (kyivDT2) => (o) => {
   };
 };
 var rx = (s5) => String(s5).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-var norm3 = (s5) => String(s5 || "").toLowerCase().replace(/['’ʼ`"]/g, "");
+var norm5 = (s5) => String(s5 || "").toLowerCase().replace(/['’ʼ`"]/g, "");
 var same = (a, b, d = 0.01) => Math.abs(a - b) <= d;
 function matchPay(o, txs) {
   const total = Number(o.total) || 0;
@@ -25407,7 +25892,7 @@ function matchPay(o, txs) {
   const ref3 = String(o.pay_ref || "");
   const day3 = String(o.created_at).slice(0, 10);
   const nameTo = new Date(Date.parse(`${day3}T00:00:00Z`) + NAME_DAYS * 864e5).toISOString().slice(0, 10);
-  const surname = norm3(o.customer).split(/\s+/)[0] || "";
+  const surname = norm5(o.customer).split(/\s+/)[0] || "";
   const fits2 = (a) => same(a, total, 1) || o.pay_kind === "online" && !isTransfer(o.pay_type) && a < total && a >= total * (1 - FEE);
   const strong = [];
   const other = [];
@@ -25424,7 +25909,7 @@ function matchPay(o, txs) {
       other.push(t);
       continue;
     }
-    if (!maybe && surname.length >= 3 && same(t.amount, total) && String(t.date).slice(0, 10) <= nameTo && norm3(`${t.payer_name} ${t.purpose}`).split(/[^\p{L}]+/u).includes(surname)) maybe = t;
+    if (!maybe && surname.length >= 3 && same(t.amount, total) && String(t.date).slice(0, 10) <= nameTo && norm5(`${t.payer_name} ${t.purpose}`).split(/[^\p{L}]+/u).includes(surname)) maybe = t;
   }
   if (strong.length) return { state: "ok", tx: [strong[0]] };
   if (other.length) {
@@ -30365,7 +30850,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "4456d5419322" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "d9a83a3cb289" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
@@ -31176,7 +31661,7 @@ var schema10 = {
 // src/modules/b2b/schema.js
 var schema11 = {
   name: "b2b",
-  version: 51,
+  version: 52,
   tables: [
     `CREATE TABLE IF NOT EXISTS b2b_partners (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -31205,6 +31690,19 @@ var schema11 = {
     manual INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
     checked_at TEXT DEFAULT ''
+  )`,
+    // Товари нашого сайту ecovent-expert (з його фіду, раз на годину): посилання й наявність — sitestock.js.
+    `CREATE TABLE IF NOT EXISTS b2b_site_products (
+    id INTEGER PRIMARY KEY,
+    name TEXT DEFAULT '',
+    model TEXT DEFAULT '',
+    sku TEXT DEFAULT '',
+    ean TEXT DEFAULT '',
+    url TEXT DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 0,
+    in_stock INTEGER NOT NULL DEFAULT 0,
+    gone INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT DEFAULT ''
   )`,
     `CREATE INDEX IF NOT EXISTS b2b_catalog_brand ON b2b_catalog (brand_id)`,
     `CREATE INDEX IF NOT EXISTS b2b_catalog_checked ON b2b_catalog (checked_at)`,
@@ -31735,7 +32233,10 @@ var schema11 = {
     ["b2b_promos", "min_margin", "REAL"],
     ["b2b_margin_rules", "sale_price", "REAL"],
     ["b2b_margin_rules", "margin_set", "REAL"],
-    ["b2b_margin_rules", "margin_wh_set", "REAL"]
+    ["b2b_margin_rules", "margin_wh_set", "REAL"],
+    // Пара товару на сайті (NULL — не знайдено, 0 — на сайті немає) і наявність на момент оформлення закупівлі (JSON).
+    ["b2b_catalog", "site_id", "INTEGER"],
+    ["b2b_orders", "site_stock", "TEXT DEFAULT ''"]
   ],
   // Індекси на нові колонки — після ALTER TABLE (у старих базах колонок ще немає, коли створюються таблиці).
   async seed(db) {

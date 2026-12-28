@@ -49,10 +49,21 @@ export async function uploadFile(url, file) {
 }
 
 // Позиції замовлення таблицею.
+// Наявність на нашому сайті: 1 — є, 0 — немає, null — невідомо (нічого не показуємо). Назва товару — посилання на сайт.
+export const siteBadge = (v) => (v === 1 ? '<span class="badge ok nowrap">В наявності</span>' : v === 0 ? '<span class="badge warn nowrap">Немає в наявності</span>' : '');
+export const siteLink = (url, html) => (/^https?:\/\//.test(url || '') ? `<a class="site-link" href="${esc(url)}" target="_blank" rel="noopener" title="Відкрити на сайті">${html}</a>` : html);
+// Рядок під товаром у закупівлі. Для нас — ще й стан на момент оформлення, якщо він змінився.
+export const siteLine = (i) => {
+  const was = i.site_was != null && i.site_was !== i.site_stock ? `<span class="small muted">при замовленні: ${i.site_was ? 'в наявності' : 'немає в наявності'}</span>` : '';
+  const now = siteBadge(i.site_stock);
+  return now || was ? `<div class="site-line">${now}${was}</div>` : '';
+};
+export const siteOutNames = (list) => list.map((p) => esc(String(p.name).replace(/\s*\[\d{5}\]\s*$/, ''))).join(', ');
+
 export function itemsTable(items, { rrp = false } = {}) {
   const total = items.reduce((t, i) => t + Math.round(i.price * i.qty * 100) / 100, 0);
   return `<table class="list"><thead><tr><th>Товар</th><th class="r">К-сть</th>${rrp ? '<th class="r hide-m">РРЦ</th>' : ''}<th class="r">Ціна</th><th class="r">Сума</th></tr></thead><tbody>
-    ${items.map((i) => `<tr><td>${esc(i.name)}${i.article ? `<div class="small muted">${esc(i.article)}</div>` : ''}</td>
+    ${items.map((i) => `<tr><td>${siteLink(i.site_url, esc(i.name))}${i.article ? `<div class="small muted">${esc(i.article)}</div>` : ''}${siteLine(i)}</td>
       <td class="r">${i.qty}</td>${rrp ? `<td class="r small muted hide-m">${money(i.rrp)}</td>` : ''}<td class="r">${money(i.price)}</td><td class="r"><b>${money(Math.round(i.price * i.qty * 100) / 100)}</b></td></tr>`).join('')}
     <tr><td colspan="${rrp ? 4 : 3}" class="r"><b>Разом (з ПДВ)</b></td><td class="r"><b>${uah(total)}</b></td></tr>
   </tbody></table>`;

@@ -599,7 +599,7 @@ export function mountB2bClients(app, { db, fetchFn, services = {}, myPartner, or
     const p = await myPartner(c);
     const o = await myClientOrder(c, p);
     if (o.crm_id) await refreshCrm({ partnerId: p.id });
-    return c.json({ ...(await orderDetail(await orderOf(o.id, p.id))), missing: await missingDocs(o) });
+    return c.json({ ...(await orderDetail(await orderOf(o.id, p.id), { partner: true })), missing: await missingDocs(o) });
   });
 
   // ---------- види документів партнера (налаштування партнера) ----------

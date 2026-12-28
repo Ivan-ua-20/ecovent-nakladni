@@ -5,6 +5,7 @@
 // Відкрита закупівля (status 'open'): замовлення клієнтів «без закупівлі» автоматично складаються в одну таку закупівлю
 // партнера (ліміт open_limit, типово 20 000); партнер будь-коли обирає юрособу і «Формує рахунок» — вона стає звичайною.
 // Ліміт неоплачених закупівель (unpaid_limit, типово 100 000): понад нього нові закупівлі й поповнення відкритої — ні.
+import { SITE_JOIN, siteCols, siteSnapshot } from './sitestock.js';
 import { fail, need, nowIso, round2, kyivDay } from '../../core/common.js';
 import { listFilter, kyivDayOf } from './filters.js';
 import { pdfText, parseNpLabel, parseBasDoc } from '../../integrations/pdftext.js';
@@ -435,7 +436,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
       [p.id, e.id, entityText(e), total, String(b.comment || '').trim().slice(0, 1000), userName(c.get('user')), now, now, deliveryOf(b.delivery), terms, payDays, c.get('user')?.id || null],
     );
     if (pk || ship) await db.batch(pkRows(r.lastId));
-    await db.batch([...itemRows(r.lastId, items), [`INSERT INTO b2b_order_log (order_id, at, user_name, action) VALUES (?, ?, ?, ?)`,
+    await db.batch([...itemRows(r.lastId, items), siteSnapshot(r.lastId), [`INSERT INTO b2b_order_log (order_id, at, user_name, action) VALUES (?, ?, ?, ?)`,
       [r.lastId, now, userName(c.get('user')), `оформлено закупівлю на ${uah(total)}${deliveryOf(b.delivery) === 'pickup' ? ` (самовивіз${pk ? `, забирає: ${pickupTxt(pk)}` : ''})` : ''}: ${itemsTxt(items)}`.slice(0, 2000)]]]);
     const full = orderText('🆕 Нова закупівля', { id: r.lastId, entity: entityText(e), total, comment: b.comment, delivery: deliveryOf(b.delivery), ship_to: ship ? JSON.stringify(ship) : '', pay_terms: terms, pay_days: payDays, pickup_by: pk ? JSON.stringify(pk) : '' }, p, items)
       + await authorLine(c.get('user')?.id);
@@ -622,6 +623,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     const now = nowIso();
     await db.run(`UPDATE b2b_orders SET status = 'invoice_wait', entity_id = ?, entity = ?, comment = ?, updated_at = ? WHERE id = ?`,
       [e.id, entityText(e), String(b.comment || '').trim().slice(0, 1000), now, open.id]);
+    await db.batch([siteSnapshot(open.id)]);
     await log(open.id, c.get('user'), `сформовано рахунок на відкриту закупівлю: ${uah(open.total)}, юрособа ${e.name}`);
     const items = await db.all(`SELECT product_id, name, article, qty, price FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [open.id]);
     const full = orderText('🆕 Сформовано закупівлю (з замовлень клієнтів)', { id: open.id, entity: entityText(e), total: open.total, comment: b.comment }, p, items);
@@ -647,6 +649,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     const claim = await db.run(`UPDATE b2b_orders SET status = 'invoice_wait', entity_id = ?, entity = ?, comment = ?, pay_terms = ?, pay_days = ?, updated_at = ? WHERE id = ? AND status = 'open'`,
       [e.id, entityText(e), comment, terms, payDays, nowIso(), open.id]);
     if (!claim.changes) throw fail(409, 'Закупівлю вже сформовано — оновіть сторінку.');
+    await db.batch([siteSnapshot(open.id)]);
     await log(open.id, c.get('user'), `менеджер сформував закупівлю із замовлень клієнтів: ${uah(open.total)}, юрособа ${e.name}${terms === 'postpay' ? `, відстрочка ${payDays} дн.` : ''}`);
     const items = await db.all(`SELECT product_id, name, article, qty, price FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [open.id]);
     const full = orderText('🆕 Сформовано закупівлю (з замовлень клієнтів)', { id: open.id, entity: entityText(e), total: open.total, comment, pay_terms: terms, pay_days: payDays }, p, items);
@@ -684,6 +687,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
   }
   const publicOrder = (o) => {
     const out = { ...o, number: orderNo(o.id), status_name: ANY_STATUS[o.status] || o.status };
+    delete out.site_stock; // службове: наявність на момент оформлення (віддається в товарах — site_was)
     if (o.kind === 'supply') { out.delivery = deliveryOf(o.delivery); out.delivery_name = DELIVERY[out.delivery]; out.ship_to = parseShipTo(o.ship_to); out.pickup_by = parsePickup(o.pickup_by); out.delivery_req = deliveryReq(o); }
     if (o.kind === 'supply' && ['partial', 'pay_wait'].includes(o.status)) out.due = round2(o.total - (o.paid_amount || 0));
     if (o.kind === 'supply' && o.status === 'partial') out.status_name = `Частково оплачено · ще ${uah(out.due)}`;
@@ -742,18 +746,26 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
        FROM b2b_order_items i WHERE i.order_id = ? ORDER BY i.id`, [exceptId, supplyId],
     ).then(aggLines);
   }
-  async function orderDetail(o) {
+  // partner — для кабінету партнера (наявність із сайту партнеру можна вимкнути в налаштуваннях).
+  async function orderDetail(o, { partner = false } = {}) {
     if (o.kind === 'client' && o.supply_id && o.supply_status === undefined) {
       o = { ...o, supply_status: (await db.get(`SELECT status FROM b2b_orders WHERE id = ?`, [o.supply_id]))?.status || '' };
     }
     const [items, files, history, clients] = await Promise.all([
-      db.all(`SELECT product_id, name, article, qty, price, rrp, COALESCE(restocked, 0) AS restocked FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [o.id]),
+      db.all(`SELECT i.product_id, i.name, i.article, i.qty, i.price, i.rrp, COALESCE(i.restocked, 0) AS restocked, ${siteCols(partner)}
+        FROM b2b_order_items i LEFT JOIN b2b_catalog c ON c.product_id = i.product_id ${SITE_JOIN} WHERE i.order_id = ? ORDER BY i.id`, [o.id]),
       db.all(`SELECT f.id, f.kind, f.name, f.mime, f.size, f.created_by, f.created_at, f.doc_type, f.ttn, t.name AS doc_name
         FROM b2b_files f LEFT JOIN b2b_doc_types t ON t.id = f.doc_type WHERE f.order_id = ? ORDER BY f.id`, [o.id]),
       db.all(`SELECT at, user_name, action FROM b2b_order_log WHERE order_id = ? ORDER BY id DESC LIMIT 100`, [o.id]),
       o.kind === 'supply' ? db.all(`SELECT id, status, client_name, total, created_at, restock_state FROM b2b_orders WHERE supply_id = ? AND kind = 'client' ORDER BY id DESC`, [o.id]) : [],
     ]);
     const out = { order: publicOrder(o), items, files: files.map((f) => ({ ...f, kind_name: f.doc_name || FILE_KIND[f.kind] || f.kind })), history };
+    // Для нас: чи був товар у наявності на сайті, коли партнер оформив закупівлю.
+    if (!partner && o.site_stock) {
+      let was = {};
+      try { was = JSON.parse(o.site_stock) || {}; } catch { /* пошкоджений запис — без позначок */ }
+      for (const i of items) i.site_was = was[i.product_id] ?? null;
+    }
     if (o.kind === 'supply') {
       out.clients = clients.map((x) => ({ ...x, number: orderNo(x.id), status_name: CLIENT_STATUS[x.status] || x.status }));
       out.left = clients.length ? await supplyLeft(o.id) : aggLines(items.map((i) => ({ ...i, used: 0 })));
@@ -779,7 +791,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     const p = await myPartner(c);
     const o = await orderOf(c.req.param('id'), p.id);
     if (o.kind !== 'supply') throw fail(404, 'Замовлення не знайдено.');
-    return c.json({ ...await orderDetail(o), can_send: await canSend(c, p) });
+    return c.json({ ...await orderDetail(o, { partner: true }), can_send: await canSend(c, p) });
   });
 
   // Зміна закупівлі партнером — доки бухгалтер не вніс рахунок. Ціни перераховуються за поточними.
@@ -815,6 +827,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     await db.batch([
       [`DELETE FROM b2b_order_items WHERE order_id = ?`, [o.id]],
       ...itemRows(o.id, items),
+      ...(isDraft ? [] : [siteSnapshot(o.id)]),
       [`UPDATE b2b_orders SET entity_id = ?, entity = ?, total = ?, comment = ?, delivery = ?, ship_to = ?, pay_terms = ?, pay_days = ?, updated_at = ? WHERE id = ?`,
         [e.id, entityText(e), total, String(b.comment ?? o.comment ?? '').trim().slice(0, 1000), delivery, ship ? JSON.stringify(ship) : '', terms, payDays, nowIso(), o.id]],
       ...(ship ? [[`UPDATE b2b_partners SET wh_name = ?, wh_phone = ?, wh_address = ? WHERE id = ?`, [ship.name, ship.phone, ship.address, p.id]]] : []),
@@ -849,6 +862,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     await checkTerms(p, o.pay_terms === 'postpay' ? 'postpay' : 'prepay', o.total, o.id);
     const claim = await db.run(`UPDATE b2b_orders SET status = 'invoice_wait', entity = ?, created_at = ?, updated_at = ?, author_id = ? WHERE id = ? AND status = 'draft'`, [entityText(e), nowIso(), nowIso(), c.get('user')?.id || null, o.id]);
     if (!claim.changes) throw fail(409, 'Чернетку вже відправлено.');
+    await db.batch([siteSnapshot(o.id)]);
     await log(o.id, c.get('user'), `відправлено закупівлю на ${uah(o.total)}: ${itemsTxt(items)}`);
     const full = orderText('🆕 Нова закупівля', { id: o.id, entity: entityText(e), total: o.total, comment: o.comment, delivery: o.delivery, pay_terms: o.pay_terms, pay_days: o.pay_days, pickup_by: o.pickup_by }, p, items)
       + await authorLine(c.get('user')?.id);
@@ -964,6 +978,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     const now = nowIso();
     const claim = await db.run(`UPDATE b2b_orders SET status = 'invoice_wait', entity_id = ?, entity = ?, updated_at = ? WHERE id = ? AND status = 'confirm'`, [e.id, entityText(e), now, o.id]);
     if (!claim.changes) throw fail(409, 'Закупівлю вже підтверджено.');
+    await db.batch([siteSnapshot(o.id)]);
     await log(o.id, c.get('user'), `партнер підтвердив закупівлю; рахунок на ${e.name}`);
     const items = await db.all(`SELECT product_id, name, article, qty, price FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [o.id]);
     const full = orderText('✅ Партнер підтвердив закупівлю', { ...o, entity: entityText(e) }, p, items);

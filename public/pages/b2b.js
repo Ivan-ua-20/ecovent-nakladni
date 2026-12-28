@@ -8,7 +8,8 @@ import { npTtnModal } from './b2b-npttn.js';
 import { npAddressText } from './np-picker.js';
 import { marginRulesBlock } from './b2b-margins.js';
 import { viewAdminSupplyForm } from './b2b-supply.js';
-import { uah, statusBadge, fmtDay, fileSize, itemsTable, uploadFile, payBadge, supplyMark, crmCell, phoneFmt, historyCard, teamTable, teamFormHtml, teamFormData, wireTeamForm, filterBar, wireFilterBar, filterQs, selCell, selHead, wireBulk, bulkBar, trackBtn, wireTracking, askNote, PAID_NOTE_HINT, pickupCard, wirePickupCard , crmBadge, crmStatusSelect, FEED_KIND, feedsList, wireFeedsList, apiKeysCard, urgentBadge, urgentRow, askCancel, cancelNote, deliveryReqText, deliveryReqMoney, returnCard } from './b2b-shared.js';
+import { viewSiteStock, sitePairModal } from './b2b-site.js';
+import { siteBadge, siteLine, siteLink, siteOutNames, uah, statusBadge, fmtDay, fileSize, itemsTable, uploadFile, payBadge, supplyMark, crmCell, phoneFmt, historyCard, teamTable, teamFormHtml, teamFormData, wireTeamForm, filterBar, wireFilterBar, filterQs, selCell, selHead, wireBulk, bulkBar, trackBtn, wireTracking, askNote, PAID_NOTE_HINT, pickupCard, wirePickupCard , crmBadge, crmStatusSelect, FEED_KIND, feedsList, wireFeedsList, apiKeysCard, urgentBadge, urgentRow, askCancel, cancelNote, deliveryReqText, deliveryReqMoney, returnCard } from './b2b-shared.js';
 
 const pct = (v) => `${String(Number(v) || 0).replace('.', ',')}%`;
 
@@ -819,11 +820,12 @@ export function createB2bPages(ctx = {}) {
     done();
   }
 
-  async function viewCatalog() {
+  async function viewCatalog(sub) {
+    if (sub === 'site') return viewSiteStock();
     const qs = new URLSearchParams(Object.entries(catFilter).filter(([, v]) => v !== '')).toString();
     const [{ rows, state }, brands] = await Promise.all([api('GET', `/api/b2b/catalog${qs ? `?${qs}` : ''}`), api('GET', '/api/b2b/brands')]);
     main.innerHTML = `
-      <div class="head-row"><h2>Каталог і ціни</h2><div class="btn-row"><button class="btn" id="cAdd">+ Товари за ID</button><button class="btn" id="cNew">Нові товари</button><button class="btn" id="cSend">Надіслати зміни цін</button><button class="btn" id="cAnn">📢 Оголошення</button><button class="btn" id="cXlsx">⬇ Excel прайс</button><button class="btn primary" id="cSync">Оновити з LP-CRM</button></div></div>
+      <div class="head-row"><h2>Каталог і ціни</h2><div class="btn-row"><button class="btn" id="cAdd">+ Товари за ID</button><button class="btn" id="cNew">Нові товари</button><a class="btn" id="cSite" href="#/b2bcatalog/site">Наявність із сайту</a><button class="btn" id="cSend">Надіслати зміни цін</button><button class="btn" id="cAnn">📢 Оголошення</button><button class="btn" id="cXlsx">⬇ Excel прайс</button><button class="btn primary" id="cSync">Оновити з LP-CRM</button></div></div>
       <div class="alert info help" style="margin-bottom:14px">Товари — з аналітики (усе, що продавалося) і додані вручну за ID з LP-CRM. Назва, РРЦ і фото оновлюються з LP-CRM
         для брендів, увімкнених хоча б одному партнеру. ${state.lastSync ? `Останнє оновлення: ${esc(fmtDateTime(state.lastSync))}.` : 'Ще не оновлювався.'}
         ${state.stale ? `<b>Чекають оновлення: ${state.stale}.</b>` : ''}</div>
@@ -834,7 +836,8 @@ export function createB2bPages(ctx = {}) {
       ${rows.length ? `<table class="list"><thead><tr><th></th><th>Товар</th><th class="hide-m">Бренд</th><th class="r">РРЦ</th><th>Показувати</th></tr></thead><tbody>
         ${rows.map((r) => `<tr>
           <td style="width:48px">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" style="width:40px;height:40px;object-fit:contain">` : ''}</td>
-          <td><b>${esc(r.name || `Товар ${r.product_id}`)}</b><div class="small muted">ID ${r.product_id}${r.article ? ` · ${esc(r.article)}` : ''}${r.manual ? ' · додано вручну' : ''}</div></td>
+          <td>${siteLink(r.site_url, `<b>${esc(r.name || `Товар ${r.product_id}`)}</b>`)}<div class="small muted">ID ${r.product_id}${r.article ? ` · ${esc(r.article)}` : ''}${r.manual ? ' · додано вручну' : ''}</div>
+            <div class="site-line">${siteBadge(r.site_stock)}${ro() ? '' : `<button class="btn sm" data-pair="${r.product_id}">${r.site_id > 0 ? 'Змінити товар на сайті' : r.site_id === 0 ? 'На сайті немає · змінити' : 'Вибрати товар на сайті'}</button>`}</div></td>
           <td class="small hide-m">${esc(r.brand)}</td>
           <td class="r">${r.rrp > 0 ? `${money(r.rrp)} грн` : '<span class="muted small">немає</span>'}</td>
           <td><input type="checkbox" data-vis="${r.product_id}" ${r.hidden ? '' : 'checked'} aria-label="Показувати партнерам"></td>
@@ -847,6 +850,7 @@ export function createB2bPages(ctx = {}) {
     $('#cXlsx').onclick = () => catalogPriceModal();
     $('#cSend').onclick = () => sendPrices();
     $('#cNew').onclick = () => newProducts();
+    $$('[data-pair]').forEach((b) => (b.onclick = () => sitePairModal(rows.find((r) => String(r.product_id) === b.dataset.pair), viewCatalog)));
     // Скільки новинок чекає перевірки — у підписі кнопки.
     api('GET', '/api/b2b/new-products').then((d) => { const b = $('#cNew'); if (b && d.items.length) b.insertAdjacentHTML('beforeend', ` <span class="nav-count">${d.items.length}</span>`); }).catch(() => 0);
     $('#cAnn').onclick = () => announce();
@@ -913,7 +917,7 @@ export function createB2bPages(ctx = {}) {
   function priceTable(items, note = '') {
     const sum = (i) => Math.round(i.qty * i.price * 100) / 100;
     return `<table class="list"><thead><tr><th>Товар</th><th class="r">К-сть</th><th class="r">РРЦ</th><th class="r">Ціна</th><th class="r">Сума</th></tr></thead><tbody>
-      ${items.map((i, n) => `<tr><td>${esc(i.name)}${i.article ? `<div class="small muted">${esc(i.article)}</div>` : ''}</td>
+      ${items.map((i, n) => `<tr><td>${siteLink(i.site_url, esc(i.name))}${i.article ? `<div class="small muted">${esc(i.article)}</div>` : ''}${siteLine(i)}</td>
         <td class="r">${i.qty}</td>
         <td class="r"><input data-ir="${n}" inputmode="decimal" value="${fmtIn(i.rrp)}" style="width:96px;text-align:right" aria-label="РРЦ: ${esc(i.name)}"></td>
         <td class="r"><input data-ip="${n}" inputmode="decimal" value="${fmtIn(i.price)}" style="width:96px;text-align:right" aria-label="Ціна: ${esc(i.name)}"></td>
@@ -955,10 +959,12 @@ export function createB2bPages(ctx = {}) {
     if (d.order.kind === 'client') { location.hash = `#/b2bclients/${id}`; return; }
     const { order: o, items, files, history, partner, clients = [] } = d;
     const closed = o.status === 'cancelled';
+    const siteOut = items.filter((i) => i.site_was === 0);
     const pkCouriers = o.delivery === 'pickup' && !closed ? await api('GET', `/api/b2b/partners/${o.partner_id}/couriers`).catch(() => []) : [];
     main.innerHTML = `
       <div class="head-row"><h2>${esc(o.number)} · ${esc(partner?.name || '')} ${statusBadge(o)}</h2><div class="btn-row"><a class="btn" href="#/b2borders">← До списку</a>${o.status === 'draft' ? '<button class="btn primary" id="oSendDraft">Відправити закупівлю</button>' : ''}${o.status === 'open' ? '<button class="btn primary" id="oForm">🧾 Сформувати закупівлю</button>' : ''}${['pay_wait', 'partial', 'paid', 'done'].includes(o.status) && !ro() ? '<button class="btn" id="oClaim">🛠 Брак / обмін</button>' : ''}${closed ? '' : '<button class="btn" id="oEdit">✏️ Змінити</button>'}<button class="btn danger" id="oDel">Видалити</button></div></div>
       ${cancelNote(o)}
+      ${siteOut.length && ['invoice_wait', 'confirm'].includes(o.status) ? `<div class="alert warn" style="margin-bottom:12px"><b>Не було в наявності на сайті при замовленні:</b> ${siteOutNames(siteOut)}. Уточніть термін і повідомте партнера.</div>` : ''}
       ${o.delivery_req?.from === 'partner' ? `<div class="alert warn dr-req"><div>🔁 <b>Партнер просить змінити спосіб отримання:</b> ${deliveryReqText(o.delivery_req)}.
           ${deliveryReqMoney(o.delivery_req)}
           <div class="small">Зараз: «${esc(o.delivery_name || '')}». Запит: ${esc(o.delivery_req.by)}${o.delivery_req.at ? `, ${esc(fmtDateTime(o.delivery_req.at))}` : ''}. Зміна набере чинності лише після підтвердження${o.invoice_no ? '; якщо сума зміниться — закупівля отримає позначку «переробити рахунок/накладну»' : ''}.</div></div>

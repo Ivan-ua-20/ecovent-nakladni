@@ -3,7 +3,8 @@
 import { can, publicUser } from '../../core/auth.js';
 import { MASK, fail, need, parseTpl, loadSettings } from '../../core/common.js';
 // Binotel і «Перевірка» (вхід у LP-CRM, сесія, стан) — у браузер не віддаємо, у них свої сторінки налаштувань.
-const noTel = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !k.startsWith('binotel_') && !k.startsWith('chk_')));
+// Ключі й токени в браузер не віддаємо (потрібні — нижче, маскою).
+const noTel = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !k.startsWith('binotel_') && !k.startsWith('chk_') && !/(^|_)(key|secret|token|hash)$/.test(k)));
 import { DEFAULT_WARNING } from '../../core/schema.js';
 import { checkImages } from '../../core/validate.js';
 import { FOP_REQUISITES, REQUISITES_DENIED, changedFields, describeChanges, logAudit, secretTail } from '../../core/requisites.js';

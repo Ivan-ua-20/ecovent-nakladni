@@ -179,6 +179,7 @@ for t in tests/*.test.mjs; do node --no-warnings "$t" || break; done   # усі 
 | B2B: закупівлі, рахунки, Telegram | `src/modules/b2b/orders.js`, `edits.js`, `tgdocs.js` |
 | B2B «Новини» (статті, файли D1/R2, Telegram-групи партнерів) | `src/modules/b2b/news.js`, сторінки — `public/pages/b2b-news.js` |
 | B2B: ціна закупівлі партнера у XML-фідах сайту ecovent-expert (`/api/public/b2b-prices/<партнер>`, окремий ключ лише на читання цін) | `src/modules/b2b/feedprices.js`, картка партнера → «Фіди й таблиці»; на сайті — модуль `ecovent_dealer` |
+| B2B: посилання на товар і наявність із сайту ecovent-expert (фід UniXML `portal`, раз на годину; пари товарів — `b2b_catalog.site_id`) | `src/modules/b2b/sitestock.js`, початкові пари — `sitepairs.js`, сторінка — `public/pages/b2b-site.js` |
 | B2B «ТТН створює Ековент» (отримувач НП, створення ТТН через API НП) | `src/modules/b2b/npttn.js`, API НП — `src/integrations/novaposhta.js`, сторінки — `public/pages/np-picker.js`, `b2b-npttn.js` |
 | «Нова пошта»: створення ТТН менеджерами (право `np.ttn.create`, повна форма, поштомати, список ТТН), друк A4 / маркування з перевіркою забору | `src/modules/npttn/index.js`, сторінки — `public/pages/npttn.js`, `np-print.js` |
 | Рітейл → Розетка: список з етапами, картка `#/rzorders/<id>`, реєстри НП, 72 год маркування | `src/modules/retail/index.js` (`STAGE_SQL` s_* = `stageOf` на сторінці), `public/pages/retail.js` |

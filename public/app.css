@@ -1911,3 +1911,18 @@ table.list tr.ep-pickrow > td { background: var(--accent-soft, #eef7f5); }
 .rvt-v { display: flex; flex-wrap: wrap; gap: 6px; }
 .rvt-p { background: #eef3f1; border-radius: 10px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 @media (max-width: 860px) { .rvt { grid-template-columns: minmax(0, 1fr); } .rvs-k { grid-template-columns: 1fr 1fr; } }
+
+/* B2B: посилання на товар і наявність із сайту ecovent-expert */
+a.site-link { color: inherit; text-decoration: underline; text-decoration-color: #9fb0ab; text-underline-offset: 3px; }
+a.site-link:hover { color: var(--accent); text-decoration-color: currentColor; }
+a.site-link::after { content: " ↗"; color: var(--muted); font-weight: 400; }
+.site-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 4px; }
+.site-stat { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.site-stat .card { margin: 0; }
+.site-stat b { display: block; font-size: 20px; }
+.site-un { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; padding-top: 10px; border-top: 1px solid var(--line); }
+.site-pick { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; }
+.site-pick-i { display: flex; gap: 10px; justify-content: space-between; align-items: center; text-align: left; font: inherit; color: inherit; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.site-pick-i:hover, .site-pick-i.on { border-color: var(--accent); }
+.site-pick-i .small { display: block; }
+@media (max-width: 700px) { .site-stat { grid-template-columns: 1fr 1fr; } }

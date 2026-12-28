@@ -24,6 +24,7 @@ import { mountB2bRepair } from './repair.js';
 import { mountB2bRestock } from './restock.js';
 import { mountB2bFeeds } from './feeds.js';
 import { mountB2bFeedPrices } from './feedprices.js';
+import { mountB2bSiteStock, SITE_JOIN, siteCols } from './sitestock.js';
 import { mountB2bApi } from './api.js';
 import { mountB2bNews } from './news.js';
 import { mountB2bNpTtn } from './npttn.js';
@@ -498,9 +499,9 @@ export function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {}
     const where = [];
     const params = [];
     if (brand !== undefined && brand !== '') { where.push('brand_id = ?'); params.push(parseInt(brand, 10) || 0); }
-    if (q) { where.push('(LOWER(name) LIKE ? OR CAST(product_id AS TEXT) = ?)'); params.push(`%${q}%`, q); }
+    if (q) { where.push('(LOWER(c.name) LIKE ? OR CAST(c.product_id AS TEXT) = ?)'); params.push(`%${q}%`, q); }
     const [rows, names, state] = await Promise.all([
-      db.all(`SELECT * FROM b2b_catalog ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY brand_id, name LIMIT 500`, params),
+      db.all(`SELECT c.*, ${siteCols(false)} FROM b2b_catalog c ${SITE_JOIN} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY c.brand_id, c.name LIMIT 500`, params),
       brandNames(),
       catalogState(),
     ]);
@@ -702,8 +703,8 @@ export function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {}
   app.get('/api/b2b/p/catalog', async (c) => {
     const p = await myPartner(c);
     const [rows, names, cats] = await Promise.all([
-      db.all(`SELECT c.product_id, c.name, c.article, c.rrp, c.image, c.brand_id, c.announced_at, ${PM_COLS}, COALESCE(a.cat_manual, a.category_id, 0) AS cat
-        FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN} LEFT JOIN an_products a ON a.product_id = c.product_id
+      db.all(`SELECT c.product_id, c.name, c.article, c.rrp, c.image, c.brand_id, c.announced_at, ${siteCols(true)}, ${PM_COLS}, COALESCE(a.cat_manual, a.category_id, 0) AS cat
+        FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN} ${SITE_JOIN} LEFT JOIN an_products a ON a.product_id = c.product_id
         WHERE m.partner_id = ? AND c.hidden = 0 AND c.rrp > 0 ORDER BY c.name`, [kyivDay(), p.id]).then((r) => withGrace(db, p, r)), // ціна з урахуванням відстрочки підвищення
       brandNames(),
       db.all(`SELECT id, name FROM an_categories`).catch(() => []),
@@ -729,6 +730,7 @@ export function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {}
         id: r.product_id, name: r.name, article: r.article, image: r.image, brand_id: r.brand_id, cat: r.cat,
         brand: names.get(r.brand_id) || 'Інші', rrp: r.rrp, price: partnerPrice(r.rrp, r.margin), margin: r.margin, special: Boolean(r.special), special_until: r.special_until || '',
         price_wh: partnerPrice(r.rrp, r.margin_wh), // ціна закупівлі на склад партнера
+        site_url: r.site_url, site_stock: r.site_stock ?? null, // сторінка на сайті й наявність (1 / 0, null — невідомо)
         // відстрочка підвищення: поки діє стара ціна — нова й коли почне діяти
         ...(r.rrp_new ? { rrp_new: r.rrp_new, price_new: partnerPrice(r.rrp_new, r.margin), price_wh_new: partnerPrice(r.rrp_new, r.margin_wh), grace_until: r.grace_until } : {}),
         // «Новинка» — 14 днів після того, як адмін надіслав її партнерам (до розсилки партнер про неї не дізнається).
@@ -750,6 +752,7 @@ export function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {}
   mountB2bApi(app, { db, myPartner, tgPartner: orders.tgPartner, CLIENT_STATUS, orderNo, payState, PAY_NAME });
   mountB2bFeeds(app, { db, myPartner, tgPartner: orders.tgPartner, tgGroup: orders.tgGroup, link: orders.link });
   mountB2bFeedPrices(app, { db, partnerPrice });
+  mountB2bSiteStock(app, { db, fetchFn, services, onCron });
   const tgdocs = mountB2bTgDocs(app, { db, services, orders, hooks });
   const pay = mountB2bPay(app, { db, services, orders, hooks });
   onCleanup(() => hooks.cleanup?.());
