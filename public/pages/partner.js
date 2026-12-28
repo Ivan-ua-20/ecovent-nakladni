@@ -5,7 +5,7 @@ import { downloadXlsx } from '../core/xlsx.js';
 
 const dDay = (s) => String(s || '').split('-').reverse().join('.');
 import { npPickerHtml, wireNpPicker, npAddressText, NP_TYPES } from './np-picker.js';
-import { uah, statusBadge, fmtDay, fileSize, itemsTable, payBadge, supplyMark, crmCell, phoneFmt, historyCard, uploadFile, teamTable, teamFormHtml, teamFormData, wireTeamForm, filterBar, wireFilterBar, filterQs, trackBtn, wireTracking, pickupCard, wirePickupCard, pickupFields, pickupRead, wirePickupFields, pickupPhone , crmBadge, crmStatusSelect, feedsList, wireFeedsList, apiKeysCard, fpLayout, wireFp, fpGroup, fpBtn, filterSide, fpKpi, psBar, wirePsBar, psMatch, psHl, psEmpty, urgentBadge, urgentRow, cancelNote, askDeliveryChange, deliveryReqText, deliveryReqMoney, askCancel, returnCard, askReturn } from './b2b-shared.js';
+import { siteBadge, siteLink, siteOutNames, uah, statusBadge, fmtDay, fileSize, itemsTable, payBadge, supplyMark, crmCell, phoneFmt, historyCard, uploadFile, teamTable, teamFormHtml, teamFormData, wireTeamForm, filterBar, wireFilterBar, filterQs, trackBtn, wireTracking, pickupCard, wirePickupCard, pickupFields, pickupRead, wirePickupFields, pickupPhone , crmBadge, crmStatusSelect, feedsList, wireFeedsList, apiKeysCard, fpLayout, wireFp, fpGroup, fpBtn, filterSide, fpKpi, psBar, wirePsBar, psMatch, psHl, psEmpty, urgentBadge, urgentRow, cancelNote, askDeliveryChange, deliveryReqText, deliveryReqMoney, askCancel, returnCard, askReturn } from './b2b-shared.js';
 
 const KINDS = { fop: 'ФОП', tov: 'ТОВ', other: 'Інша юрособа' };
 
@@ -89,7 +89,7 @@ export function createPartnerPages(ctx = {}) {
   const pct = (v) => `${String(Math.round((Number(v) || 0) * 100) / 100).replace('.', ',')}%`;
   // «Показати»: лише часто замовлювані, новинки, акції / особливі ціни, ті, де ціна скоро зміниться.
   const SHOWS = { '': ['Усі товари', () => true], often: ['Часто замовляю', (p) => p.ordered > 0], new: ['Новинки', (p) => p.is_new],
-    special: ['Акції й особливі ціни', (p) => p.special], grace: ['Ціна скоро зміниться', (p) => p.grace_until] };
+    special: ['Акції й особливі ціни', (p) => p.special], grace: ['Ціна скоро зміниться', (p) => p.grace_until], in: ['В наявності', (p) => p.site_stock === 1], out: ['Немає в наявності', (p) => p.site_stock === 0] };
 
   async function viewPartnerCatalog() {
     const { partner, brands, categories = [], products } = await api('GET', '/api/b2b/p/catalog');
@@ -137,7 +137,7 @@ export function createPartnerPages(ctx = {}) {
         lastBrand = gk;
         return `${head}<tr>
           <td style="width:56px">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" style="width:48px;height:48px;object-fit:contain">` : ''}</td>
-          <td><b>${esc(p.name)}</b>${p.is_new ? ' <span class="badge info">Новинка</span>' : ''}<div class="small muted">${[p.article, catName.get(String(p.cat)), p.ordered ? `замовляли ${p.ordered} раз` : ''].filter(Boolean).map(esc).join(' · ')}</div></td>
+          <td>${siteLink(p.site_url, `<b>${esc(p.name)}</b>`)}${p.is_new ? ' <span class="badge info">Новинка</span>' : ''}<div class="small muted">${[p.article, catName.get(String(p.cat)), p.ordered ? `замовляли ${p.ordered} раз` : ''].filter(Boolean).map(esc).join(' · ')}</div>${p.site_stock != null ? `<div class="site-line">${siteBadge(p.site_stock)}</div>` : ''}</td>
           <td class="small hide-m">${esc(p.brand)}</td>
           <td class="r small muted">${money(p.rrp)} грн</td>
           <td class="r small hide-m">${pct(p.margin)}<div class="muted">−${money(p.rrp - p.price)}</div></td>
@@ -596,10 +596,12 @@ export function createPartnerPages(ctx = {}) {
       const total = lines.reduce((t, p) => t + Math.round(priceOf(p) * qty.get(p.id) * 100) / 100, 0);
       // інший спосіб — для порівняння (якщо ціни різні)
       const alt = whModes.has(delNow()) ? 'np' : 'warehouse';
+      const out = lines.filter((p) => p.site_stock === 0);
       const totalAlt = lines.reduce((t, p) => t + Math.round(priceOf(p, alt) * qty.get(p.id) * 100) / 100, 0);
       $('#ofSum').innerHTML = lines.length ? `${lines.map((p) => `<div class="small" style="display:flex;justify-content:space-between;gap:8px"><span>${esc(p.name)} × ${qty.get(p.id)}</span><b>${money(Math.round(priceOf(p) * qty.get(p.id) * 100) / 100)}</b></div>`).join('')}
         <div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:6px;margin-top:4px"><b>Разом з ПДВ</b><b>${uah(total)}</b></div>
-        ${Math.abs(totalAlt - total) > 0.004 ? `<div class="small muted">${alt === 'np' ? 'З відправкою клієнтам' : 'На ваш склад'} було б ${uah(totalAlt)}</div>` : ''}`
+        ${Math.abs(totalAlt - total) > 0.004 ? `<div class="small muted">${alt === 'np' ? 'З відправкою клієнтам' : 'На ваш склад'} було б ${uah(totalAlt)}</div>` : ''}
+        ${out.length ? `<div class="alert warn small" style="margin-top:8px"><b>Немає в наявності на сайті:</b> ${siteOutNames(out)}. Закупівлю можна надіслати, термін поставки уточнить менеджер.</div>` : ''}`
         : '<div class="small muted">Вкажіть кількість біля товарів зліва.</div>';
     };
     const draw = () => {
@@ -607,7 +609,7 @@ export function createPartnerPages(ctx = {}) {
       const list = inBrand.filter((p) => psMatch(p, ps.q) && (!ps.sel || qty.get(p.id) > 0));
       psCount(list.length, inBrand.length, products.filter((p) => qty.get(p.id) > 0).length);
       $('#ofList').innerHTML = list.length ? `<table class="list"><thead><tr><th>Товар</th><th class="r">Ціна</th><th class="r">К-сть</th></tr></thead><tbody>
-        ${list.map((p) => `<tr class="${qty.get(p.id) > 0 ? 'ps-on' : ''}"><td>${p.ordered ? '<span title="Часто замовляєте">⭐</span> ' : ''}${psHl(p.name, ps.q)}${p.article || p.ordered ? `<div class="small muted">${[p.article ? psHl(p.article, ps.q) : '', p.ordered ? `замовляли ${p.ordered} раз` : ''].filter(Boolean).join(' · ')}</div>` : ''}</td><td class="r"><b>${money(priceOf(p))}</b>${twoPrices && Math.abs(p.price_wh - p.price) > 0.004 ? `<div class="small muted">${whModes.has(delNow()) ? 'клієнтам' : 'на ваш склад'} ${money(whModes.has(delNow()) ? p.price : p.price_wh)}</div>` : ''}<div class="small muted">РРЦ ${money(p.rrp)}</div>${graceTxt(p)}</td>
+        ${list.map((p) => `<tr class="${qty.get(p.id) > 0 ? 'ps-on' : ''}"><td>${p.ordered ? '<span title="Часто замовляєте">⭐</span> ' : ''}${siteLink(p.site_url, psHl(p.name, ps.q))}${p.article || p.ordered ? `<div class="small muted">${[p.article ? psHl(p.article, ps.q) : '', p.ordered ? `замовляли ${p.ordered} раз` : ''].filter(Boolean).join(' · ')}</div>` : ''}${p.site_stock != null ? `<div class="site-line">${siteBadge(p.site_stock)}</div>` : ''}</td><td class="r"><b>${money(priceOf(p))}</b>${twoPrices && Math.abs(p.price_wh - p.price) > 0.004 ? `<div class="small muted">${whModes.has(delNow()) ? 'клієнтам' : 'на ваш склад'} ${money(whModes.has(delNow()) ? p.price : p.price_wh)}</div>` : ''}<div class="small muted">РРЦ ${money(p.rrp)}</div>${graceTxt(p)}</td>
           <td class="r"><input type="number" min="0" step="1" inputmode="numeric" data-q="${p.id}" value="${qty.get(p.id) || ''}" style="width:80px;text-align:right" aria-label="Кількість: ${esc(p.name)}"></td></tr>`).join('')}</tbody></table>`
         : psEmpty(ps);
       $$('#ofList [data-q]').forEach((inp) => (inp.oninput = () => {
@@ -909,6 +911,7 @@ export function createPartnerPages(ctx = {}) {
           </form>
         </div>
       </div>`;
+    const siteOf = new Map(catalog.products.map((p) => [p.id, p])); // посилання на сайт і наявність
     const often = new Map(catalog.products.map((p, i) => [p.id, { n: p.ordered || 0, i }]));
     const byOften = (a, b) => (often.get(b.product_id)?.n || 0) - (often.get(a.product_id)?.n || 0) || (often.get(a.product_id)?.i ?? 1e9) - (often.get(b.product_id)?.i ?? 1e9);
     const lines = () => {
@@ -938,7 +941,7 @@ export function createPartnerPages(ctx = {}) {
       psCount(ls.length, all.length, selN);
       $('#cfList').innerHTML = !all.length ? '<div class="small muted" style="padding:12px 14px">Немає доступних товарів.</div>'
         : ls.length ? `<table class="list"><thead><tr><th>Товар</th><th class="r">Ціна</th>${source ? '<th class="r">Залишок</th>' : ''}<th class="r">К-сть</th></tr></thead><tbody>
-        ${ls.map((l) => `<tr class="${qty.get(l.product_id) > 0 ? 'ps-on' : ''}"><td>${psHl(l.name, ps.q)}${l.article ? `<div class="small muted">${psHl(l.article, ps.q)}</div>` : ''}</td><td class="r">${money(l.price)}</td>
+        ${ls.map((l) => `<tr class="${qty.get(l.product_id) > 0 ? 'ps-on' : ''}"><td>${siteLink(siteOf.get(l.product_id)?.site_url, psHl(l.name, ps.q))}${l.article ? `<div class="small muted">${psHl(l.article, ps.q)}</div>` : ''}${siteOf.get(l.product_id)?.site_stock != null ? `<div class="site-line">${siteBadge(siteOf.get(l.product_id).site_stock)}</div>` : ''}</td><td class="r">${money(l.price)}</td>
           ${source ? `<td class="r">${l.left}</td>` : ''}
           <td class="r"><input type="number" min="0" step="1" ${source ? `max="${l.left}"` : ''} inputmode="numeric" data-q="${l.product_id}" value="${qty.get(l.product_id) || ''}" style="width:80px;text-align:right" aria-label="Кількість: ${esc(l.name)}"></td></tr>`).join('')}</tbody></table>`
         : psEmpty(ps);

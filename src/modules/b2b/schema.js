@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'b2b',
-  version: 51,
+  version: 52,
   tables: [
   `CREATE TABLE IF NOT EXISTS b2b_partners (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -32,6 +32,19 @@ export const schema = {
     manual INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
     checked_at TEXT DEFAULT ''
+  )`,
+  // Товари нашого сайту ecovent-expert (з його фіду, раз на годину): посилання й наявність — sitestock.js.
+  `CREATE TABLE IF NOT EXISTS b2b_site_products (
+    id INTEGER PRIMARY KEY,
+    name TEXT DEFAULT '',
+    model TEXT DEFAULT '',
+    sku TEXT DEFAULT '',
+    ean TEXT DEFAULT '',
+    url TEXT DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 0,
+    in_stock INTEGER NOT NULL DEFAULT 0,
+    gone INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT DEFAULT ''
   )`,
   `CREATE INDEX IF NOT EXISTS b2b_catalog_brand ON b2b_catalog (brand_id)`,
   `CREATE INDEX IF NOT EXISTS b2b_catalog_checked ON b2b_catalog (checked_at)`,
@@ -562,6 +575,9 @@ export const schema = {
     ['b2b_margin_rules', 'sale_price', 'REAL'],
     ['b2b_margin_rules', 'margin_set', 'REAL'],
     ['b2b_margin_rules', 'margin_wh_set', 'REAL'],
+    // Пара товару на сайті (NULL — не знайдено, 0 — на сайті немає) і наявність на момент оформлення закупівлі (JSON).
+    ['b2b_catalog', 'site_id', 'INTEGER'],
+    ['b2b_orders', 'site_stock', "TEXT DEFAULT ''"],
   ],
   // Індекси на нові колонки — після ALTER TABLE (у старих базах колонок ще немає, коли створюються таблиці).
   async seed(db) {
