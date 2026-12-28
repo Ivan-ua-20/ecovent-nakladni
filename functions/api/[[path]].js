@@ -2088,6 +2088,7 @@ var WRITE_BLOCKED = [
   "/api/admin/",
   "/api/jobs/key",
   "/api/mp/epc-ads/keys",
+  "/api/b2b/feed-prices/key",
   "/api/lpcrm/proxy-test",
   "/api/tg/me",
   "/api/tg/link",
@@ -13395,10 +13396,61 @@ ${link(c, "pcatalog")}`;
   });
 }
 
-// src/modules/b2b/api.js
-var PREFIX2 = "ecv_";
-var MAX_KEYS2 = 5;
+// src/modules/b2b/feedprices.js
+var PREFIX2 = "ecf_";
+var HASH = "b2b_feedprice_hash";
+var INFO = "b2b_feedprice_info";
+var USED = "b2b_feedprice_used";
 var sha2563 = async (s5) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s5)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+function mountB2bFeedPrices(app, { db, partnerPrice: partnerPrice2 }) {
+  const val = async (key2) => (await db.get(`SELECT value FROM settings WHERE key = ?`, [key2]))?.value || "";
+  app.get("/api/b2b/feed-prices/key", async (c) => {
+    need(c, "b2b.admin");
+    let info = {};
+    try {
+      info = JSON.parse(await val(INFO)) || {};
+    } catch {
+    }
+    return c.json({ exists: Boolean(await val(HASH)), prefix: info.prefix || "", by: info.by || "", at: info.at || "", used_at: await val(USED) });
+  });
+  app.post("/api/b2b/feed-prices/key", async (c) => {
+    need(c, "b2b.admin");
+    const key2 = `${PREFIX2}${randomToken(24)}`;
+    const u = c.get("user");
+    await putSetting(db, HASH, await sha2563(key2));
+    await putSetting(db, INFO, JSON.stringify({ prefix: key2.slice(0, 8), by: u?.name || u?.login || "", at: nowIso() }));
+    await logAudit(db, { user: u, kind: "b2b", refId: 0, action: "\u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E \u043A\u043B\u044E\u0447 \u0446\u0456\u043D \u0434\u043B\u044F \u0444\u0456\u0434\u0456\u0432 \u0441\u0430\u0439\u0442\u0443" }).catch(() => 0);
+    return c.json({ key: key2 });
+  });
+  app.get("/api/public/b2b-prices/:partner{[0-9]+}", async (c) => {
+    const key2 = (c.req.header("authorization") || "").match(/^Bearer\s+(\S+)$/i)?.[1] || "";
+    const hash3 = await val(HASH);
+    if (!key2.startsWith(PREFIX2) || !hash3 || await sha2563(key2) !== hash3) throw fail(401, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u043A\u043B\u044E\u0447 \u0446\u0456\u043D \u0434\u043B\u044F \u0444\u0456\u0434\u0456\u0432.");
+    const p = await db.get(`SELECT * FROM b2b_partners WHERE id = ? AND active = 1 AND COALESCE(deleted_at, '') = ''`, [Number(c.req.param("partner"))]);
+    if (!p) throw fail(404, "\u041F\u0430\u0440\u0442\u043D\u0435\u0440\u0430 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
+    const rows = await withGrace(db, p, await db.all(`SELECT c.product_id, c.name, c.article, c.rrp, c.brand_id, ${PM_COLS}
+      FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN}
+      WHERE m.partner_id = ? AND c.hidden = 0 AND c.rrp > 0 ORDER BY c.product_id`, [kyivDay(), p.id]));
+    const used = await val(USED);
+    if (!used || Date.now() - Date.parse(used) > 3e5) await putSetting(db, USED, nowIso());
+    return c.json({
+      partner: p.id,
+      products: rows.map((r) => ({
+        id: r.product_id,
+        name: r.name,
+        article: r.article || "",
+        code: r.name.match(/\[(\d{5})\]\s*$/)?.[1] || "",
+        // останні 5 цифр штрихкоду — за ними сайт знаходить товар
+        price: partnerPrice2(r.rrp, r.margin)
+      }))
+    }, 200, { "Cache-Control": "no-store" });
+  });
+}
+
+// src/modules/b2b/api.js
+var PREFIX3 = "ecv_";
+var MAX_KEYS2 = 5;
+var sha2564 = async (s5) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s5)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 var userName7 = (u) => u?.name || u?.login || "";
 var isoOk = (s5) => /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/.test(String(s5 || "")) && !Number.isNaN(Date.parse(s5));
 function mountB2bApi(app, { db, myPartner, tgPartner, CLIENT_STATUS: CLIENT_STATUS2, orderNo: orderNo2, payState: payState2, PAY_NAME: PAY_NAME2 }) {
@@ -13408,11 +13460,11 @@ function mountB2bApi(app, { db, myPartner, tgPartner, CLIENT_STATUS: CLIENT_STAT
     const n = (await db.get(`SELECT COUNT(*) AS n FROM b2b_api_keys WHERE partner_id = ? AND COALESCE(revoked_at, '') = ''`, [partnerId])).n;
     if (n >= MAX_KEYS2) throw fail(400, `\u0423\u0436\u0435 ${MAX_KEYS2} \u0430\u043A\u0442\u0438\u0432\u043D\u0438\u0445 \u043A\u043B\u044E\u0447\u0456\u0432 \u2014 \u0432\u0456\u0434\u043A\u043B\u0438\u0447\u0442\u0435 \u043D\u0435\u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0438\u0439.`);
     const title = String(name || "").trim().replace(/\s+/g, " ").slice(0, 60) || "API";
-    const key2 = `${PREFIX2}${randomToken(24)}`;
+    const key2 = `${PREFIX3}${randomToken(24)}`;
     const now = nowIso();
     const r = await db.run(
       `INSERT INTO b2b_api_keys (partner_id, name, prefix, hash, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      [partnerId, title, key2.slice(0, 10), await sha2563(key2), by, now]
+      [partnerId, title, key2.slice(0, 10), await sha2564(key2), by, now]
     );
     await tgPartner(partnerId, `\u{1F511} \u0421\u0442\u0432\u043E\u0440\u0435\u043D\u043E API-\u043A\u043B\u044E\u0447 \xAB${title}\xBB (${key2.slice(0, 10)}\u2026) \u2014 ${by}. \u042F\u043A\u0449\u043E \u0446\u0435 \u043D\u0435 \u0432\u0438, \u0432\u0456\u0434\u043A\u043B\u0438\u0447\u0442\u0435 \u0439\u043E\u0433\u043E \u0432 \u043A\u0430\u0431\u0456\u043D\u0435\u0442\u0456: \u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 API.`).catch(() => 0);
     return { id: r.lastId, name: title, key: key2, prefix: key2.slice(0, 10), created_at: now };
@@ -13457,9 +13509,9 @@ function mountB2bApi(app, { db, myPartner, tgPartner, CLIENT_STATUS: CLIENT_STAT
   app.use("/api/v1/*", async (c, next) => {
     const auth = c.req.header("authorization") || "";
     const key2 = (auth.match(/^Bearer\s+(\S+)$/i)?.[1] || c.req.header("x-api-key") || "").trim();
-    if (!key2.startsWith(PREFIX2)) throw fail(401, "\u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D API-\u043A\u043B\u044E\u0447: \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A Authorization: Bearer ecv_\u2026");
+    if (!key2.startsWith(PREFIX3)) throw fail(401, "\u041F\u043E\u0442\u0440\u0456\u0431\u0435\u043D API-\u043A\u043B\u044E\u0447: \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A Authorization: Bearer ecv_\u2026");
     const k = await db.get(`SELECT k.*, p.name AS partner_name FROM b2b_api_keys k JOIN b2b_partners p ON p.id = k.partner_id
-      WHERE k.hash = ? AND COALESCE(k.revoked_at, '') = '' AND p.active = 1`, [await sha2563(key2)]);
+      WHERE k.hash = ? AND COALESCE(k.revoked_at, '') = '' AND p.active = 1`, [await sha2564(key2)]);
     if (!k) throw fail(401, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u0430\u0431\u043E \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u0438\u0439 API-\u043A\u043B\u044E\u0447.");
     if (!k.last_used_at || Date.now() - Date.parse(k.last_used_at) > 6e4) {
       await db.run(`UPDATE b2b_api_keys SET last_used_at = ?, last_ip = ? WHERE id = ?`, [nowIso(), (c.req.header("cf-connecting-ip") || "").slice(0, 64), k.id]);
@@ -16258,6 +16310,7 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
   mountB2bClaims(app, { db, services, myPartner, orders, repair });
   mountB2bApi(app, { db, myPartner, tgPartner: orders.tgPartner, CLIENT_STATUS, orderNo, payState, PAY_NAME });
   mountB2bFeeds(app, { db, myPartner, tgPartner: orders.tgPartner, tgGroup: orders.tgGroup, link: orders.link });
+  mountB2bFeedPrices(app, { db, partnerPrice });
   const tgdocs = mountB2bTgDocs(app, { db, services, orders, hooks });
   const pay = mountB2bPay(app, { db, services, orders, hooks });
   onCleanup(() => hooks.cleanup?.());
@@ -23512,7 +23565,7 @@ var r25 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 var kyivDay3 = (ms2 = Date.now()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(new Date(ms2));
 var EPC_NOT_SALE = ["canceled", "canceled_by_merchant", "returned", "return_requested", "completed_merchant_rejection", "closed_merchant_rejection"];
 var MAX_TEXT2 = 2e6;
-var sha2564 = async (s5) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s5)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+var sha2565 = async (s5) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s5)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 var numOf2 = (v) => {
   const s5 = String(v ?? "").replace(/\s|грн\.?|₴/gi, "").replace(",", ".");
   const n = Number(s5);
@@ -23850,7 +23903,7 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
     const key2 = `epa_${[...bytes].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
     await db.run(
       `INSERT INTO mp_epc_ads_keys (hash, account_id, prefix, created_at, by, used_at, revoked_at) VALUES (?, 0, ?, ?, ?, '', '')`,
-      [await sha2564(key2), key2.slice(0, 10), new Date(now()).toISOString(), user?.name || user?.login || ""]
+      [await sha2565(key2), key2.slice(0, 10), new Date(now()).toISOString(), user?.name || user?.login || ""]
     );
     await logAudit(db, { user, kind: "epc-ads", refId: "key", action: `\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443: \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E \u043A\u043B\u044E\u0447 \u0434\u043B\u044F \u043F\u0430\u043F\u043A\u0438 \u043D\u0430 \u041F\u041A (${key2.slice(0, 10)}\u2026)` }).catch(() => 0);
     return c.json({ key: key2, prefix: key2.slice(0, 10) });
@@ -23912,7 +23965,7 @@ function mountEpcAds(app, { db, accOf, epcShops = async () => [], now = () => Da
   });
   async function dropKey(c) {
     const key2 = String(c.req.header("authorization") || "").replace(/^Bearer\s+/i, "").trim();
-    const k = /^epa_[0-9a-f]{48}$/.test(key2) ? await db.get(`SELECT * FROM mp_epc_ads_keys WHERE hash = ? AND revoked_at = ''`, [await sha2564(key2)]) : null;
+    const k = /^epa_[0-9a-f]{48}$/.test(key2) ? await db.get(`SELECT * FROM mp_epc_ads_keys WHERE hash = ? AND revoked_at = ''`, [await sha2565(key2)]) : null;
     if (!k) throw fail(401, "\u041A\u043B\u044E\u0447 \u043F\u0430\u043F\u043A\u0438 \u043D\u0435\u0434\u0456\u0439\u0441\u043D\u0438\u0439 \u0430\u0431\u043E \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u0438\u0439 \u2014 \u0441\u0442\u0432\u043E\u0440\u0456\u0442\u044C \u043D\u043E\u0432\u0438\u0439 \u043D\u0430 \u0441\u0442\u043E\u0440\u0456\u043D\u0446\u0456 \xAB\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\u0443\xBB.");
     return k;
   }
@@ -30312,7 +30365,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "08200ce5b510" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "4456d5419322" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
