@@ -51,6 +51,8 @@ const VARS = {
   '{телефон}': (x) => intlPhone(x.o.phone),
   '{магазин}': (x) => x.shop,
   '{менеджер}': (x) => x.user,
+  // сторінка відгуків товару на Розетці (для Viber / Telegram; у чат Розетки посилання не пропускаються)
+  '{посилання на відгук}': (x) => x.reviewUrl || '',
 };
 const ALIAS = { '{замовлення}': '{номер замовлення}' }; // вставка зі старого «Тексту нагадування»
 const normVar = (v) => { const k = v.replace(/[’ʼ`‘]/g, "'").replace(/\s+/g, ' ').toLowerCase(); const found = [...Object.keys(VARS), ...Object.keys(ALIAS)].find((x) => x.toLowerCase() === k); return ALIAS[found] || found || ''; };
@@ -103,9 +105,15 @@ export function createMpReviews({ can, userName = () => '', isAdmin = () => fals
     try { tpls = await api('GET', '/api/mp/review/templates'); } catch (er) { toast(er.message, true); return; }
     // замовник і (якщо інша людина) отримувач — кожному свої кнопки
     const people = [{ role: 'Замовник', name: o.customer, phone: o.phone, key: '' }, ...(o.recipient ? [{ role: 'Отримувач', name: o.recipient, phone: o.recipient_phone, key: 'recipient' }] : [])];
-    const goods = (ri.items.find((_, i) => !ri.done[i]) || o.items[0])?.name || '';
+    const gItem = ri.items.find((_, i) => !ri.done[i]) || o.items[0];
+    const goods = gItem?.name || '';
+    // посилання на відгук — для того самого товару, на який відгуку ще немає
+    let reviewUrl = '';
+    if (gItem?.id && tpls.some((t) => /\{\s*посилання на відгук\s*\}/i.test(t.text))) {
+      reviewUrl = (await api('GET', `/api/mp/review/links?goods=${encodeURIComponent(gItem.id)}`).catch(() => null))?.values?.[gItem.id] || '';
+    }
     const cur = () => tpls.find((t) => t.id === lastTpl) || tpls[0];
-    const fill = (i) => fillTemplate(cur().text, { o, person: people[i].name, goods, shop, user: userName() });
+    const fill = (i) => fillTemplate(cur().text, { o, person: people[i].name, goods, shop, user: userName(), reviewUrl });
     const personHtml = (p, i) => {
       const ph = intlPhone(p.phone);
       const d = ph.replace(/\D/g, '');
@@ -179,6 +187,7 @@ export function createMpReviews({ can, userName = () => '', isAdmin = () => fals
     $('#rvManual', md.el).onclick = async () => { await mark('manual'); md.close(); };
     $('#rvChat', md.el).onclick = async (e) => {
       const b = e.currentTarget;
+      if (/https?:\/\/|www\.|rozetka\.com\.ua/i.test(area.value)) { toast('У чат Розетки посилання не пропускаються — приберіть посилання з тексту (його можна надіслати у Viber чи Telegram).', true); return; }
       b.disabled = true; b.innerHTML = '<span class="spinner"></span> Надсилаю…';
       try { await api('POST', '/api/mp/review/chat', { account: o.account_id, id: o.id, text: area.value.trim(), tpl: cur().name }); toast('Надіслано в чат Розетки'); md.close(); reload(); }
       catch (er) { toast(er.message, true); b.disabled = false; b.textContent = 'Надіслати в чат Розетки'; }
@@ -263,7 +272,7 @@ export function createMpReviews({ can, userName = () => '', isAdmin = () => fals
   }
 
   // Приклад для перегляду — вигадане замовлення.
-  const SAMPLE = { o: { number: '900000101', created_at: '2026-09-18 12:30:00', total: 6900, pay_type: 'Готівкова', delivery: 'Нова Пошта', address: 'Київ, відділення № 1', ttn: '20450000000000', phone: '380500000000', items: [{ name: 'Осушувач повітря evoair ComfoDry 12', qty: 1 }] }, person: 'Прикладна Анна Іванівна', goods: '', shop: 'Ековент' };
+  const SAMPLE = { o: { number: '900000101', created_at: '2026-09-18 12:30:00', total: 6900, pay_type: 'Готівкова', delivery: 'Нова Пошта', address: 'Київ, відділення № 1', ttn: '20450000000000', phone: '380500000000', items: [{ name: 'Осушувач повітря evoair ComfoDry 12', qty: 1 }] }, person: 'Прикладна Анна Іванівна', goods: '', shop: 'Ековент', reviewUrl: 'https://rozetka.com.ua/ua/evoair-comfodry-12/p000000000/comments/' };
   async function viewTemplates(sel = 0) {
     const [list, set] = await Promise.all([api('GET', '/api/mp/review/templates'), api('GET', '/api/mp/review/settings')]);
     const edit = can('market.edit');
