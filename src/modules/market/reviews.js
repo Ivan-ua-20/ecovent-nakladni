@@ -5,6 +5,12 @@
 import { fail, need, nowIso } from '../../core/common.js';
 import { accessOf } from '../../core/auth.js';
 
+// Адреса картки товару Розетки → сторінка його відгуків (там кнопка «Написати відгук»). Не Розетка — порожньо.
+export const reviewUrl = (url) => {
+  const u = String(url || '').trim().split(/[?#]/)[0];
+  if (!/^https:\/\/(?:[a-z0-9-]+\.)*rozetka\.com\.ua\//i.test(u)) return '';
+  return `${u.replace(/\/comments\/?$/, '').replace(/\/?$/, '/')}comments/`;
+};
 export const RV_VIA = { viber: 'Viber', telegram: 'Telegram', phone: 'дзвінок', copy: 'скопійовано текст', chat: 'чат Розетки', manual: 'іншим способом' };
 const J = JSON.stringify;
 const RZ_SHOPS = `SELECT account_id FROM mp_sync WHERE mp = 'rozetka'`;
@@ -90,6 +96,16 @@ export function mountMarketReviews(app, { db, done, kyivDT, rzOrderOf, accOf, rv
   };
   const setMain = (id) => db.batch([[`UPDATE mp_review_tpl SET main = CASE WHEN id = ? THEN 1 ELSE 0 END WHERE EXISTS (SELECT 1 FROM mp_review_tpl WHERE id = ?)`, [id, id]]]);
   app.get('/api/mp/review/templates', async (c) => { need(c, 'market.view'); return c.json(await templates()); });
+  // Вставка {посилання на відгук}: сторінка відгуків товару на Розетці = адреса картки з довідника товарів (mp_items) + «comments/».
+  // goods — ID товарів Розетки (до 20); адреса картки однакова в усіх магазинах, тож беремо будь-яку відому.
+  app.get('/api/mp/review/links', async (c) => {
+    need(c, 'market.view');
+    const goods = [...new Set(String(c.req.query('goods') || '').split(',').map((x) => x.trim()).filter((x) => /^\d{1,15}$/.test(x)))].slice(0, 20);
+    const rows = goods.length ? await db.all(`SELECT item_id, MAX(url) AS url FROM mp_items WHERE mp = 'rozetka' AND item_id IN (SELECT value FROM json_each(?)) AND url != '' GROUP BY item_id`, [J(goods)]) : [];
+    const values = {};
+    for (const r of rows) values[r.item_id] = reviewUrl(r.url);
+    return c.json({ values });
+  });
   app.post('/api/mp/review/templates', async (c) => {
     need(c, 'market.edit');
     const b = await c.req.json().catch(() => ({}));

@@ -140,4 +140,11 @@ assert.throws(() => ordersFromSheet([['a']]), /Номер замовлення/)
 const x = { o: { number: '1', created_at: '2026-09-18 12:30:00', total: 6900, items: [{ name: 'Фен' }] }, person: 'Прикладна Анна', shop: 'Ековент', user: 'Олена' };
 assert.equal(fillTemplate('{ІМ’Я} {по батькові}, №{замовлення} від {дата замовлення}: {товар}. {прізвище}/{менеджер}/{магазин}', x), 'Анна, №1 від 18.09.2026: Фен. Прикладна/Олена/Ековент');
 assert.deepEqual(unknownVars("{ім'я} {імя}"), ['{імя}']);
+// вставка {посилання на відгук}: адреса картки товару з довідника + «comments/» (будь-який магазин Розетки); чужі адреси — ні
+await db.run(`INSERT INTO mp_items (mp, account_id, item_id, name, url) VALUES ('rozetka', 1, '349911375', 'Осушувач', 'https://rozetka.com.ua/ua/evoair-comfodry-12/p349911375/?utm=x'),
+  ('rozetka', 2, '555', 'Інший', 'https://example.com/p555/')`);
+r = await call('GET', '/api/mp/review/links?goods=349911375,555,abc,777', null, A);
+assert.equal(r.status, 200, JSON.stringify(r.j));
+assert.deepEqual(r.j.values, { 349911375: 'https://rozetka.com.ua/ua/evoair-comfodry-12/p349911375/comments/', 555: '' }, 'сторінка відгуків; без utm; не Розетка — порожньо');
+
 console.log('OK — відгуки: звірка між магазинами, нагадування, зарахування, шаблони, статистика, Excel');
