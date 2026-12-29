@@ -4,6 +4,7 @@ import { esc } from '../invoice.js';
 import { $, $$, main, api, toast, modal, confirmDanger, todayKyiv } from '../core/ui.js';
 import { readXlsx } from '../core/xlsx.js';
 import { rzWho, wireRzWho } from './rzme.js';
+import { createMpReviewPay } from './mpreviewpay.js';
 
 const uah = (n) => `${Number(n || 0).toLocaleString('uk-UA', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ₴`;
 const dDay = (s) => String(s || '').slice(0, 10).split('-').reverse().join('.');
@@ -93,7 +94,7 @@ export function ordersFromSheet(sheet) {
 }
 const IMPORT_BATCH = 100;
 
-export function createMpReviews({ can, userName = () => '', isAdmin = () => false }) {
+export function createMpReviews({ can, userName = () => '', isAdmin = () => false, isOwner = () => false }) {
   // ---------- вікно «Нагадати про відгук» ----------
   let lastTpl = 0; // останній вибраний шаблон — лишається вибраним для наступного замовлення
   async function askModal(o, { ri, shop = '', shopError = '', reload = () => {} }) {
@@ -217,8 +218,9 @@ export function createMpReviews({ can, userName = () => '', isAdmin = () => fals
   // ---------- сторінка «Відгуки»: статистика і шаблони ----------
   const st = { days: '30', from: '', to: '', account: '', who: '' };
   const tabsHtml = (tab) => `<div class="head-row"><h2>Відгуки Розетки</h2><a class="btn" href="#/mprz">До замовлень</a></div>
-    <nav class="f-chips" style="margin-bottom:12px" aria-label="Відгуки"><a class="chip ${tab === 'stats' ? 'on' : ''}" href="#/mpreviews">Статистика</a><a class="chip ${tab === 'tpl' ? 'on' : ''}" href="#/mpreviews/tpl">Шаблони повідомлень</a></nav>`;
-  async function view(tab) { return tab === 'tpl' ? viewTemplates() : viewStats(); }
+    <nav class="f-chips" style="margin-bottom:12px" aria-label="Відгуки"><a class="chip ${tab === 'stats' ? 'on' : ''}" href="#/mpreviews">Статистика</a><a class="chip ${tab === 'tpl' ? 'on' : ''}" href="#/mpreviews/tpl">Шаблони повідомлень</a>${isOwner() ? `<a class="chip ${tab === 'pay' ? 'on' : ''}" href="#/mpreviews/pay">Для зарплати</a>` : ''}</nav>`;
+  const pay = createMpReviewPay({ tabsHtml, copyText });
+  async function view(tab) { return tab === 'tpl' ? viewTemplates() : tab === 'pay' && isOwner() ? pay.view() : viewStats(); }
 
   async function viewStats() {
     if (!st.from) { st.to = todayKyiv(); st.from = addDays(st.to, -29); }

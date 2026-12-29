@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'market',
-  version: 27,
+  version: 28,
   tables: [
   // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
   // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
@@ -229,6 +229,41 @@ export const schema = {
     main INTEGER DEFAULT 0,
     updated_at TEXT DEFAULT '',
     updated_by TEXT DEFAULT ''
+  )`,
+  // «Для зарплати» (reviewpay.js): кому рахуємо (words — назви товарів через «;», порожньо — решта магазину),
+  // зарахування місяця (скасоване лишається в історії) і самі зараховані відгуки — кожен лише один раз.
+  `CREATE TABLE IF NOT EXISTS mp_review_pay_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    who TEXT NOT NULL,
+    account_id INTEGER NOT NULL,
+    words TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS mp_review_pay_batch (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    month TEXT NOT NULL,
+    at TEXT NOT NULL,
+    by_name TEXT NOT NULL DEFAULT '',
+    n INTEGER NOT NULL DEFAULT 0,
+    undone_at TEXT NOT NULL DEFAULT '',
+    undone_by TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS mp_review_pay_batch_m ON mp_review_pay_batch (month) WHERE undone_at = ''`,
+  `CREATE TABLE IF NOT EXISTS mp_review_pay (
+    id TEXT PRIMARY KEY,
+    batch_id INTEGER NOT NULL,
+    who TEXT NOT NULL,
+    account_id INTEGER NOT NULL,
+    order_id TEXT NOT NULL DEFAULT '',
+    goods TEXT NOT NULL DEFAULT '',
+    mark INTEGER NOT NULL DEFAULT 0,
+    at TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE INDEX IF NOT EXISTS mp_review_pay_b ON mp_review_pay (batch_id)`,
+  // tag — причина негативного відгуку: goods (товар), sale (продаж); skip — власник вирішив не рахувати
+  `CREATE TABLE IF NOT EXISTS mp_review_pay_note (
+    id TEXT PRIMARY KEY,
+    tag TEXT NOT NULL DEFAULT '',
+    skip INTEGER NOT NULL DEFAULT 0
   )`,
   // Реклама Епіцентру (Epicentr Ads): API реклами немає — статистику кампанії завантажують файлом CSV з кабінету (epcads.js).
   // Кампанія — дата старту реклами (вводять при першому завантаженні, далі береться звідси).

@@ -347,7 +347,7 @@ const { viewFops, viewOffices, viewTemplates, viewInvFops } = createRefsPages(ct
 const { viewSettings, viewNakladniSettings, viewRahunkySettings } = createSettingsPages(ctx);
 const { viewNp } = createNpPages();
 const { viewCron } = createCronPages();
-const REVIEWS = createMpReviews({ can, userName: () => boot.user?.name || boot.user?.login || '', isAdmin: () => ['owner', 'admin'].includes(boot.user?.role) });
+const REVIEWS = createMpReviews({ can, userName: () => boot.user?.name || boot.user?.login || '', isAdmin: () => ['owner', 'admin'].includes(boot.user?.role), isOwner: () => boot.user?.role === 'owner' });
 const { viewMarket } = createMarketPages({ can, reviews: REVIEWS });
 const { viewMpSettings } = createMpSettingsPage({ can });
 const MPINBOX = createMpInboxPage({ can });

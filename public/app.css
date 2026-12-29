@@ -1926,3 +1926,39 @@ a.site-link::after { content: " ↗"; color: var(--muted); font-weight: 400; }
 .site-pick-i:hover, .site-pick-i.on { border-color: var(--accent); }
 .site-pick-i .small { display: block; }
 @media (max-width: 700px) { .site-stat { grid-template-columns: 1fr 1fr; } }
+
+/* «Відгуки» → «Для зарплати» */
+.rvz-bar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; }
+.rvz-bar label { width: 180px; }
+.rvz-st { flex: 1 1 260px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; min-height: 38px; }
+.rvz-p { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 12px; }
+.rvz-p .card { margin: 0; display: flex; flex-direction: column; }
+.rvz-p h3 { font-size: 17px; margin: 0 0 2px; }
+.rvz-p p { margin: 0; min-height: 2.8em; }
+.rvz-n { font-size: 38px; font-weight: 650; line-height: 1.1; margin: 8px 0 10px; font-variant-numeric: tabular-nums; }
+.rvz-p dl { margin: 0; border-top: 1px solid var(--line); }
+.rvz-p dl div { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.rvz-p dl div:last-child { border: 0; padding-bottom: 0; }
+.rvz-p dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rvz-p .lo dd { color: var(--bad); }
+.rvz-sum { margin: 10px 2px 0; }
+.rvz-gap { margin-top: 12px; }
+.card.rvz-gap > p { margin: 0 0 6px; max-width: 75ch; }
+.rvz-gap h4 { margin: 18px 0 4px; font-size: 14px; }
+.rvz-r { padding: 12px 0; border-top: 1px solid var(--line); }
+.rvz-rh { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.rvz-r p { margin: 6px 0 10px; max-width: 85ch; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.rvz-tg { display: flex; gap: 6px; }
+.rvz-s { color: #9a5b00; letter-spacing: 1px; white-space: nowrap; }
+.rvz-s i { color: #cfd5d2; font-style: normal; }
+.rvz-s.lo { color: var(--bad); }
+.rvz-f { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.rvz-more { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: 10px; min-height: 32px; }
+.rvz-ru { display: grid; grid-template-columns: 1fr 1.2fr 2fr auto; gap: 10px; align-items: end; margin-bottom: 12px; }
+@media (max-width: 760px) {
+  .rvz-bar label, .rvz-st { width: 100%; flex-basis: 100%; }
+  .rvz-bar .btn-row { width: 100%; }
+  .rvz-bar .btn { flex: 1; justify-content: center; }
+  .rvz-p p { min-height: 0; }
+  .rvz-ru { grid-template-columns: minmax(0, 1fr); border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+}

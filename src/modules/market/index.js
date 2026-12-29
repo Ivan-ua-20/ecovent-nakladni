@@ -17,6 +17,7 @@ import { RZ_FAILED, RZ_CANCEL } from './rzstatus.js';
 import { mountMarketRemind, recallSql, RECALL_DAYS } from './remind.js';
 import { mountMarketInbox } from './inbox.js';
 import { mountMarketReviews, markReviewsSql, markAllReviewsSql, creditOf } from './reviews.js';
+import { mountReviewPay } from './reviewpay.js';
 import { siteOrders } from '../../integrations/wpshop.js';
 import { mountMarketSite, siteRow, bankTx, BANK_SQL } from './site.js';
 
@@ -1056,6 +1057,9 @@ export function mountMarket(app, { db, fetchFn, services = {}, onCron = () => {}
   // Нагадування, шаблони, статистика, завантаження замовлень з файлу — reviews.js
   const reviews = mountMarketReviews(app, { db, done, kyivDT, rzOrderOf, rvSettings, saveRows, accOf: (...a) => accOf(...a),
     keepDefault: () => addDaysStr(kyivDay(), -KEEP_DAYS_BY_MP.rozetka), spend: async (n) => { const b = await histBudget(); await histSpend(b.day, b.used + n); } });
+
+  // «Для зарплати» (лише власник) — reviewpay.js
+  mountReviewPay(app, { db, shopsOf });
 
   // Діагностика (адміністратор): «сире» замовлення з кабінету Розетки — подивитись, які поля віддає API (оплата тощо).
   app.get('/api/mp/rz/raw/:account/:id', async (c) => {
