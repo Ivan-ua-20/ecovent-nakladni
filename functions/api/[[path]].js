@@ -5518,10 +5518,10 @@ function mountAnalytics(app, { db, fetchFn, services = {}, shared: shared2 = {},
   });
   app.put("/api/an/products", async (c) => {
     const list = await c.req.json();
-    const norm6 = (x) => x === "" || x == null ? null : parseInt(x, 10);
+    const norm7 = (x) => x === "" || x == null ? null : parseInt(x, 10);
     const st = (Array.isArray(list) ? list : []).filter((r) => parseInt(r.id, 10)).map((r) => [
       `UPDATE an_products SET brand_manual = ?, cat_manual = ?, seen = 1 WHERE product_id = ?`,
-      [norm6(r.brand_manual), norm6(r.cat_manual), parseInt(r.id, 10)]
+      [norm7(r.brand_manual), norm7(r.cat_manual), parseInt(r.id, 10)]
     ]);
     await db.batch(st);
     const changed = await rebrand(db);
@@ -7001,19 +7001,19 @@ function mountCatalog(app, { db, fetchFn, onCron = () => {
     return { saved, batches, done: !st.cursor, cursor: st.cursor || 0, total: st.total };
   }
   onCron("catalog", "\u0422\u043E\u0432\u0430\u0440\u0438 LP-CRM: \u0441\u043B\u043E\u0432\u043D\u0438\u043A \u0434\u043B\u044F \u043F\u0440\u0438\u0432'\u044F\u0437\u043A\u0438 \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u043C\u0430\u0440\u043A\u0435\u0442\u043F\u043B\u0435\u0439\u0441\u0456\u0432 (\u043F\u043E 50 \u0437\u0430 \u0437\u0430\u043F\u0438\u0442, \u043A\u0456\u043B\u044C\u043A\u0430 \u043F\u0430\u0440\u0442\u0456\u0439 \u0437\u0430 \u0437\u0430\u043F\u0443\u0441\u043A, \u043F\u043E\u0432\u043D\u0438\u0439 \u043F\u0440\u043E\u0445\u0456\u0434 \u0440\u0430\u0437 \u043D\u0430 \u0434\u043E\u0431\u0443)", () => scan());
-  const J8 = (a) => JSON.stringify(a);
+  const J9 = (a) => JSON.stringify(a);
   const pick2 = (r) => ({ id: r.product_id, name: r.name, code: r.code, sku: r.sku, price: Number(r.price) || 0, active: Boolean(r.active) });
   const byIds = async (ids) => {
     const list = [...new Set(ids.map((x) => Number(x)).filter(Boolean))];
-    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE product_id IN (SELECT value FROM json_each(?))`, [J8(list)])).map(pick2) : [];
+    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE product_id IN (SELECT value FROM json_each(?))`, [J9(list)])).map(pick2) : [];
   };
   const byCode = async (codes) => {
     const list = [...new Set(codes.map(String).filter(Boolean))];
-    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE code IN (SELECT value FROM json_each(?)) ORDER BY active DESC, product_id`, [J8(list)])).map(pick2) : [];
+    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE code IN (SELECT value FROM json_each(?)) ORDER BY active DESC, product_id`, [J9(list)])).map(pick2) : [];
   };
   const bySkun = async (skuns) => {
     const list = [...new Set(skuns.map(String).filter(Boolean))];
-    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE skun != '' AND skun IN (SELECT value FROM json_each(?)) ORDER BY active DESC, product_id`, [J8(list)])).map((r) => ({ ...pick2(r), skun: r.skun })) : [];
+    return list.length ? (await db.all(`SELECT * FROM crm_products WHERE skun != '' AND skun IN (SELECT value FROM json_each(?)) ORDER BY active DESC, product_id`, [J9(list)])).map((r) => ({ ...pick2(r), skun: r.skun })) : [];
   };
   async function search(q, limit = 20) {
     const text2 = String(q || "").trim();
@@ -7337,7 +7337,7 @@ function autoPair(item, site, taken = /* @__PURE__ */ new Set()) {
 }
 function mountB2bSiteStock(app, { db, fetchFn, services, onCron }) {
   const settings = async () => Object.fromEntries((await db.all(`SELECT key, value FROM settings WHERE key IN (SELECT value FROM json_each(?))`, [J(Object.values(K))])).map((r) => [r.key, r.value]));
-  const parse9 = (s5) => {
+  const parse10 = (s5) => {
     try {
       return JSON.parse(s5) || {};
     } catch {
@@ -7421,7 +7421,7 @@ function mountB2bSiteStock(app, { db, fetchFn, services, onCron }) {
     return { count: list.length, changed: changed.length, gone: gone.length, paired: pairs.length };
   }
   async function run(s5) {
-    const prev = parse9(s5[K.run]);
+    const prev = parse10(s5[K.run]);
     const at = nowIso();
     try {
       const r = await sync(s5);
@@ -7442,7 +7442,7 @@ function mountB2bSiteStock(app, { db, fetchFn, services, onCron }) {
   onCron("b2b-site", "B2B: \u043D\u0430\u044F\u0432\u043D\u0456\u0441\u0442\u044C \u0442\u043E\u0432\u0430\u0440\u0456\u0432 \u0456\u0437 \u0441\u0430\u0439\u0442\u0443 ecovent-expert (\u0440\u0430\u0437 \u043D\u0430 \u0433\u043E\u0434\u0438\u043D\u0443)", async () => {
     const s5 = await settings();
     if (!s5[K.key]) return { skipped: "\u043A\u043B\u044E\u0447 \u0444\u0456\u0434\u0443 \u0441\u0430\u0439\u0442\u0443 \u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E" };
-    const last = parse9(s5[K.run]);
+    const last = parse10(s5[K.run]);
     if (last.at && Date.now() - Date.parse(last.at) < (last.ok ? EVERY : RETRY) - 6e4) return { skipped: "\u0449\u0435 \u043D\u0435 \u0447\u0430\u0441" };
     return run(s5);
   });
@@ -7456,7 +7456,7 @@ function mountB2bSiteStock(app, { db, fetchFn, services, onCron }) {
       db.all(`SELECT c.product_id, c.name, c.article, c.site_id, x.name AS site_name FROM b2b_catalog c ${SITE_JOIN} LEFT JOIN b2b_site_products x ON x.id = c.site_id
         WHERE ${OPEN3} AND sp.id IS NULL AND COALESCE(c.site_id, -1) != 0 ORDER BY c.name LIMIT 200`)
     ]);
-    const last = parse9(s5[K.run]);
+    const last = parse10(s5[K.run]);
     return c.json({
       url: s5[K.url] || DEF_URL,
       key: s5[K.key] ? MASK : "",
@@ -12677,14 +12677,14 @@ ${link(c, `porders/${o.id}`)}`);
     if (!changed.length) return;
     const ids = (await db.all(`SELECT id FROM b2b_orders WHERE supply_id = ? AND kind = 'client' AND status != 'cancelled'`, [o.id])).map((r) => r.id);
     if (!ids.length) return;
-    const J8 = JSON.stringify(ids);
+    const J9 = JSON.stringify(ids);
     const hit = await db.all(
       `SELECT DISTINCT order_id FROM b2b_order_items WHERE order_id IN (SELECT value FROM json_each(?)) AND product_id IN (SELECT value FROM json_each(?))`,
-      [J8, JSON.stringify(changed.map((i) => i.product_id))]
+      [J9, JSON.stringify(changed.map((i) => i.product_id))]
     );
     if (!hit.length) return;
     await db.batch([
-      ...changed.map((i) => [`UPDATE b2b_order_items SET price = ?, rrp = ? WHERE product_id = ? AND order_id IN (SELECT value FROM json_each(?))`, [i.price, i.rrp, i.product_id, J8]]),
+      ...changed.map((i) => [`UPDATE b2b_order_items SET price = ?, rrp = ? WHERE product_id = ? AND order_id IN (SELECT value FROM json_each(?))`, [i.price, i.rrp, i.product_id, J9]]),
       [`UPDATE b2b_orders SET total = (SELECT ROUND(COALESCE(SUM(ROUND(qty * price, 2)), 0), 2) FROM b2b_order_items WHERE order_id = b2b_orders.id), updated_at = ?
         WHERE id IN (SELECT value FROM json_each(?))`, [nowIso(), JSON.stringify(hit.map((r) => r.order_id))]]
     ]);
@@ -13301,7 +13301,7 @@ var OPEN = ["new", "review", "approved"];
 function mountB2bClaims(app, { db, services = {}, myPartner, orders, repair = null }) {
   const { orderOf, itemRows, storeFile, sendFile, groupOf: groupOf2, log, tgAdmins, tgPartner, tgGroup, link, uah: uah5, h: h11, entityText } = orders;
   const userName9 = (u) => u?.name || u?.login || "";
-  const J8 = (v, d) => {
+  const J9 = (v, d) => {
     try {
       return JSON.parse(v || "") ?? d;
     } catch {
@@ -13321,8 +13321,8 @@ function mountB2bClaims(app, { db, services = {}, myPartner, orders, repair = nu
     want_name: CLAIM_WANT[r.want] || r.want,
     return_name: RETURN_MODE[r.return_mode] || "",
     defect_name: DEFECT_STATE[r.defect] || "",
-    items: J8(r.items, []),
-    want_items: J8(r.want_items, []),
+    items: J9(r.items, []),
+    want_items: J9(r.want_items, []),
     order_number: r.order_id ? orderNo(r.order_id) : "",
     exch_number: r.exch_supply_id ? orderNo(r.exch_supply_id) : ""
   });
@@ -13586,7 +13586,7 @@ ${link(c, `b2bclaims/${r.id}`)}`);
         entity = entityText(e);
       }
     }
-    const base2 = cl.want === "other" ? J8(cl.want_items, []) : J8(cl.items, []);
+    const base2 = cl.want === "other" ? J9(cl.want_items, []) : J9(cl.items, []);
     const rrp = new Map((await db.all(
       `SELECT product_id, rrp FROM b2b_catalog WHERE product_id IN (SELECT value FROM json_each(?))`,
       [JSON.stringify(base2.map((i) => i.product_id))]
@@ -15900,8 +15900,8 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     const q = (d) => db.all(`SELECT c.product_id, c.name, c.article, c.rrp, c.brand_id, COALESCE(a.cat_manual, a.category_id, 0) AS cat, ${PM_COLS}
       FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN} LEFT JOIN an_products a ON a.product_id = c.product_id
       WHERE m.partner_id = ? AND c.hidden = 0 AND c.rrp > 0 AND c.product_id IN (SELECT value FROM json_each(?)) ORDER BY c.name`, [d, p.id, ids]);
-    const [now, norm6, brands, cats] = await Promise.all([q(promo.at), q("0000-00-00"), brandNames(), catNames()]);
-    const nm = new Map(norm6.map((r) => [r.product_id, r]));
+    const [now, norm7, brands, cats] = await Promise.all([q(promo.at), q("0000-00-00"), brandNames(), catNames()]);
+    const nm = new Map(norm7.map((r) => [r.product_id, r]));
     return now.map((r) => {
       const n = nm.get(r.product_id) || r;
       return {
@@ -16006,9 +16006,9 @@ function mountB2bMargins(app, { db, brandNames, partnerPrice: partnerPrice2, myP
     const higher = [];
     if (rows.length) {
       for (const p of partners.slice(0, 30)) {
-        const norm6 = await db.all(`SELECT c.product_id, ${PM_COLS} FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN}
+        const norm7 = await db.all(`SELECT c.product_id, ${PM_COLS} FROM b2b_margins m JOIN b2b_catalog c ON c.brand_id = m.brand_id ${PM_JOIN}
           WHERE m.partner_id = ? AND c.hidden = 0 AND c.rrp > 0 AND c.product_id IN (SELECT value FROM json_each(?))`, ["0000-00-00", p.id, J3(rows.map((r) => r.product_id))]);
-        const n = norm6.filter((r) => {
+        const n = norm7.filter((r) => {
           const it = itemFor(items, byId.get(r.product_id));
           return it && Number(r.margin) > Number(it.margin);
         }).length;
@@ -19569,14 +19569,14 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     if (rows.some((r) => r.ttn)) await services.analytics?.ttnQuick?.().catch(() => 0);
     const ttns = [...new Set(rows.map((r) => normTtn2(r.ttn)).filter(Boolean))];
     const phones = suggest ? [...new Set(rows.map((r) => phone94(r.phone)).filter((p) => p.length === 9))] : [];
-    const J8 = (a2) => JSON.stringify(a2);
+    const J9 = (a2) => JSON.stringify(a2);
     const [a, b, k] = await Promise.all([
-      ttns.length ? db.all(`SELECT code FROM an_ttn_recent WHERE ttn IN (SELECT value FROM json_each(?))`, [J8(ttns)]).catch(() => []) : [],
-      ttns.length ? db.all(`SELECT code FROM an_orders WHERE ttn IN (SELECT value FROM json_each(?))`, [J8(ttns)]).catch(() => []) : [],
-      db.all(`SELECT code FROM order_keys WHERE k IN (SELECT value FROM json_each(?))`, [J8([...ttns, ...phones.map((p) => `p:${p}`)])]).catch(() => [])
+      ttns.length ? db.all(`SELECT code FROM an_ttn_recent WHERE ttn IN (SELECT value FROM json_each(?))`, [J9(ttns)]).catch(() => []) : [],
+      ttns.length ? db.all(`SELECT code FROM an_orders WHERE ttn IN (SELECT value FROM json_each(?))`, [J9(ttns)]).catch(() => []) : [],
+      db.all(`SELECT code FROM order_keys WHERE k IN (SELECT value FROM json_each(?))`, [J9([...ttns, ...phones.map((p) => `p:${p}`)])]).catch(() => [])
     ]);
     let codes = [...new Set([...a, ...b, ...k].map((r) => String(r.code)))];
-    const used = new Set(codes.length ? (await db.all(`SELECT crm_code FROM rzs_orders WHERE crm_code IN (SELECT value FROM json_each(?))`, [J8(codes)])).map((r) => r.crm_code) : []);
+    const used = new Set(codes.length ? (await db.all(`SELECT crm_code FROM rzs_orders WHERE crm_code IN (SELECT value FROM json_each(?))`, [J9(codes)])).map((r) => r.crm_code) : []);
     codes = codes.filter((c) => !used.has(c)).slice(0, 300);
     const crm = codes.length ? await getOrdersBatch(fetchFn, { subdomain: s5.lpcrm_subdomain, key: s5.lpcrm_key }, codes).catch((e) => {
       throw fail(502, `LP-CRM: ${e.message}`);
@@ -20662,10 +20662,10 @@ function mountOdb(app, { db, fetchFn, services = {}, base: base2 = ODB_BASE, not
     const empty = await db.all(`SELECT id, iban, code, alias FROM odb_accounts WHERE name = ''`);
     if (!empty.length) return;
     const known = await db.all(`SELECT full_name, short_name, ipn, iban FROM inv_fops UNION ALL SELECT full_name, short_name, ipn, iban FROM fops`);
-    const norm6 = (x) => String(x || "").replace(/\s/g, "").toUpperCase();
+    const norm7 = (x) => String(x || "").replace(/\s/g, "").toUpperCase();
     const st = [];
     for (const a of empty) {
-      const f = known.find((k) => norm6(k.iban) === a.iban) || (a.code ? known.find((k) => String(k.ipn || "").trim() === a.code) : null);
+      const f = known.find((k) => norm7(k.iban) === a.iban) || (a.code ? known.find((k) => String(k.ipn || "").trim() === a.code) : null);
       let base3 = a.alias || (f ? (f.full_name || f.short_name || "").trim() : "");
       if (f && !/^(ФОП|ТОВ|ПП)(\s|$)/i.test(base3) && kindOf2(a.code) === "fop") base3 = `\u0424\u041E\u041F ${base3}`;
       if (!base3) continue;
@@ -25813,6 +25813,220 @@ function mountMarketReviews(app, { db, done, kyivDT: kyivDT2, rzOrderOf, accOf, 
   return { markAsked, asksOf };
 }
 
+// src/modules/market/reviewpay.js
+var FIRST2 = "2026-12";
+var LIVE = /* @__PURE__ */ new Set(["active", "auto_activated"]);
+var WHY = { unapproved: "\u041D\u0430 \u043C\u043E\u0434\u0435\u0440\u0430\u0446\u0456\u0457", waits_for_approve: "\u041D\u0430 \u043C\u043E\u0434\u0435\u0440\u0430\u0446\u0456\u0457", new: "\u041D\u0430 \u043C\u043E\u0434\u0435\u0440\u0430\u0446\u0456\u0457", postponed: "\u0412\u0456\u0434\u043A\u043B\u0430\u0434\u0435\u043D\u043E \u0420\u043E\u0437\u0435\u0442\u043A\u043E\u044E" };
+var whyOf = (s5) => WHY[s5] || (/^locked/.test(s5) ? "\u0417\u0430\u0431\u043B\u043E\u043A\u043E\u0432\u0430\u043D\u043E \u0420\u043E\u0437\u0435\u0442\u043A\u043E\u044E" : "\u0421\u0442\u0430\u0442\u0443\u0441 \u043D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439");
+var TAGS = ["", "goods", "sale"];
+var RZ_SHOPS2 = `SELECT account_id FROM mp_sync WHERE mp = 'rozetka'`;
+var J8 = JSON.stringify;
+var parse5 = (s5) => {
+  try {
+    return JSON.parse(s5) || {};
+  } catch {
+    return {};
+  }
+};
+var addMonths2 = (m, n) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1)).toISOString().slice(0, 7);
+var maxStr = (a, b) => a > b ? a : b;
+var norm5 = (s5) => String(s5 || "").toLowerCase().replace(/\s+/g, " ").trim();
+var goodsMatch = (words, goods) => {
+  const g = norm5(goods);
+  return norm5(words).split(";").map((t) => t.trim()).filter(Boolean).some((t) => t.split(" ").every((w) => g.includes(w)));
+};
+var whoOf2 = (rules, account, goods) => {
+  const mine = rules.filter((r) => r.account_id === account);
+  return (mine.find((r) => r.words && goodsMatch(r.words, goods)) || mine.find((r) => !r.words))?.who || "";
+};
+function mountReviewPay(app, { db, shopsOf, today: today3 = () => kyivDay() }) {
+  const owner = (c) => {
+    need(c, "market.view");
+    if (c.get("user")?.role !== "owner") throw fail(403, "\u0412\u0456\u0434\u0433\u0443\u043A\u0438 \u0434\u043B\u044F \u0437\u0430\u0440\u043F\u043B\u0430\u0442\u0438 \u0431\u0430\u0447\u0438\u0442\u044C \u043B\u0438\u0448\u0435 \u0432\u043B\u0430\u0441\u043D\u0438\u043A.");
+  };
+  const monthOf = (v) => {
+    const m = String(v || "");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw fail(400, "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u0456\u0441\u044F\u0446\u044C.");
+    return m;
+  };
+  const rulesOf = () => db.all(`SELECT who, account_id, words FROM mp_review_pay_rules ORDER BY id`);
+  const batchOf = (month) => db.get(`SELECT id, month, at, by_name, n FROM mp_review_pay_batch WHERE month = ? AND undone_at = ''`, [month]);
+  async function live(from, end) {
+    const [saved, inbox] = await Promise.all([
+      db.all(`SELECT r.id, r.account_id, r.order_id, r.goods, r.mark, r.text, r.status, r.created_at, MIN(o.account_id) AS order_acc, s.rv_at
+        FROM mp_reviews r LEFT JOIN mp_sync s ON s.mp = 'rozetka' AND s.account_id = r.account_id
+        LEFT JOIN mp_orders o ON o.mp = 'rozetka' AND o.account_id IN (${RZ_SHOPS2}) AND o.id = r.order_id
+        WHERE r.mp = 'rozetka' AND r.created_at >= ? AND r.created_at < ? GROUP BY r.account_id, r.id ORDER BY COALESCE(s.rv_at, '')`, [from, end]),
+      db.all(`SELECT i.id, i.account_id, i.order_id, i.item_name AS goods, i.mark, i.last_text, i.extra, i.rz_status AS status, i.created_at, MIN(o.account_id) AS order_acc
+        FROM mp_inbox i LEFT JOIN mp_orders o ON i.order_id != '' AND o.mp = 'rozetka' AND o.account_id IN (${RZ_SHOPS2}) AND o.id = i.order_id
+        WHERE i.kind = 'review' AND i.created_at >= ? AND i.created_at < ? GROUP BY i.account_id, i.id`, [from, end])
+    ]);
+    const map = /* @__PURE__ */ new Map();
+    for (const r of inbox) {
+      const x = parse5(r.extra);
+      map.set(r.id, { ...r, text: [r.last_text, x.pros && `\u041F\u0435\u0440\u0435\u0432\u0430\u0433\u0438: ${x.pros}`, x.cons && `\u041D\u0435\u0434\u043E\u043B\u0456\u043A\u0438: ${x.cons}`].filter(Boolean).join("\n") });
+    }
+    for (const r of saved) map.set(r.id, r);
+    return [...map.values()].map((r) => ({ id: r.id, at: r.created_at, account_id: r.order_acc ?? r.account_id, order_id: r.order_id || "", goods: r.goods || "", mark: r.mark || 0, text: r.text || "", status: r.status || "" }));
+  }
+  async function load(month) {
+    const [batch, prev, rules, shops] = await Promise.all([batchOf(month), batchOf(addMonths2(month, -1)), rulesOf(), shopsOf()]);
+    const from = `${maxStr(FIRST2, prev ? addMonths2(month, -2) : month)}-01`;
+    const end = `${addMonths2(month, 1)}-01`;
+    const all = await live(from, end);
+    const ids = J8(all.map((r) => r.id));
+    const [paid, notes] = await Promise.all([
+      db.all(`SELECT id, batch_id, who, account_id, order_id, goods, mark, at FROM mp_review_pay
+        WHERE batch_id IN (?, ?) OR id IN (SELECT value FROM json_each(?))`, [batch?.id || 0, prev?.id || 0, ids]),
+      db.all(`SELECT id, tag, skip FROM mp_review_pay_note`)
+    ]);
+    return {
+      month,
+      from,
+      end,
+      batch,
+      prev,
+      rules,
+      shops: (shops.rozetka || []).map((s5) => ({ id: s5.id, name: s5.name })),
+      all,
+      paid,
+      note: new Map(notes.map((n) => [n.id, n])),
+      paidIds: new Set(paid.map((p) => p.id))
+    };
+  }
+  const split2 = (d, checked = /* @__PURE__ */ new Set()) => {
+    const fit = [];
+    const off = [];
+    for (const r of d.all) {
+      if (d.paidIds.has(r.id)) continue;
+      const who = whoOf2(d.rules, r.account_id, r.goods);
+      if (!LIVE.has(r.status) && !(r.status === "" && checked.has(r.id))) off.push({ ...r, why: whyOf(r.status) });
+      else if (d.note.get(r.id)?.skip) off.push({ ...r, why: "\u0412\u0438 \u0432\u0438\u0440\u0456\u0448\u0438\u043B\u0438 \u043D\u0435 \u0440\u0430\u0445\u0443\u0432\u0430\u0442\u0438", skip: true });
+      else if (!who) off.push({ ...r, why: "\u041D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E, \u043A\u043E\u043C\u0443 \u0440\u0430\u0445\u0443\u0432\u0430\u0442\u0438" });
+      else fit.push({ ...r, who });
+    }
+    return { fit, off };
+  };
+  app.get("/api/mp/review/pay", async (c) => {
+    owner(c);
+    const day3 = today3();
+    const cur = maxStr(day3.slice(0, 7), FIRST2);
+    const months = [];
+    for (let m = FIRST2; m <= cur; m = addMonths2(m, 1)) months.push(m);
+    if (await batchOf(cur)) months.push(addMonths2(cur, 1));
+    const month = c.req.query("month") ? monthOf(c.req.query("month")) : months.at(-1);
+    if (!months.includes(month)) throw fail(400, "\u0417\u0430 \u0446\u0435\u0439 \u043C\u0456\u0441\u044F\u0446\u044C \u0432\u0456\u0434\u0433\u0443\u043A\u0456\u0432 \u0449\u0435 \u043D\u0435 \u0440\u0430\u0445\u0443\u0454\u043C\u043E.");
+    const d = await load(month);
+    const { fit, off } = split2(d);
+    const byId = new Map(d.all.map((r) => [r.id, r]));
+    const own = d.batch ? d.paid.filter((p) => p.batch_id === d.batch.id) : fit;
+    const view = (r) => ({
+      id: r.id,
+      at: r.at,
+      who: r.who,
+      account_id: r.account_id,
+      order_id: r.order_id,
+      goods: r.goods,
+      mark: r.mark,
+      ...r.mark > 2 ? {} : { text: byId.get(r.id)?.text || "", tag: d.note.get(r.id)?.tag || "" }
+    });
+    const watch = d.batch || d.prev;
+    const late = watch ? d.paid.filter((p) => p.batch_id === watch.id && byId.get(p.id)?.status && !LIVE.has(byId.get(p.id).status)).map((p) => ({ ...view(p), why: whyOf(byId.get(p.id).status) })) : [];
+    const groups = /* @__PURE__ */ new Map();
+    for (const r of off.filter((x) => !x.skip)) {
+      const k = `${r.account_id}|${r.why}`;
+      groups.set(k, { account_id: r.account_id, why: r.why, n: (groups.get(k)?.n || 0) + 1 });
+    }
+    const sync = await db.get(`SELECT MAX(rv_at) AS at FROM mp_sync WHERE mp = 'rozetka'`);
+    return c.json({
+      month,
+      months,
+      today: day3,
+      batch: d.batch ? { at: d.batch.at, by: d.batch.by_name, n: d.batch.n } : null,
+      synced_at: sync?.at || "",
+      rows: own.map(view).sort((a, b) => a.at < b.at ? 1 : -1),
+      late,
+      off: [...groups.values()].sort((a, b) => a.account_id - b.account_id || b.n - a.n),
+      skipped: off.filter((r) => r.skip).map(view),
+      newer: d.batch ? fit.length : 0,
+      rules: d.rules,
+      shops: d.shops
+    });
+  });
+  app.post("/api/mp/review/pay/credit", async (c) => {
+    owner(c);
+    const b = await c.req.json().catch(() => ({}));
+    const month = monthOf(b.month);
+    if (month < FIRST2 || month > addMonths2(today3().slice(0, 7), 1)) throw fail(400, "\u0417\u0430 \u0446\u0435\u0439 \u043C\u0456\u0441\u044F\u0446\u044C \u0432\u0456\u0434\u0433\u0443\u043A\u0456\u0432 \u0449\u0435 \u043D\u0435 \u0440\u0430\u0445\u0443\u0454\u043C\u043E.");
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String))];
+    if (!ids.length) throw fail(400, "\u041D\u0435\u043C\u0430\u0454 \u0432\u0456\u0434\u0433\u0443\u043A\u0456\u0432, \u044F\u043A\u0456 \u043C\u043E\u0436\u043D\u0430 \u0437\u0430\u0440\u0430\u0445\u0443\u0432\u0430\u0442\u0438.");
+    const d = await load(month);
+    if (d.batch) throw fail(409, "\u0426\u0435\u0439 \u043C\u0456\u0441\u044F\u0446\u044C \u0443\u0436\u0435 \u0437\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u043E. \u0429\u043E\u0431 \u043F\u043E\u0440\u0430\u0445\u0443\u0432\u0430\u0442\u0438 \u0437\u043D\u043E\u0432\u0443, \u0441\u043F\u0435\u0440\u0448\u0443 \u0441\u043A\u0430\u0441\u0443\u0439\u0442\u0435 \u0437\u0430\u0440\u0430\u0445\u0443\u0432\u0430\u043D\u043D\u044F.");
+    const fit = new Map(split2(d, new Set((Array.isArray(b.checked) ? b.checked : []).map(String))).fit.map((r) => [r.id, r]));
+    const bad2 = ids.filter((id) => !fit.has(id));
+    if (bad2.length) throw fail(409, `\u0421\u043F\u0438\u0441\u043E\u043A \u0437\u043C\u0456\u043D\u0438\u0432\u0441\u044F: ${bad2.length} \u0437 ${ids.length} \u0432\u0456\u0434\u0433\u0443\u043A\u0456\u0432 \u0443\u0436\u0435 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430 \u0437\u0430\u0440\u0430\u0445\u0443\u0432\u0430\u0442\u0438. \u041E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443 \u0439 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437. \u041D\u043E\u043C\u0435\u0440\u0438: ${bad2.slice(0, 10).join(", ")}`);
+    const rows = ids.map((id) => {
+      const { text: _t, status: _s, ...r } = fit.get(id);
+      return r;
+    });
+    const u = c.get("user");
+    try {
+      await db.batch([
+        [`INSERT INTO mp_review_pay_batch (month, at, by_name, n) VALUES (?, ?, ?, ?)`, [month, nowIso(), String(u?.name || u?.login || "").slice(0, 80), rows.length]],
+        [`INSERT INTO mp_review_pay (id, batch_id, who, account_id, order_id, goods, mark, at)
+          SELECT json_extract(j.value, '$.id'), (SELECT id FROM mp_review_pay_batch WHERE month = ? AND undone_at = ''), json_extract(j.value, '$.who'), json_extract(j.value, '$.account_id'),
+            json_extract(j.value, '$.order_id'), json_extract(j.value, '$.goods'), json_extract(j.value, '$.mark'), json_extract(j.value, '$.at') FROM json_each(?) j`, [month, J8(rows)]]
+      ]);
+    } catch (e) {
+      if (/UNIQUE|constraint/i.test(String(e.message))) throw fail(409, "\u0426\u0456 \u0432\u0456\u0434\u0433\u0443\u043A\u0438 \u0432\u0436\u0435 \u0437\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u043E. \u041E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
+      throw e;
+    }
+    return c.json({ n: rows.length });
+  });
+  app.post("/api/mp/review/pay/undo", async (c) => {
+    owner(c);
+    const b = await c.req.json().catch(() => ({}));
+    const batch = await batchOf(monthOf(b.month));
+    if (!batch) throw fail(404, "\u0426\u0435\u0439 \u043C\u0456\u0441\u044F\u0446\u044C \u043D\u0435 \u0437\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u043E.");
+    const u = c.get("user");
+    await db.batch([
+      [`DELETE FROM mp_review_pay WHERE batch_id = ?`, [batch.id]],
+      [`UPDATE mp_review_pay_batch SET undone_at = ?, undone_by = ? WHERE id = ?`, [nowIso(), String(u?.name || u?.login || "").slice(0, 80), batch.id]]
+    ]);
+    return c.json({ n: batch.n });
+  });
+  app.post("/api/mp/review/pay/note", async (c) => {
+    owner(c);
+    const b = await c.req.json().catch(() => ({}));
+    const id = String(b.id || "");
+    if (!/^\d{1,20}$/.test(id)) throw fail(400, "\u041D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E \u0432\u0456\u0434\u0433\u0443\u043A.");
+    if (b.tag !== void 0 && !TAGS.includes(b.tag)) throw fail(400, "\u041F\u0440\u0438\u0447\u0438\u043D\u0430 \u2014 \xAB\u0422\u043E\u0432\u0430\u0440\xBB \u0430\u0431\u043E \xAB\u041F\u0440\u043E\u0434\u0430\u0436\xBB.");
+    if (b.skip && await db.get(`SELECT id FROM mp_review_pay WHERE id = ?`, [id])) throw fail(409, "\u0426\u0435\u0439 \u0432\u0456\u0434\u0433\u0443\u043A \u0443\u0436\u0435 \u0437\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u043E.");
+    const tag = b.tag === void 0 ? null : b.tag;
+    const skip = b.skip === void 0 ? null : b.skip ? 1 : 0;
+    await db.run(`INSERT INTO mp_review_pay_note (id, tag, skip) VALUES (?, COALESCE(?, ''), COALESCE(?, 0))
+      ON CONFLICT(id) DO UPDATE SET tag = COALESCE(?, tag), skip = COALESCE(?, skip)`, [id, tag, skip, tag, skip]);
+    return c.json({ ok: true });
+  });
+  app.put("/api/mp/review/pay/rules", async (c) => {
+    owner(c);
+    const b = await c.req.json().catch(() => ({}));
+    const shops = new Set(((await shopsOf()).rozetka || []).map((s5) => s5.id));
+    const rules = (Array.isArray(b.rules) ? b.rules : []).slice(0, 51).map((r) => ({
+      who: String(r?.who || "").trim().slice(0, 60),
+      account_id: Number(r?.account_id) || 0,
+      words: String(r?.words || "").split(";").map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean).join("; ").slice(0, 500)
+    }));
+    if (rules.length > 50) throw fail(400, "\u041D\u0435 \u0431\u0456\u043B\u044C\u0448\u0435 50 \u0440\u044F\u0434\u043A\u0456\u0432.");
+    if (rules.some((r) => !r.who)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0456\u043C'\u044F \u0432 \u043A\u043E\u0436\u043D\u043E\u043C\u0443 \u0440\u044F\u0434\u043A\u0443.");
+    if (rules.some((r) => !shops.has(r.account_id))) throw fail(400, "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u0430\u0433\u0430\u0437\u0438\u043D \u0443 \u043A\u043E\u0436\u043D\u043E\u043C\u0443 \u0440\u044F\u0434\u043A\u0443.");
+    const rest = rules.filter((r) => !r.words).map((r) => r.account_id);
+    if (new Set(rest).size < rest.length) throw fail(400, "\u0414\u043B\u044F \u043E\u0434\u043D\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \xAB\u0440\u0435\u0448\u0442\u0430 \u0442\u043E\u0432\u0430\u0440\u0456\u0432\xBB (\u043F\u043E\u0440\u043E\u0436\u043D\u0454 \u043F\u043E\u043B\u0435) \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u043B\u0438\u0448\u0435 \u0432 \u043E\u0434\u043D\u0456\u0454\u0457 \u043B\u044E\u0434\u0438\u043D\u0438.");
+    await db.batch([[`DELETE FROM mp_review_pay_rules`, []], ...rules.map((r) => [`INSERT INTO mp_review_pay_rules (who, account_id, words) VALUES (?, ?, ?)`, [r.who, r.account_id, r.words]])]);
+    return c.json({ rules: await rulesOf() });
+  });
+}
+
 // src/modules/market/site.js
 var OPEN_DAYS = 60;
 var NAME_DAYS = 14;
@@ -25881,7 +26095,7 @@ var siteRow = (kyivDT2) => (o) => {
   };
 };
 var rx = (s5) => String(s5).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-var norm5 = (s5) => String(s5 || "").toLowerCase().replace(/['’ʼ`"]/g, "");
+var norm6 = (s5) => String(s5 || "").toLowerCase().replace(/['’ʼ`"]/g, "");
 var same = (a, b, d = 0.01) => Math.abs(a - b) <= d;
 function matchPay(o, txs) {
   const total = Number(o.total) || 0;
@@ -25892,7 +26106,7 @@ function matchPay(o, txs) {
   const ref3 = String(o.pay_ref || "");
   const day3 = String(o.created_at).slice(0, 10);
   const nameTo = new Date(Date.parse(`${day3}T00:00:00Z`) + NAME_DAYS * 864e5).toISOString().slice(0, 10);
-  const surname = norm5(o.customer).split(/\s+/)[0] || "";
+  const surname = norm6(o.customer).split(/\s+/)[0] || "";
   const fits2 = (a) => same(a, total, 1) || o.pay_kind === "online" && !isTransfer(o.pay_type) && a < total && a >= total * (1 - FEE);
   const strong = [];
   const other = [];
@@ -25909,7 +26123,7 @@ function matchPay(o, txs) {
       other.push(t);
       continue;
     }
-    if (!maybe && surname.length >= 3 && same(t.amount, total) && String(t.date).slice(0, 10) <= nameTo && norm5(`${t.payer_name} ${t.purpose}`).split(/[^\p{L}]+/u).includes(surname)) maybe = t;
+    if (!maybe && surname.length >= 3 && same(t.amount, total) && String(t.date).slice(0, 10) <= nameTo && norm6(`${t.payer_name} ${t.purpose}`).split(/[^\p{L}]+/u).includes(surname)) maybe = t;
   }
   if (strong.length) return { state: "ok", tx: [strong[0]] };
   if (other.length) {
@@ -25918,7 +26132,7 @@ function matchPay(o, txs) {
   }
   return maybe ? { state: "maybe", tx: [maybe] } : { state: "", tx: [] };
 }
-var parse5 = (v) => {
+var parse6 = (v) => {
   try {
     const x = JSON.parse(v || "[]");
     return Array.isArray(x) ? x : [];
@@ -25926,7 +26140,7 @@ var parse5 = (v) => {
     return [];
   }
 };
-var bankTx = (r) => parse5(r.bank_tx);
+var bankTx = (r) => parse6(r.bank_tx);
 var BANK_SQL = {
   no: `(bank_state = '' AND pay_kind != 'cod' AND status_group != 3)`,
   check: `(bank_state IN ('sum', 'maybe'))`,
@@ -25953,7 +26167,7 @@ function mountMarketSite(app, { db, services = {}, onCron = () => {
     const top = await services.payments.txTop();
     const fresh = mark !== void 0 && top > last ? await services.payments.txFeed({ after: last, from: since }) : [];
     const cut = (o, list) => {
-      const skip = parse5(o.bank_skip);
+      const skip = parse6(o.bank_skip);
       return skip.length ? list.filter((t) => !skip.includes(t.id)) : list;
     };
     const hot = open.filter((o) => !o.bank_at || matchPay(o, cut(o, fresh)).state);
@@ -25998,15 +26212,15 @@ function mountMarketSite(app, { db, services = {}, onCron = () => {
     if (!t) throw fail(404, "\u041F\u043B\u0430\u0442\u0456\u0436 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u2014 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
     const sum = Number(t.amount).toLocaleString("uk-UA");
     if (b.no) {
-      const skip = [.../* @__PURE__ */ new Set([...parse5(o.bank_skip), t.id])].slice(-50);
+      const skip = [.../* @__PURE__ */ new Set([...parse6(o.bank_skip), t.id])].slice(-50);
       await db.run(`UPDATE mp_orders SET bank_skip = ? WHERE mp = 'site' AND account_id = ? AND id = ?`, [JSON.stringify(skip), o.account_id, o.id]);
       await save(o, "", []);
       await db.run(`UPDATE mp_orders SET bank_at = '' WHERE mp = 'site' AND account_id = ? AND id = ?`, [o.account_id, o.id]);
       await done(c, o, "pay", `\u043F\u043B\u0430\u0442\u0456\u0436 ${sum} \u0433\u0440\u043D \u0432\u0456\u0434 ${String(t.date).slice(0, 10)} \u2014 \u043D\u0435 \u0432\u0456\u0434 \u0446\u044C\u043E\u0433\u043E \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F`);
     } else {
       if ((await usedBy(/* @__PURE__ */ new Set([`${o.account_id}:${o.id}`]))).has(t.id)) throw fail(400, "\u0426\u0435\u0439 \u043F\u043B\u0430\u0442\u0456\u0436 \u0443\u0436\u0435 \u0437\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u043E \u0456\u043D\u0448\u043E\u043C\u0443 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044E \u0441\u0430\u0439\u0442\u0443.");
-      const skip = parse5(o.bank_skip).filter((x) => x !== t.id);
-      if (skip.length !== parse5(o.bank_skip).length) await db.run(`UPDATE mp_orders SET bank_skip = ? WHERE mp = 'site' AND account_id = ? AND id = ?`, [JSON.stringify(skip), o.account_id, o.id]);
+      const skip = parse6(o.bank_skip).filter((x) => x !== t.id);
+      if (skip.length !== parse6(o.bank_skip).length) await db.run(`UPDATE mp_orders SET bank_skip = ? WHERE mp = 'site' AND account_id = ? AND id = ?`, [JSON.stringify(skip), o.account_id, o.id]);
       const u = c.get("user");
       await save(o, "ok", [t], text(u?.name || u?.login, 80) || "\u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440");
       await done(c, o, "pay", `\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E \u043E\u043F\u043B\u0430\u0442\u0443: ${sum} \u0433\u0440\u043D \u0432\u0456\u0434 ${String(t.date).slice(0, 10)}`);
@@ -27213,6 +27427,7 @@ ${items2.slice(0, 25).map((it) => `\u2022 ${what(it)} \xB7 ${esc3(it.ch.user_fio
       await histSpend(b.day, b.used + n);
     }
   });
+  mountReviewPay(app, { db, shopsOf });
   app.get("/api/mp/rz/raw/:account/:id", async (c) => {
     need(c, "api");
     const acc = await accOf("rozetka", c.req.param("account"));
@@ -29417,7 +29632,7 @@ var num7 = (v) => {
   return Number.isFinite(x) ? Math.round(x * 100) / 100 : 0;
 };
 var ref = (o) => o && typeof o === "object" && s3(o.ref, 40) ? { ...o, ref: s3(o.ref, 40), name: s3(o.name, 300) } : null;
-var parse6 = (v) => {
+var parse7 = (v) => {
   try {
     return v ? JSON.parse(v) : null;
   } catch {
@@ -29607,7 +29822,7 @@ function mountNpTtn(app, { db, fetchFn, services = {} }) {
   const lastKey = (c) => `npttn_last:${userOf(c).id || 0}`;
   app.get("/api/npttn/accounts", async (c) => {
     need(c, "np.ttn.create");
-    const last = parse6((await db.get(`SELECT value FROM settings WHERE key = ?`, [lastKey(c)]))?.value);
+    const last = parse7((await db.get(`SELECT value FROM settings WHERE key = ?`, [lastKey(c)]))?.value);
     return c.json({ accounts: (await accounts()).map((a) => ({ id: a.id, name: a.name, sender: a.sender_name, code: a.sender_code })), last });
   });
   app.get("/api/npttn/sender", async (c) => {
@@ -29785,7 +30000,7 @@ function mountNpTtn(app, { db, fetchFn, services = {} }) {
     need(c, "np.ttn.create");
     const r = await db.get(`SELECT * FROM np_ttns WHERE id = ? AND ttn != ''`, [Number(c.req.param("id"))]);
     if (!r) throw fail(404, "\u0422\u0422\u041D \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
-    return c.json({ ...pub(r), payload: parse6(r.payload) });
+    return c.json({ ...pub(r), payload: parse7(r.payload) });
   });
   app.post("/api/npttn/track", async (c) => {
     need(c, "np.ttn.create");
@@ -29842,7 +30057,7 @@ var h10 = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").re
 var nf6 = new Intl.NumberFormat("uk-UA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 var m24 = (n) => nf6.format(Number(n) || 0);
 var ua = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d.split("-").reverse().join(".") : d || "";
-var parse7 = (v, d) => {
+var parse8 = (v, d) => {
   try {
     return v ? JSON.parse(v) : d;
   } catch {
@@ -29979,7 +30194,7 @@ function mountEprDocs(app, { db, services, onCleanup, orderOf, note, createOrder
     return c.json({ ...r, tg_id: d.id, pdf: { name: d.name, data: toB643(bytes) } });
   });
   function requestText(o, max = 3500) {
-    const items = parse7(o.products, []);
+    const items = parse8(o.products, []);
     const top = `\u{1F9FE} <b>\u0421\u0444\u043E\u0440\u043C\u0443\u0439\u0442\u0435 \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u0456 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0443</b>
 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440 \u2116 <b>${h10(o.num)}</b> \u0432\u0456\u0434 ${ua(o.num_date)}${o.delivery_date ? ` \xB7 \u043F\u043E\u0441\u0442\u0430\u0432\u043A\u0430 ${ua(o.delivery_date)}` : ""}
 \u041D\u0430: ${h10(epc.orgName)}, \u0404\u0414\u0420\u041F\u041E\u0423 ${epc.edrpou}
@@ -30009,7 +30224,7 @@ function mountEprDocs(app, { db, services, onCleanup, orderOf, note, createOrder
   async function request(c, id) {
     const o = await orderOf(id);
     if (o.status === "cancelled") throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u0435.");
-    if (parse7(o.products, []).length === 0) throw fail(400, "\u0421\u043F\u0435\u0440\u0448\u0443 \u0434\u043E\u0434\u0430\u0439\u0442\u0435 \u0442\u043E\u0432\u0430\u0440\u0438 \u0439 \u0446\u0456\u043D\u0438 \u2014 \u0432\u043E\u043D\u0438 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0456 \u0434\u043B\u044F \u0440\u0430\u0445\u0443\u043D\u043A\u0443.");
+    if (parse8(o.products, []).length === 0) throw fail(400, "\u0421\u043F\u0435\u0440\u0448\u0443 \u0434\u043E\u0434\u0430\u0439\u0442\u0435 \u0442\u043E\u0432\u0430\u0440\u0438 \u0439 \u0446\u0456\u043D\u0438 \u2014 \u0432\u043E\u043D\u0438 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0456 \u0434\u043B\u044F \u0440\u0430\u0445\u0443\u043D\u043A\u0443.");
     const chat = await finChat();
     if (!chat) throw fail(400, "\u0413\u0440\u0443\u043F\u0443 \xAB\u0424\u0456\u043D\u0430\u043D\u0441\u043E\u0432\u0456 \u043F\u0438\u0442\u0430\u043D\u043D\u044F\xBB \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E. \u0410\u0434\u043C\u0456\u043D\u0456\u0441\u0442\u0440\u0430\u0442\u043E\u0440 \u0440\u043E\u0431\u0438\u0442\u044C \u0446\u0435 \u0432 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445 B2B.");
     const left = await missing(o.id);
@@ -30056,7 +30271,7 @@ function mountEprDocs(app, { db, services, onCleanup, orderOf, note, createOrder
     if (o.status === "cancelled") out.push("\u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u0435");
     if (!doc.buyer || !sameName(epc.orgName, doc.buyer)) out.push(`\u043F\u043E\u043A\u0443\u043F\u0435\u0446\u044C: <b>${h10(doc.buyer || "\u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E")}</b>, \u043C\u0430\u0454 \u0431\u0443\u0442\u0438 ${h10(epc.orgName)}`);
     if (doc.total == null || !eq(doc.total, o.total)) out.push(`\u0441\u0443\u043C\u0430: \u0443 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0456 <b>${doc.total == null ? "\u2014" : m24(doc.total)}</b>, \u0443 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u0456 <b>${m24(o.total)}</b>`);
-    const left = parse7(o.products, []).map((p) => ({ ...p }));
+    const left = parse8(o.products, []).map((p) => ({ ...p }));
     if (!doc.items?.length) out.push("\u0442\u043E\u0432\u0430\u0440\u0438 \u0432 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0456 \u043D\u0435 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u043E");
     else {
       for (const d of doc.items) {
@@ -30274,7 +30489,7 @@ ${bad2.map((x) => `\u2022 ${x}`).join("\n")}`,
         return "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E";
       }
       if (d.act === "doc" && ["ok", "to"].includes(m[2])) {
-        const doc = parse7(d.doc, null);
+        const doc = parse8(d.doc, null);
         const o = await orderOf(m[2] === "to" ? m[3] : d.order_id);
         const kind = doc?.kind || m[3];
         if (!NEED2.includes(kind)) {
@@ -30301,7 +30516,7 @@ var num8 = (v) => {
   const x = Number(String(v ?? "").replace(/\s/g, "").replace(",", "."));
   return Number.isFinite(x) ? Math.round(x * 100) / 100 : 0;
 };
-var parse8 = (v, d) => {
+var parse9 = (v, d) => {
   try {
     return v ? JSON.parse(v) : d;
   } catch {
@@ -30338,7 +30553,7 @@ function pointOf(p) {
     phone: phoneNorm(x.phone)
   };
 }
-var pointsOf = (a) => parse8(a?.points, []).map((p, i) => ({ ...pointOf({ ...p, id: p.id || `p${i}` }) }));
+var pointsOf = (a) => parse9(a?.points, []).map((p, i) => ({ ...pointOf({ ...p, id: p.id || `p${i}` }) }));
 var pointAddr = (p) => [p.city?.name, p.type === "warehouse" ? p.warehouse?.name : [p.street?.name, p.house, p.flat && `\u043E\u0444. ${p.flat}`].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 var pointWho = (p) => [p.last, p.first, p.middle].filter(Boolean).join(" ");
 function pointDiff(a, b) {
@@ -30368,7 +30583,7 @@ var pubAcc = (a) => ({
   id: a.id,
   name: a.name,
   np_account: a.np_account,
-  tpl: tplOf(parse8(a.tpl, {})),
+  tpl: tplOf(parse9(a.tpl, {})),
   points: pointsOf(a),
   crm_office: a.crm_office,
   crm_site: a.crm_site,
@@ -30391,13 +30606,13 @@ var pubOrder = (o, a) => ({
   customer: o.customer,
   phone: o.phone,
   declared: o.declared,
-  products: parse8(o.products, []),
+  products: parse9(o.products, []),
   total: o.total,
   crm_id: o.crm_id,
   crm_at: o.crm_at,
   doc_printed_at: o.doc_printed_at,
   mark_printed_at: o.mark_printed_at,
-  log: parse8(o.log, []),
+  log: parse9(o.log, []),
   user: o.user_name,
   created_at: o.created_at,
   require_doc: a ? !!a.require_doc : true,
@@ -30421,7 +30636,7 @@ function mountEpr(app, { db, fetchFn, services = {}, onCleanup }) {
     return o;
   };
   async function note(c, o, act, text2, more = {}) {
-    const log = [...parse8(o.log, []), { at: nowIso(), who: who(c), text: text2 }].slice(-60);
+    const log = [...parse9(o.log, []), { at: nowIso(), who: who(c), text: text2 }].slice(-60);
     await db.run(`UPDATE epr_orders SET log = ?, updated_at = ? WHERE id = ?`, [JSON.stringify(log), nowIso(), o.id]);
     await services.activity?.log(c, { area: "rzs", act, text: text2, otype: "epr", ref: `EPC-${o.num}`, refId: o.id, crm: more.crm ?? o.crm_id, ttn: more.ttn ?? o.ttn, party: `\u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440 \xB7 ${o.customer || o.num}`, total: o.total || o.declared });
   }
@@ -30435,7 +30650,7 @@ function mountEpr(app, { db, fetchFn, services = {}, onCleanup }) {
     const f = {
       name: s4(b.name ?? cur?.name, 100),
       np_account: Number(b.np_account ?? cur?.np_account) || null,
-      tpl: JSON.stringify(tplOf(b.tpl ?? parse8(cur?.tpl, {}))),
+      tpl: JSON.stringify(tplOf(b.tpl ?? parse9(cur?.tpl, {}))),
       points: JSON.stringify((Array.isArray(b.points) ? b.points : pointsOf(cur)).slice(0, 200).map(pointOf).filter((p) => p.city)),
       crm_office: String(b.crm_office ?? cur?.crm_office ?? "").replace(/\D/g, "").slice(0, 10),
       crm_site: s4(b.crm_site ?? cur?.crm_site, 100),
@@ -30499,7 +30714,7 @@ function mountEpr(app, { db, fetchFn, services = {}, onCleanup }) {
   app.get("/api/epr/accounts/:id{[0-9]+}/points-log", async (c) => {
     need(c, "retail.view");
     const rows = await db.all(`SELECT at, user_name, action, changes FROM audit_log WHERE kind = 'epr_point' AND ref_id = ? ORDER BY id DESC LIMIT 50`, [c.req.param("id")]);
-    return c.json({ rows: rows.map((x) => ({ at: x.at, who: x.user_name, text: x.action, addr: parse8(x.changes, [])[0]?.to || "" })) });
+    return c.json({ rows: rows.map((x) => ({ at: x.at, who: x.user_name, text: x.action, addr: parse9(x.changes, [])[0]?.to || "" })) });
   });
   app.post("/api/epr/accounts/:id{[0-9]+}/points", async (c) => {
     needPoints(c);
@@ -30690,7 +30905,7 @@ function mountEpr(app, { db, fetchFn, services = {}, onCleanup }) {
     if (o.crm_id || o.crm_code) throw fail(400, `\u0423\u0436\u0435 \u0432 LP-CRM${o.crm_id ? `: \u2116 ${o.crm_id}` : ""}.`);
     if (o.status === "cancelled") throw fail(400, "\u0417\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u0435.");
     if (!o.ttn) throw fail(400, "\u0421\u043F\u0435\u0440\u0448\u0443 \u0441\u0442\u0432\u043E\u0440\u0456\u0442\u044C \u0422\u0422\u041D \u2014 \u0437 \u043D\u0435\u0457 \u0431\u0435\u0440\u0443\u0442\u044C\u0441\u044F \u041F\u0406\u0411 \u0456 \u0442\u0435\u043B\u0435\u0444\u043E\u043D \u043F\u043E\u043A\u0443\u043F\u0446\u044F.");
-    const products = parse8(o.products, []);
+    const products = parse9(o.products, []);
     if (!products.length) throw fail(400, "\u0421\u043F\u0435\u0440\u0448\u0443 \u0434\u043E\u0434\u0430\u0439\u0442\u0435 \u0442\u043E\u0432\u0430\u0440\u0438 \u0439 \u0446\u0456\u043D\u0438.");
     const a = await accOf(o.account_id);
     if (!a.crm_office) throw fail(400, "\u0412\u043B\u0430\u0441\u043D\u0438\u043A \u0449\u0435 \u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u0432 ID \u0432\u0456\u0434\u0434\u0456\u043B\u0443 LP-CRM \u0443 \xAB\u0420\u0456\u0442\u0435\u0439\u043B \u2192 \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440: \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\xBB.");
@@ -30761,7 +30976,7 @@ function mountEpr(app, { db, fetchFn, services = {}, onCleanup }) {
       place: o.place,
       crm_id: o.crm_id,
       total: o.total,
-      products: parse8(o.products, []),
+      products: parse9(o.products, []),
       fin_at: o.fin_at || "",
       files: (await docs.filesOf(o.id)).filter((f) => f.kind !== "order")
     };
@@ -30850,7 +31065,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "d9a83a3cb289" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "0cf8d0a472b7" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
@@ -32552,7 +32767,7 @@ var schema13 = {
 // src/modules/market/schema.js
 var schema14 = {
   name: "market",
-  version: 27,
+  version: 28,
   tables: [
     // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
     // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
@@ -32777,6 +32992,41 @@ var schema14 = {
     main INTEGER DEFAULT 0,
     updated_at TEXT DEFAULT '',
     updated_by TEXT DEFAULT ''
+  )`,
+    // «Для зарплати» (reviewpay.js): кому рахуємо (words — назви товарів через «;», порожньо — решта магазину),
+    // зарахування місяця (скасоване лишається в історії) і самі зараховані відгуки — кожен лише один раз.
+    `CREATE TABLE IF NOT EXISTS mp_review_pay_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    who TEXT NOT NULL,
+    account_id INTEGER NOT NULL,
+    words TEXT NOT NULL DEFAULT ''
+  )`,
+    `CREATE TABLE IF NOT EXISTS mp_review_pay_batch (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    month TEXT NOT NULL,
+    at TEXT NOT NULL,
+    by_name TEXT NOT NULL DEFAULT '',
+    n INTEGER NOT NULL DEFAULT 0,
+    undone_at TEXT NOT NULL DEFAULT '',
+    undone_by TEXT NOT NULL DEFAULT ''
+  )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS mp_review_pay_batch_m ON mp_review_pay_batch (month) WHERE undone_at = ''`,
+    `CREATE TABLE IF NOT EXISTS mp_review_pay (
+    id TEXT PRIMARY KEY,
+    batch_id INTEGER NOT NULL,
+    who TEXT NOT NULL,
+    account_id INTEGER NOT NULL,
+    order_id TEXT NOT NULL DEFAULT '',
+    goods TEXT NOT NULL DEFAULT '',
+    mark INTEGER NOT NULL DEFAULT 0,
+    at TEXT NOT NULL DEFAULT ''
+  )`,
+    `CREATE INDEX IF NOT EXISTS mp_review_pay_b ON mp_review_pay (batch_id)`,
+    // tag — причина негативного відгуку: goods (товар), sale (продаж); skip — власник вирішив не рахувати
+    `CREATE TABLE IF NOT EXISTS mp_review_pay_note (
+    id TEXT PRIMARY KEY,
+    tag TEXT NOT NULL DEFAULT '',
+    skip INTEGER NOT NULL DEFAULT 0
   )`,
     // Реклама Епіцентру (Epicentr Ads): API реклами немає — статистику кампанії завантажують файлом CSV з кабінету (epcads.js).
     // Кампанія — дата старту реклами (вводять при першому завантаженні, далі береться звідси).
