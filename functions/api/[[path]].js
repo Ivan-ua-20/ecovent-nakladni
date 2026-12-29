@@ -25557,6 +25557,11 @@ function mountMarketInbox(app, { done = () => {
 }
 
 // src/modules/market/reviews.js
+var reviewUrl = (url) => {
+  const u = String(url || "").trim().split(/[?#]/)[0];
+  if (!/^https:\/\/(?:[a-z0-9-]+\.)*rozetka\.com\.ua\//i.test(u)) return "";
+  return `${u.replace(/\/comments\/?$/, "").replace(/\/?$/, "/")}comments/`;
+};
 var RV_VIA = { viber: "Viber", telegram: "Telegram", phone: "\u0434\u0437\u0432\u0456\u043D\u043E\u043A", copy: "\u0441\u043A\u043E\u043F\u0456\u0439\u043E\u0432\u0430\u043D\u043E \u0442\u0435\u043A\u0441\u0442", chat: "\u0447\u0430\u0442 \u0420\u043E\u0437\u0435\u0442\u043A\u0438", manual: "\u0456\u043D\u0448\u0438\u043C \u0441\u043F\u043E\u0441\u043E\u0431\u043E\u043C" };
 var J7 = JSON.stringify;
 var RZ_SHOPS = `SELECT account_id FROM mp_sync WHERE mp = 'rozetka'`;
@@ -25638,6 +25643,14 @@ function mountMarketReviews(app, { db, done, kyivDT: kyivDT2, rzOrderOf, accOf, 
   app.get("/api/mp/review/templates", async (c) => {
     need(c, "market.view");
     return c.json(await templates());
+  });
+  app.get("/api/mp/review/links", async (c) => {
+    need(c, "market.view");
+    const goods = [...new Set(String(c.req.query("goods") || "").split(",").map((x) => x.trim()).filter((x) => /^\d{1,15}$/.test(x)))].slice(0, 20);
+    const rows = goods.length ? await db.all(`SELECT item_id, MAX(url) AS url FROM mp_items WHERE mp = 'rozetka' AND item_id IN (SELECT value FROM json_each(?)) AND url != '' GROUP BY item_id`, [J7(goods)]) : [];
+    const values = {};
+    for (const r of rows) values[r.item_id] = reviewUrl(r.url);
+    return c.json({ values });
   });
   app.post("/api/mp/review/templates", async (c) => {
     need(c, "market.edit");
@@ -30850,7 +30863,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "d9a83a3cb289" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "3d8e9ab2940d" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
