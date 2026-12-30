@@ -195,7 +195,7 @@ export function createEdoPages() {
         <div class="edo-keys" role="radiogroup" aria-label="Чиїм ключем підписати">${list.map((s, i) => `<label class="edo-key"><input type="radio" name="edI" value="${i}" ${i ? '' : 'checked'} ${s.status === 'revoked' ? 'disabled' : ''}><span><b>${esc(s.name)}</b>${s.stamp ? ' <span class="badge">Печатка</span>' : ''}
           <small>${esc([signCode(s) && `Код ${signCode(s)}`, who(s) && `на порталі: ${who(s).name}`].filter(Boolean).join(', '))}</small><small>${esc(s.issuer)}, діє до ${day(s.to)}</small>
           ${s.status === 'revoked' ? '<small class="edo-bad">Сертифікат скасовано або заблоковано. Підписати ним не можна.</small>' : s.status === 'unknown' ? '<small>Надавач зараз не підтвердив стан сертифіката.</small>' : ''}</span></label>`).join('')}</div>
-        ${list.some((s) => who(s)) ? '' : '<div class="alert warn">Код цього ключа не збігається з жодним ФОП на порталі. Перевірте, чи це потрібний ключ.</div>'}<div id="edErr2" role="alert"></div>`;
+        ${list.some((s) => who(s)) ? '' : '<div class="alert warn">Код цього ключа не збігається з жодним ФОП чи ТОВ на порталі. Перевірте, чи це потрібний ключ.</div>'}<div id="edErr2" role="alert"></div>`;
       $('input[name=edI]:not(:disabled)', box)?.click();
       go.removeAttribute('form');
       go.type = 'button';

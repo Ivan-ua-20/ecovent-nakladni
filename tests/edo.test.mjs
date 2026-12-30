@@ -48,7 +48,12 @@ assert.ok(alien.intact && !alien.ok && /не надавач/.test(alien.problem)
 // Два підписи в одному файлі з документом.
 const q = ca.person({ name: 'Друга', personal: '', company: '12345678' });
 const s2 = await (await kep.openKey({ key: q.key, password: q.password, certs: [q.cert] })).sign(0, pdf);
-assert.ok(s2.info.stamp, 'лише ЄДРПОУ — печатка');
+assert.ok(!s2.info.stamp, 'є прізвище — це людина, а не печатка');
+// Ключ директора: замість ІПН надавач записав «0» — такого коду не показуємо.
+const infoOf = async (o) => { const x = ca.person(o); return (await kep.openKey({ key: x.key, password: x.password, certs: [x.cert] })).list[0]; };
+const dir = await infoOf({ personal: '0', company: '12345678' });
+assert.deepEqual([dir.personal, dir.company, dir.stamp], ['', '12345678', false]);
+assert.ok((await infoOf({ name: '', personal: '', company: '12345678' })).stamp, 'без прізвища, лише ЄДРПОУ — печатка');
 const both = await kep.verify({ p7s: kep.pack({ data: pdf, p7s: [s1.p7s, s2.p7s] }) });
 assert.deepEqual(both.signs.map((x) => [x.name, x.ok]), [['Перша Тест Тестович', true], ['Друга Тест Тестович', true]]);
 assert.deepEqual(Buffer.from(both.inner), Buffer.from(pdf));
@@ -84,7 +89,10 @@ const dup = await add(pdf);
 assert.equal(dup.status, 409);
 assert.equal(dup.j.id, D);
 const card = async () => (await call('GET', `/api/edo/docs/${D}`, null, O)).j;
-const { doc } = await card();
+await db.run(`INSERT INTO np_accounts (name, api_key, sender_code) VALUES ('ТОВ «Тест»', 'секрет', '12345678')`);
+const first = await card();
+const { doc } = first;
+assert.deepEqual(first.ours, [{ name: 'ТОВ «Тест»', code: '12345678' }], 'код ТОВ — з кабінету Нової пошти, без ключа API');
 assert.equal(doc.kind_name, 'Рахунок');
 const body = { p7s: b64(s1.p7s), sha256: doc.sha256, serial: s1.info.serial, signer: s1.info.name, code: '1234567890', issuer: s1.info.issuer };
 const sign = (b) => call('POST', `/api/edo/docs/${D}/signs`, b, O);
