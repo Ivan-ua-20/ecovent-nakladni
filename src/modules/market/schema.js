@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'market',
-  version: 28,
+  version: 29,
   tables: [
   // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
   // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
@@ -331,6 +331,9 @@ export const schema = {
     `CREATE INDEX IF NOT EXISTS mp_orders_active ON mp_orders (mp, status_group)`,
   ],
   columns: [
+    // «Для зарплати»: хто ця людина на порталі (users.id) і чи зараховано за нагадуванням
+    ['mp_review_pay_rules', 'user_id', 'INTEGER DEFAULT 0'],
+    ['mp_review_pay', 'by_ask', 'INTEGER DEFAULT 0'],
     // Реклама: останнє значення дня (для «сьогодні» без запиту до Розетки) і день старту реклами (до нього витрат не було).
     ['mp_ads_snap', 'last_money', 'REAL'],
     ['mp_ads_snap', 'last_clicks', 'INTEGER'],

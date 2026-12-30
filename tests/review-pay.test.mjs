@@ -3,13 +3,23 @@ import assert from 'node:assert/strict';
 import { openDb } from '../src/core/db-node.js';
 import { migrate } from '../src/migrate.js';
 import { createApp } from '../src/app.js';
-import { goodsMatch, whoOf } from '../src/modules/market/reviewpay.js';
+import { goodsMatch, whoOf, payTo } from '../src/modules/market/reviewpay.js';
 
 assert.ok(goodsMatch('Levoit LVAC-200; Air Fryer Dual 11 л', 'Аерогриль iHunt  Air Fryer Dual Stack 11 л, чорний'));
 assert.ok(!goodsMatch('Levoit LVAC-200', 'Зволожувач Levoit'));
 assert.ok(!goodsMatch(' ; ', 'Будь-що'));
 assert.equal(whoOf([{ who: 'Решта', account_id: 1, words: '' }, { who: 'Точно', account_id: 1, words: 'lvac' }], 1, 'Levoit LVAC-200'), 'Точно', 'точна назва важливіша за «решту»');
 assert.equal(whoOf([{ who: 'Решта', account_id: 1, words: '' }], 2, 'x'), '');
+
+{
+  const R = [{ who: 'Перший', account_id: 1, words: '', user_id: 7 }];
+  const r = { account_id: 1, goods: 'x', at: '2026-12-10 10:00:00' };
+  const ask = (at, by_id, by_name) => ({ at, by_id, by_name });
+  assert.deepEqual(payTo(R, r, []), { who: 'Перший', by_ask: 0 });
+  assert.deepEqual(payTo(R, r, [ask('2026-12-01 10:00:00', 7, 'Повне Ім\'я'), ask('2026-12-05 10:00:00', 8, 'Олена')]), { who: 'Олена', by_ask: 1 }, 'останній, хто нагадав');
+  assert.deepEqual(payTo(R, { ...r, account_id: 2 }, [ask('2026-12-01 10:00:00', 7, 'Повне Ім\'я')]), { who: 'Перший', by_ask: 1 }, 'за обліковим записом, у будь-якому магазині');
+  assert.deepEqual(payTo(R, r, [ask('2026-12-11 10:00:00', 8, 'Олена')]), { who: 'Перший', by_ask: 0 }, 'нагадали вже після відгуку');
+}
 
 const db = openDb(':memory:');
 await migrate(db);
@@ -63,7 +73,8 @@ assert.equal((await call('PUT', `${P}/rules`, { rules }, H)).j.rules[1].words, '
 // місяць
 calls = 0;
 let d = (await call('GET', P, null, H)).j;
-assert.ok(calls <= 22, `запитів до бази: ${calls}`);
+assert.ok(calls <= 24, `запитів до бази: ${calls}`);
+assert.deepEqual(d.users.map((u) => u.name).sort(), ['adm', 'anna', 'o']);
 assert.equal(d.month, M);
 const ids = (x) => x.rows.map((r) => `${r.id}:${r.who}`).sort();
 assert.deepEqual(ids(d), ['11:Перший', '12:Другий', '16:Перший', '21:Третій'], 'без заблокованих, на модерації, інших місяців, відгуків про магазин і старого кабінету');
@@ -81,6 +92,17 @@ d = (await call('GET', P, null, H)).j;
 assert.deepEqual([d.rows.find((r) => r.id === '21').tag, ids(d).length, d.skipped.map((r) => r.id)], ['goods', 3, ['16']], 'позначка причини не знімає «не рахувати»');
 await call('POST', `${P}/note`, { id: '16', skip: false }, H);
 
+// нагадав інший — відгук його; після скасування нагадування — знову за магазином
+await db.run(`INSERT INTO mp_review_asks (id, account_id, order_id, at, by_id, by_name, via) VALUES (900, 2, '601', ?, 2, 'anna', 'viber')`, [`${M}-01 10:00:00`]);
+d = (await call('GET', P, null, H)).j;
+assert.deepEqual([d.rows.find((r) => r.id === '21').who, d.rows.find((r) => r.id === '21').by_ask, d.rows.find((r) => r.id === '11').by_ask], ['anna', 1, 0]);
+assert.equal((await call('PUT', `${P}/rules`, { rules: [{ ...rules[0], user_id: 2 }, { ...rules[1], user_id: 2 }, rules[2]] }, H)).status, 400, 'один користувач — одна людина');
+await call('PUT', `${P}/rules`, { rules: [{ ...rules[0], user_id: 2 }, { ...rules[0], account_id: 3 }, ...rules.slice(1)] }, H);
+d = (await call('GET', P, null, H)).j;
+assert.deepEqual([d.rules[1].user_id, d.rows.find((r) => r.id === '21').who, d.rows.find((r) => r.id === '14').who], [2, 'Перший', 'Перший'], 'зв\'язок діє для всіх рядків людини; старий кабінет — за правилом');
+await db.run(`DELETE FROM mp_review_asks WHERE id = 900`);
+await call('PUT', `${P}/rules`, { rules }, H);
+
 // зарахування: лише те, що на екрані й підходить; усе або нічого
 const all = ['11', '12', '16', '21'];
 assert.equal((await call('POST', `${P}/credit`, { month: M, ids: [...all, '13'] }, H)).status, 409);
@@ -97,6 +119,7 @@ await db.run(`UPDATE mp_reviews SET status = 'locked' WHERE account_id = 1 AND i
 await rv(1, '30', '506', 'Вентилятор', 4, 'active', `${M}-28 10:00:00`);
 d = (await call('GET', `${P}?month=${M}`, null, H)).j;
 assert.deepEqual([d.batch.n, d.rows.length, d.newer, d.late.map((r) => [r.id, r.who])], [5, 5, 1, [['12', 'Другий']]]);
+assert.equal((await db.get(`SELECT SUM(by_ask) AS n FROM mp_review_pay`)).n, 0);
 assert.equal(d.rows.find((r) => r.id === '11').who, 'Перший');
 d = (await call('GET', P, null, H)).j;
 assert.equal(d.month, next, 'відкривається наступний місяць');

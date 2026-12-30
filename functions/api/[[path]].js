@@ -25852,6 +25852,11 @@ var whoOf2 = (rules, account, goods) => {
   const mine = rules.filter((r) => r.account_id === account);
   return (mine.find((r) => r.words && goodsMatch(r.words, goods)) || mine.find((r) => !r.words))?.who || "";
 };
+var payTo = (rules, r, asks) => {
+  const a = creditOf(asks, r.at);
+  const who = a && (a.by_id && rules.find((x) => x.user_id === a.by_id)?.who || a.by_name);
+  return who ? { who, by_ask: 1 } : { who: whoOf2(rules, r.account_id, r.goods), by_ask: 0 };
+};
 function mountReviewPay(app, { db, shopsOf, today: today3 = () => kyivDay() }) {
   const owner = (c) => {
     need(c, "market.view");
@@ -25862,7 +25867,7 @@ function mountReviewPay(app, { db, shopsOf, today: today3 = () => kyivDay() }) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw fail(400, "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u0456\u0441\u044F\u0446\u044C.");
     return m;
   };
-  const rulesOf = () => db.all(`SELECT who, account_id, words FROM mp_review_pay_rules ORDER BY id`);
+  const rulesOf = () => db.all(`SELECT who, account_id, words, user_id FROM mp_review_pay_rules ORDER BY id`);
   const batchOf = (month) => db.get(`SELECT id, month, at, by_name, n FROM mp_review_pay_batch WHERE month = ? AND undone_at = ''`, [month]);
   async function live(from, end) {
     const [saved, inbox] = await Promise.all([
@@ -25888,15 +25893,19 @@ function mountReviewPay(app, { db, shopsOf, today: today3 = () => kyivDay() }) {
     const end = `${addMonths2(month, 1)}-01`;
     const all = await live(from, end);
     const ids = J8(all.map((r) => r.id));
-    const [paid, notes] = await Promise.all([
-      db.all(`SELECT id, batch_id, who, account_id, order_id, goods, mark, at FROM mp_review_pay
+    const [paid, notes, asks] = await Promise.all([
+      db.all(`SELECT id, batch_id, who, account_id, order_id, goods, mark, at, by_ask FROM mp_review_pay
         WHERE batch_id IN (?, ?) OR id IN (SELECT value FROM json_each(?))`, [batch?.id || 0, prev?.id || 0, ids]),
-      db.all(`SELECT id, tag, skip FROM mp_review_pay_note`)
+      db.all(`SELECT id, tag, skip FROM mp_review_pay_note`),
+      db.all(`SELECT order_id, at, by_id, by_name FROM mp_review_asks WHERE order_id IN (SELECT value FROM json_each(?)) ORDER BY at, id`, [J8([...new Set(all.map((r) => r.order_id).filter(Boolean))])])
     ]);
+    const askOf = /* @__PURE__ */ new Map();
+    for (const a of asks) askOf.set(a.order_id, [...askOf.get(a.order_id) || [], a]);
     return {
       month,
       from,
       end,
+      askOf,
       batch,
       prev,
       rules,
@@ -25912,11 +25921,11 @@ function mountReviewPay(app, { db, shopsOf, today: today3 = () => kyivDay() }) {
     const off = [];
     for (const r of d.all) {
       if (d.paidIds.has(r.id)) continue;
-      const who = whoOf2(d.rules, r.account_id, r.goods);
+      const { who, by_ask } = payTo(d.rules, r, d.askOf.get(r.order_id) || []);
       if (!LIVE.has(r.status) && !(r.status === "" && checked.has(r.id))) off.push({ ...r, why: whyOf(r.status) });
       else if (d.note.get(r.id)?.skip) off.push({ ...r, why: "\u0412\u0438 \u0432\u0438\u0440\u0456\u0448\u0438\u043B\u0438 \u043D\u0435 \u0440\u0430\u0445\u0443\u0432\u0430\u0442\u0438", skip: true });
       else if (!who) off.push({ ...r, why: "\u041D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E, \u043A\u043E\u043C\u0443 \u0440\u0430\u0445\u0443\u0432\u0430\u0442\u0438" });
-      else fit.push({ ...r, who });
+      else fit.push({ ...r, who, by_ask });
     }
     return { fit, off };
   };
@@ -25941,6 +25950,7 @@ function mountReviewPay(app, { db, shopsOf, today: today3 = () => kyivDay() }) {
       order_id: r.order_id,
       goods: r.goods,
       mark: r.mark,
+      by_ask: r.by_ask ? 1 : 0,
       ...r.mark > 2 ? {} : { text: byId.get(r.id)?.text || "", tag: d.note.get(r.id)?.tag || "" }
     });
     const watch = d.batch || d.prev;
@@ -25950,7 +25960,10 @@ function mountReviewPay(app, { db, shopsOf, today: today3 = () => kyivDay() }) {
       const k = `${r.account_id}|${r.why}`;
       groups.set(k, { account_id: r.account_id, why: r.why, n: (groups.get(k)?.n || 0) + 1 });
     }
-    const sync = await db.get(`SELECT MAX(rv_at) AS at FROM mp_sync WHERE mp = 'rozetka'`);
+    const [sync, users] = await Promise.all([
+      db.get(`SELECT MAX(rv_at) AS at FROM mp_sync WHERE mp = 'rozetka'`),
+      db.all(`SELECT id, name, login FROM users WHERE role != 'partner' AND (active = 1 OR id IN (SELECT user_id FROM mp_review_pay_rules)) ORDER BY name`)
+    ]);
     return c.json({
       month,
       months,
@@ -25963,7 +25976,8 @@ function mountReviewPay(app, { db, shopsOf, today: today3 = () => kyivDay() }) {
       skipped: off.filter((r) => r.skip).map(view),
       newer: d.batch ? fit.length : 0,
       rules: d.rules,
-      shops: d.shops
+      shops: d.shops,
+      users: users.map((u) => ({ id: u.id, name: u.name || u.login }))
     });
   });
   app.post("/api/mp/review/pay/credit", async (c) => {
@@ -25986,9 +26000,9 @@ function mountReviewPay(app, { db, shopsOf, today: today3 = () => kyivDay() }) {
     try {
       await db.batch([
         [`INSERT INTO mp_review_pay_batch (month, at, by_name, n) VALUES (?, ?, ?, ?)`, [month, nowIso(), String(u?.name || u?.login || "").slice(0, 80), rows.length]],
-        [`INSERT INTO mp_review_pay (id, batch_id, who, account_id, order_id, goods, mark, at)
+        [`INSERT INTO mp_review_pay (id, batch_id, who, account_id, order_id, goods, mark, at, by_ask)
           SELECT json_extract(j.value, '$.id'), (SELECT id FROM mp_review_pay_batch WHERE month = ? AND undone_at = ''), json_extract(j.value, '$.who'), json_extract(j.value, '$.account_id'),
-            json_extract(j.value, '$.order_id'), json_extract(j.value, '$.goods'), json_extract(j.value, '$.mark'), json_extract(j.value, '$.at') FROM json_each(?) j`, [month, J8(rows)]]
+            json_extract(j.value, '$.order_id'), json_extract(j.value, '$.goods'), json_extract(j.value, '$.mark'), json_extract(j.value, '$.at'), json_extract(j.value, '$.by_ask') FROM json_each(?) j`, [month, J8(rows)]]
       ]);
     } catch (e) {
       if (/UNIQUE|constraint/i.test(String(e.message))) throw fail(409, "\u0426\u0456 \u0432\u0456\u0434\u0433\u0443\u043A\u0438 \u0432\u0436\u0435 \u0437\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u043E. \u041E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
@@ -26028,14 +26042,17 @@ function mountReviewPay(app, { db, shopsOf, today: today3 = () => kyivDay() }) {
     const rules = (Array.isArray(b.rules) ? b.rules : []).slice(0, 51).map((r) => ({
       who: String(r?.who || "").trim().slice(0, 60),
       account_id: Number(r?.account_id) || 0,
+      user_id: Number(r?.user_id) || 0,
       words: String(r?.words || "").split(";").map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean).join("; ").slice(0, 500)
     }));
     if (rules.length > 50) throw fail(400, "\u041D\u0435 \u0431\u0456\u043B\u044C\u0448\u0435 50 \u0440\u044F\u0434\u043A\u0456\u0432.");
     if (rules.some((r) => !r.who)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0456\u043C'\u044F \u0432 \u043A\u043E\u0436\u043D\u043E\u043C\u0443 \u0440\u044F\u0434\u043A\u0443.");
     if (rules.some((r) => !shops.has(r.account_id))) throw fail(400, "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u0430\u0433\u0430\u0437\u0438\u043D \u0443 \u043A\u043E\u0436\u043D\u043E\u043C\u0443 \u0440\u044F\u0434\u043A\u0443.");
+    for (const r of rules) r.user_id = r.user_id || rules.find((x) => x.who === r.who && x.user_id)?.user_id || 0;
+    if (rules.some((r) => r.user_id && rules.some((x) => x.who === r.who !== (x.user_id === r.user_id)))) throw fail(400, "\u041E\u0434\u043D\u0430 \u043B\u044E\u0434\u0438\u043D\u0430 \u2014 \u043E\u0434\u0438\u043D \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447 \u043F\u043E\u0440\u0442\u0430\u043B\u0443. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435, \u043A\u043E\u0433\u043E \u0432\u0438\u0431\u0440\u0430\u043D\u043E \u0432 \u0440\u044F\u0434\u043A\u0430\u0445.");
     const rest = rules.filter((r) => !r.words).map((r) => r.account_id);
     if (new Set(rest).size < rest.length) throw fail(400, "\u0414\u043B\u044F \u043E\u0434\u043D\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443 \xAB\u0440\u0435\u0448\u0442\u0430 \u0442\u043E\u0432\u0430\u0440\u0456\u0432\xBB (\u043F\u043E\u0440\u043E\u0436\u043D\u0454 \u043F\u043E\u043B\u0435) \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u043B\u0438\u0448\u0435 \u0432 \u043E\u0434\u043D\u0456\u0454\u0457 \u043B\u044E\u0434\u0438\u043D\u0438.");
-    await db.batch([[`DELETE FROM mp_review_pay_rules`, []], ...rules.map((r) => [`INSERT INTO mp_review_pay_rules (who, account_id, words) VALUES (?, ?, ?)`, [r.who, r.account_id, r.words]])]);
+    await db.batch([[`DELETE FROM mp_review_pay_rules`, []], ...rules.map((r) => [`INSERT INTO mp_review_pay_rules (who, account_id, words, user_id) VALUES (?, ?, ?, ?)`, [r.who, r.account_id, r.words, r.user_id]])]);
     return c.json({ rules: await rulesOf() });
   });
 }
@@ -31078,7 +31095,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "7f7b3302d1e2" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "46f3b7b1b34f" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
@@ -32780,7 +32797,7 @@ var schema13 = {
 // src/modules/market/schema.js
 var schema14 = {
   name: "market",
-  version: 28,
+  version: 29,
   tables: [
     // «Покупці» (inbox.js): звернення з кабінету Розетки — чати по замовленнях (kind 'order') і по товарах ('item'),
     // питання ('question') і відгуки ('review') про товари, відгуки про магазин ('shop'), переписка з ROZETKA ('support').
@@ -33107,6 +33124,9 @@ var schema14 = {
     `CREATE INDEX IF NOT EXISTS mp_orders_active ON mp_orders (mp, status_group)`
   ],
   columns: [
+    // «Для зарплати»: хто ця людина на порталі (users.id) і чи зараховано за нагадуванням
+    ["mp_review_pay_rules", "user_id", "INTEGER DEFAULT 0"],
+    ["mp_review_pay", "by_ask", "INTEGER DEFAULT 0"],
     // Реклама: останнє значення дня (для «сьогодні» без запиту до Розетки) і день старту реклами (до нього витрат не було).
     ["mp_ads_snap", "last_money", "REAL"],
     ["mp_ads_snap", "last_clicks", "INTEGER"],
