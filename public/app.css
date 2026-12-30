@@ -1954,7 +1954,7 @@ a.site-link::after { content: " ↗"; color: var(--muted); font-weight: 400; }
 .rvz-s.lo { color: var(--bad); }
 .rvz-f { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .rvz-more { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: 10px; min-height: 32px; }
-.rvz-ru { display: grid; grid-template-columns: 1fr 1.2fr 2fr auto; gap: 10px; align-items: end; margin-bottom: 12px; }
+.rvz-ru { display: grid; grid-template-columns: 1fr 1.2fr 1.6fr 1.2fr auto; gap: 10px; align-items: end; margin-bottom: 12px; }
 @media (max-width: 760px) {
   .rvz-bar label, .rvz-st { width: 100%; flex-basis: 100%; }
   .rvz-bar .btn-row { width: 100%; }

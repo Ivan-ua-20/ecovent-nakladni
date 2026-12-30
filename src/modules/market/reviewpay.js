@@ -2,6 +2,7 @@
 // і їх зарахування. Зарахований відгук більше не потрапляє в жоден місяць; зарахування місяця можна скасувати.
 // Джерело — mp_reviews (відгуки до замовлень, статус звіряється раз на 3 год за останні 30 днів) і mp_inbox (відгуки без номера замовлення).
 import { fail, need, nowIso, kyivDay } from '../../core/common.js';
+import { creditOf } from './reviews.js';
 
 const FIRST = '2026-12'; // місяць, з якого почали рахувати
 const LIVE = new Set(['active', 'auto_activated']);
@@ -25,6 +26,14 @@ export const whoOf = (rules, account, goods) => {
   return (mine.find((r) => r.words && goodsMatch(r.words, goods)) || mine.find((r) => !r.words))?.who || '';
 };
 
+// Хто отримує відгук: останній, хто нагадав покупцю до появи відгуку, а якщо не нагадував ніхто — за магазином і товаром.
+// Людину на порталі впізнаємо за обліковим записом (user_id у правилах); якщо не зв'язана — під її іменем з порталу.
+export const payTo = (rules, r, asks) => {
+  const a = creditOf(asks, r.at);
+  const who = a && ((a.by_id && rules.find((x) => x.user_id === a.by_id)?.who) || a.by_name);
+  return who ? { who, by_ask: 1 } : { who: whoOf(rules, r.account_id, r.goods), by_ask: 0 };
+};
+
 export function mountReviewPay(app, { db, shopsOf, today = () => kyivDay() }) {
   const owner = (c) => {
     need(c, 'market.view');
@@ -35,7 +44,7 @@ export function mountReviewPay(app, { db, shopsOf, today = () => kyivDay() }) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw fail(400, 'Виберіть місяць.');
     return m;
   };
-  const rulesOf = () => db.all(`SELECT who, account_id, words FROM mp_review_pay_rules ORDER BY id`);
+  const rulesOf = () => db.all(`SELECT who, account_id, words, user_id FROM mp_review_pay_rules ORDER BY id`);
   const batchOf = (month) => db.get(`SELECT id, month, at, by_name, n FROM mp_review_pay_batch WHERE month = ? AND undone_at = ''`, [month]);
 
   // Відгуки з Розетки за [from, end): один запис на відгук, магазин — той, чиє замовлення (після перенесення товарів
@@ -66,12 +75,15 @@ export function mountReviewPay(app, { db, shopsOf, today = () => kyivDay() }) {
     const end = `${addMonths(month, 1)}-01`;
     const all = await live(from, end);
     const ids = J(all.map((r) => r.id));
-    const [paid, notes] = await Promise.all([
-      db.all(`SELECT id, batch_id, who, account_id, order_id, goods, mark, at FROM mp_review_pay
+    const [paid, notes, asks] = await Promise.all([
+      db.all(`SELECT id, batch_id, who, account_id, order_id, goods, mark, at, by_ask FROM mp_review_pay
         WHERE batch_id IN (?, ?) OR id IN (SELECT value FROM json_each(?))`, [batch?.id || 0, prev?.id || 0, ids]),
       db.all(`SELECT id, tag, skip FROM mp_review_pay_note`),
+      db.all(`SELECT order_id, at, by_id, by_name FROM mp_review_asks WHERE order_id IN (SELECT value FROM json_each(?)) ORDER BY at, id`, [J([...new Set(all.map((r) => r.order_id).filter(Boolean))])]),
     ]);
-    return { month, from, end, batch, prev, rules, shops: (shops.rozetka || []).map((s) => ({ id: s.id, name: s.name })), all, paid,
+    const askOf = new Map();
+    for (const a of asks) askOf.set(a.order_id, [...(askOf.get(a.order_id) || []), a]);
+    return { month, from, end, askOf, batch, prev, rules, shops: (shops.rozetka || []).map((s) => ({ id: s.id, name: s.name })), all, paid,
       note: new Map(notes.map((n) => [n.id, n])), paidIds: new Set(paid.map((p) => p.id)) };
   }
   // Незараховані відгуки: fit — можна зарахувати, off — ні (і чому).
@@ -81,11 +93,11 @@ export function mountReviewPay(app, { db, shopsOf, today = () => kyivDay() }) {
     const off = [];
     for (const r of d.all) {
       if (d.paidIds.has(r.id)) continue;
-      const who = whoOf(d.rules, r.account_id, r.goods);
+      const { who, by_ask } = payTo(d.rules, r, d.askOf.get(r.order_id) || []);
       if (!LIVE.has(r.status) && !(r.status === '' && checked.has(r.id))) off.push({ ...r, why: whyOf(r.status) });
       else if (d.note.get(r.id)?.skip) off.push({ ...r, why: 'Ви вирішили не рахувати', skip: true });
       else if (!who) off.push({ ...r, why: 'Не вказано, кому рахувати' });
-      else fit.push({ ...r, who });
+      else fit.push({ ...r, who, by_ask });
     }
     return { fit, off };
   };
@@ -103,7 +115,7 @@ export function mountReviewPay(app, { db, shopsOf, today = () => kyivDay() }) {
     const { fit, off } = split(d);
     const byId = new Map(d.all.map((r) => [r.id, r]));
     const own = d.batch ? d.paid.filter((p) => p.batch_id === d.batch.id) : fit;
-    const view = (r) => ({ id: r.id, at: r.at, who: r.who, account_id: r.account_id, order_id: r.order_id, goods: r.goods, mark: r.mark,
+    const view = (r) => ({ id: r.id, at: r.at, who: r.who, account_id: r.account_id, order_id: r.order_id, goods: r.goods, mark: r.mark, by_ask: r.by_ask ? 1 : 0,
       ...(r.mark > 2 ? {} : { text: byId.get(r.id)?.text || '', tag: d.note.get(r.id)?.tag || '' }) });
     // зараховані (цього або попереднього місяця), які Розетка потім заблокувала
     const watch = d.batch || d.prev;
@@ -113,11 +125,14 @@ export function mountReviewPay(app, { db, shopsOf, today = () => kyivDay() }) {
       const k = `${r.account_id}|${r.why}`;
       groups.set(k, { account_id: r.account_id, why: r.why, n: (groups.get(k)?.n || 0) + 1 });
     }
-    const sync = await db.get(`SELECT MAX(rv_at) AS at FROM mp_sync WHERE mp = 'rozetka'`);
+    const [sync, users] = await Promise.all([
+      db.get(`SELECT MAX(rv_at) AS at FROM mp_sync WHERE mp = 'rozetka'`),
+      db.all(`SELECT id, name, login FROM users WHERE role != 'partner' AND (active = 1 OR id IN (SELECT user_id FROM mp_review_pay_rules)) ORDER BY name`),
+    ]);
     return c.json({
       month, months, today: day, batch: d.batch ? { at: d.batch.at, by: d.batch.by_name, n: d.batch.n } : null, synced_at: sync?.at || '',
       rows: own.map(view).sort((a, b) => (a.at < b.at ? 1 : -1)), late, off: [...groups.values()].sort((a, b) => a.account_id - b.account_id || b.n - a.n),
-      skipped: off.filter((r) => r.skip).map(view), newer: d.batch ? fit.length : 0, rules: d.rules, shops: d.shops,
+      skipped: off.filter((r) => r.skip).map(view), newer: d.batch ? fit.length : 0, rules: d.rules, shops: d.shops, users: users.map((u) => ({ id: u.id, name: u.name || u.login })),
     });
   });
 
@@ -140,9 +155,9 @@ export function mountReviewPay(app, { db, shopsOf, today = () => kyivDay() }) {
     try {
       await db.batch([
         [`INSERT INTO mp_review_pay_batch (month, at, by_name, n) VALUES (?, ?, ?, ?)`, [month, nowIso(), String(u?.name || u?.login || '').slice(0, 80), rows.length]],
-        [`INSERT INTO mp_review_pay (id, batch_id, who, account_id, order_id, goods, mark, at)
+        [`INSERT INTO mp_review_pay (id, batch_id, who, account_id, order_id, goods, mark, at, by_ask)
           SELECT json_extract(j.value, '$.id'), (SELECT id FROM mp_review_pay_batch WHERE month = ? AND undone_at = ''), json_extract(j.value, '$.who'), json_extract(j.value, '$.account_id'),
-            json_extract(j.value, '$.order_id'), json_extract(j.value, '$.goods'), json_extract(j.value, '$.mark'), json_extract(j.value, '$.at') FROM json_each(?) j`, [month, J(rows)]],
+            json_extract(j.value, '$.order_id'), json_extract(j.value, '$.goods'), json_extract(j.value, '$.mark'), json_extract(j.value, '$.at'), json_extract(j.value, '$.by_ask') FROM json_each(?) j`, [month, J(rows)]],
       ]);
     } catch (e) {
       if (/UNIQUE|constraint/i.test(String(e.message))) throw fail(409, 'Ці відгуки вже зараховано. Оновіть сторінку.');
@@ -183,14 +198,17 @@ export function mountReviewPay(app, { db, shopsOf, today = () => kyivDay() }) {
     owner(c);
     const b = await c.req.json().catch(() => ({}));
     const shops = new Set(((await shopsOf()).rozetka || []).map((s) => s.id));
-    const rules = (Array.isArray(b.rules) ? b.rules : []).slice(0, 51).map((r) => ({ who: String(r?.who || '').trim().slice(0, 60), account_id: Number(r?.account_id) || 0,
+    const rules = (Array.isArray(b.rules) ? b.rules : []).slice(0, 51).map((r) => ({ who: String(r?.who || '').trim().slice(0, 60), account_id: Number(r?.account_id) || 0, user_id: Number(r?.user_id) || 0,
       words: String(r?.words || '').split(';').map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean).join('; ').slice(0, 500) }));
     if (rules.length > 50) throw fail(400, 'Не більше 50 рядків.');
     if (rules.some((r) => !r.who)) throw fail(400, 'Вкажіть ім\'я в кожному рядку.');
     if (rules.some((r) => !shops.has(r.account_id))) throw fail(400, 'Виберіть магазин у кожному рядку.');
+    // обліковий запис — один на людину: досить вказати в одному з її рядків
+    for (const r of rules) r.user_id = r.user_id || rules.find((x) => x.who === r.who && x.user_id)?.user_id || 0;
+    if (rules.some((r) => r.user_id && rules.some((x) => (x.who === r.who) !== (x.user_id === r.user_id)))) throw fail(400, 'Одна людина — один користувач порталу. Перевірте, кого вибрано в рядках.');
     const rest = rules.filter((r) => !r.words).map((r) => r.account_id);
     if (new Set(rest).size < rest.length) throw fail(400, 'Для одного магазину «решта товарів» (порожнє поле) може бути лише в однієї людини.');
-    await db.batch([[`DELETE FROM mp_review_pay_rules`, []], ...rules.map((r) => [`INSERT INTO mp_review_pay_rules (who, account_id, words) VALUES (?, ?, ?)`, [r.who, r.account_id, r.words]])]);
+    await db.batch([[`DELETE FROM mp_review_pay_rules`, []], ...rules.map((r) => [`INSERT INTO mp_review_pay_rules (who, account_id, words, user_id) VALUES (?, ?, ?, ?)`, [r.who, r.account_id, r.words, r.user_id]])]);
     return c.json({ rules: await rulesOf() });
   });
 }
