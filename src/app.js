@@ -28,6 +28,7 @@ import { mountMcp } from './modules/mcp/index.js';
 import { mountActivity } from './modules/activity/index.js';
 import { mountNpTtn } from './modules/npttn/index.js';
 import { mountEpr } from './modules/epr/index.js';
+import { mountEdo } from './modules/edo/index.js';
 
 // shared — стан, що живе довше за одне звернення (на Cloudflare застосунок створюється на кожен запит,
 // а об'єкт shared з pages-entry.js — один на ізолят): мітка останньої чистки, кеш чеків, замок синхронізації.
@@ -137,6 +138,7 @@ export function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infi
   services.analytics = mountAnalytics(app, ctx);
   services.checks = mountChecks(app, ctx);
   services.notify = mountTg(app, ctx);
+  mountEdo(app, ctx); // «Документообіг»: PDF і підпис КЕП (лише власник)
   mountHome(app, ctx);
   mountMcp(app, ctx); // доступ для Claude (MCP): лише читання через GET-маршрути вище
   services.payments = mountOdb(app, { ...ctx, base: odbBase, notify: (...a) => services.notify.notify(...a), onTx: (ids, origin) => services.b2b?.onPayments?.(ids, origin) });

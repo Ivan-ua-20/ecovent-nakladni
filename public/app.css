@@ -1962,3 +1962,38 @@ a.site-link::after { content: " ↗"; color: var(--muted); font-weight: 400; }
   .rvz-p p { min-height: 0; }
   .rvz-ru { grid-template-columns: minmax(0, 1fr); border-bottom: 1px solid var(--line); padding-bottom: 14px; }
 }
+
+/* ---------- Документообіг (підпис КЕП) ---------- */
+.edo-gap { margin-top: 12px; }
+.edo-narrow { max-width: 720px; }
+.edo-back { margin: 0 0 8px; }
+.edo-empty { padding: 20px 4px; max-width: 60ch; }
+.edo-form { display: grid; gap: 14px; }
+.edo-form p { margin: 0; }
+.edo-form details > label { margin-top: 10px; }
+.edo-form summary { cursor: pointer; font-size: 13px; padding: 4px 0; }
+.edo-doc { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.edo-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 12px; align-items: start; }
+.edo-file { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; overflow-wrap: anywhere; }
+.edo-file > div { flex: 1 1 220px; min-width: 0; }
+.edo-sign { padding: 12px 0; border-top: 1px solid var(--line); }
+.edo-sign:first-child { border-top: 0; padding-top: 4px; }
+.edo-sign-h { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 8px; }
+.edo-sign dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 18px; margin: 8px 0 0; }
+.edo-sign dt { font-size: 12.5px; color: var(--muted); }
+.edo-sign dd { margin: 0; overflow-wrap: anywhere; }
+.edo-log { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 10px; }
+.edo-log b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.edo-keys { display: grid; gap: 8px; margin: 12px 0; }
+.edo-key { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
+.edo-key:has(input:checked) { border-color: var(--accent); }
+.edo-key small { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.edo-key .edo-bad { color: var(--bad); }
+#edStep2 .alert { margin-top: 10px; }
+.edo-src { display: grid; gap: 6px; }
+.edo-src-i { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) auto; gap: 4px 14px; align-items: center; text-align: left; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-height: 44px; cursor: pointer; }
+.edo-src-i:hover, .edo-src-i:focus-visible { border-color: var(--accent); }
+.edo-src-i:disabled { opacity: .55; cursor: default; }
+@media (max-width: 760px) {
+  .edo-grid, .edo-src-i { grid-template-columns: minmax(0, 1fr); }
+}
