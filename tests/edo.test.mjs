@@ -58,6 +58,32 @@ const both = await kep.verify({ p7s: kep.pack({ data: pdf, p7s: [s1.p7s, s2.p7s]
 assert.deepEqual(both.signs.map((x) => [x.name, x.ok]), [['Перша Тест Тестович', true], ['Друга Тест Тестович', true]]);
 assert.deepEqual(Buffer.from(both.inner), Buffer.from(pdf));
 
+// ---------- примірник з відмітками ----------
+{
+  const { PDFDocument, degrees } = await import('../public/vendor/pdf-lib.js');
+  const { signedCopy, placePage, stripHeight } = await import('../public/core/kep-copy.js');
+  // Уся сторінка — вище смуги й у межах аркуша, за будь-якого повороту.
+  for (const [w, h] of [[595, 842], [842, 595], [283, 283]]) for (const rot of [0, 90, 180, 270, -90, 450]) {
+    const l = placePage(w, h, rot, stripHeight(4));
+    const a = (l.turn * Math.PI) / 180;
+    const pts = [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => [l.x + l.s * (x * Math.cos(a) - y * Math.sin(a)), l.y + l.s * (x * Math.sin(a) + y * Math.cos(a))]);
+    const top = l.sy + stripHeight(4) * l.k;
+    for (const [x, y] of pts) assert.ok(x > -0.01 && x < l.pw + 0.01 && y > top && y < l.ph + 0.01, `${w}×${h}, ${rot}°`);
+  }
+  const d = await PDFDocument.create();
+  d.addPage([595, 842]).drawText('A');
+  const turned = d.addPage([595, 842]); turned.drawText('B'); turned.setRotation(degrees(90));
+  d.addPage([283, 283]); // порожня сторінка
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  const src = await d.save();
+  const before = Buffer.from(src);
+  const copy = await PDFDocument.load(await signedCopy(src, [s1.info, s2.info], 'Рахунок № 1', png));
+  assert.deepEqual(copy.getPages().map((x) => [x.getWidth(), x.getHeight()]), [[595, 842], [842, 595], [283, 283]], 'формат аркушів той самий');
+  assert.equal(copy.getTitle(), 'Рахунок № 1');
+  assert.deepEqual(Buffer.from(src), before, 'сам документ не змінюється');
+  await assert.rejects(signedCopy(new TextEncoder().encode('%PDF-'), [s1.info], '', png), /захищено або пошкоджено/);
+}
+
 // ---------- сервер ----------
 const db = openDb(':memory:');
 await migrate(db);

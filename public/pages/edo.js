@@ -3,6 +3,7 @@
 import { esc } from '../invoice.js';
 import { $, $$, main, api, toast, modal, confirmDanger, fmtDateTime } from '../core/ui.js';
 import { openKep, fromB64, toB64, sha256 } from '../core/kep.js';
+import { signedCopy, signCode } from '../core/kep-copy.js';
 
 const MB = 1024 * 1024;
 const kb = (n) => (n >= MB ? `${(n / MB).toFixed(1).replace('.', ',')} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
@@ -21,8 +22,16 @@ const fileBytes = async (url) => {
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Файл не завантажився. Спробуйте ще раз.');
   return new Uint8Array(await r.arrayBuffer());
 };
-// Код підписувача: печатка й посадова особа — ЄДРПОУ, ФОП і людина — ІПН.
-export const signCode = (s) => s.company || s.personal || '';
+const isPdf = (b) => Boolean(b) && String.fromCharCode(...b.subarray(0, 5)) === '%PDF-';
+// Перегляд документа прямо на сторінці (на телефоні — кнопкою в новій вкладці). Повертає адресу файлу.
+let shown = '';
+function showPdf(box, bytes, note) {
+  if (shown) URL.revokeObjectURL(shown);
+  shown = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  box.innerHTML = `<div class="edo-view-h"><h3>Перегляд</h3><span class="small muted">${esc(note)}</span></div><iframe class="edo-view" title="Перегляд документа" src="${shown}#navpanes=0&view=FitH"></iframe>`;
+  return shown;
+}
+const COPY_NOTE = 'Відмітки про підписи внизу кожної сторінки';
 export function signHtml(s, ours = []) {
   const mine = ours.find((o) => o.code && [s.company, s.personal].includes(o.code));
   const st = s.ok ? (s.status === 'good' ? ['ok', 'Дійсний'] : ['ok', 'Підпис вірний']) : ['bad', 'Не пройшов перевірку'];
@@ -115,10 +124,12 @@ export function createEdoPages() {
       <div class="head-row"><h2>${esc(doc.title)}</h2><span class="badge ${signs.length ? 'ok' : 'warn'}">${signs.length ? 'Підписано' : 'Чекає підпису'}</span></div>
       <div class="edo-grid"><div>
         <div class="card"><div class="edo-file"><div><b>${esc(doc.name)}</b><div class="small muted">${esc([doc.kind_name, kb(doc.size), doc.source].filter(Boolean).join(', '))}</div></div>
-          <a class="btn" href="${url}" target="_blank" rel="noopener">Відкрити документ</a></div>
-          <div class="btn-row edo-gap"><button class="btn primary" id="edSign">${signs.length ? 'Додати ще підпис' : 'Підписати КЕП'}</button>${signs.length ? '<button class="btn" id="edP7s">Завантажити з підписом (.p7s)</button>' : ''}</div></div>
+          <a class="btn" href="${url}" target="_blank" rel="noopener">${signs.length ? 'Відкрити без відміток' : 'Відкрити документ'}</a></div>
+          ${signs.length ? '<div class="btn-row edo-gap" id="edCopy"><span class="small muted"><span class="spinner"></span> Готую документ з відмітками про підписи…</span></div>' : ''}
+          <div class="btn-row edo-gap"><button class="btn ${signs.length ? '' : 'primary'}" id="edSign">${signs.length ? 'Додати ще підпис' : 'Підписати КЕП'}</button>${signs.length ? '<button class="btn" id="edP7s">Завантажити з підписом (.p7s)</button>' : ''}</div></div>
         <div class="card edo-gap"><h3>Підписи</h3><div id="edSigns">${signs.length ? '<span class="spinner"></span> Перевіряю підписи…' : '<p class="muted">Документ ще ніхто не підписав.</p>'}</div>
-          ${signs.length ? '<p class="small muted">Незалежна перевірка: завантажте файл .p7s і відкрийте його на <a href="https://czo.gov.ua/verify" target="_blank" rel="noopener">czo.gov.ua/verify</a>, це сайт державного центру.</p>' : ''}</div></div>
+          ${signs.length ? '<p class="small muted">Незалежна перевірка: завантажте файл .p7s і відкрийте його на <a href="https://czo.gov.ua/verify" target="_blank" rel="noopener">czo.gov.ua/verify</a>, це сайт державного центру.</p>' : ''}</div>
+        <div class="card edo-gap edo-wide" id="edView"><span class="spinner"></span> Відкриваю документ…</div></div>
       <div><div class="card"><h3>Історія</h3><ul class="edo-log">${d.events.map((e) => `<li><b>${esc(e.text)}</b><span class="small muted">${esc(fmtDateTime(e.at))}${e.who ? `, ${esc(e.who)}` : ''}</span></li>`).join('')}</ul>
         <button class="btn sm danger" id="edDel">Прибрати зі списку</button></div></div></div>`;
     $('#edDel').onclick = async () => {
@@ -133,7 +144,11 @@ export function createEdoPages() {
       return (pdf = b);
     };
     $('#edSign').onclick = () => signDialog(doc, getPdf, d.ours, () => viewDoc(id));
-    if (!signs.length) return;
+    if (!signs.length) {
+      try { const b = await getPdf(); if (my === seq && $('#edView')) showPdf($('#edView'), b, 'Ще без підписів'); }
+      catch (er) { if (my === seq && $('#edView')) $('#edView').innerHTML = `<div class="alert bad">${esc(er.message)}</div>`; }
+      return;
+    }
     $('#edP7s').onclick = async (e) => {
       const kep = openKep();
       e.target.disabled = true;
@@ -144,14 +159,31 @@ export function createEdoPages() {
     };
     const kep = openKep();
     let html;
+    let data = null;
+    const all = [];
     try {
-      const data = await getPdf();
-      const all = [];
+      data = await getPdf();
       for (const s of signs) all.push(...(await kep.verify({ data, p7s: fromB64(s.p7s) })).signs);
       html = all.map((s) => signHtml(s, d.ours)).join('');
     } catch (er) { html = `<div class="alert bad">${esc(er.message)}</div>`; }
     kep.close();
-    if (my === seq && $('#edSigns')) $('#edSigns').innerHTML = html;
+    if (my !== seq || !$('#edSigns')) return;
+    $('#edSigns').innerHTML = html;
+    if (!data) { $('#edCopy').innerHTML = ''; $('#edView').hidden = true; return; }
+    await offerCopy({ data, signs: all, title: doc.title, name: doc.name, btns: $('#edCopy'), view: $('#edView'), alive: () => my === seq });
+  }
+
+  // Примірник з відмітками: перегляд, друк, збереження. Відмітки — лише коли всі підписи пройшли перевірку.
+  async function offerCopy({ data, signs, title, name, btns, view, alive }) {
+    let copy = null;
+    let why = '';
+    if (!signs.length || signs.some((s) => !s.ok)) why = 'Не всі підписи пройшли перевірку, тому показано документ без відміток.';
+    else try { copy = await signedCopy(data, signs, title); } catch (er) { why = er.message; }
+    if (!alive()) return;
+    const href = showPdf(view, copy || data, copy ? COPY_NOTE : 'Без відміток');
+    btns.innerHTML = copy ? `<a class="btn primary" href="${href}" target="_blank" rel="noopener">Переглянути й надрукувати</a><button class="btn" data-save>Завантажити PDF</button>` : `<div class="alert warn">${esc(why)}</div>`;
+    const save = $('[data-save]', btns);
+    if (save) save.onclick = () => saveAs(copy, `${name.replace(/\.pdf$/i, '')} (з відмітками).pdf`, 'application/pdf');
   }
 
   // Крок 1 — файл ключа й пароль; крок 2 — чий це ключ і кнопка «Підписати».
@@ -221,7 +253,7 @@ export function createEdoPages() {
 
   // ---------- перевірка будь-якого файлу .p7s ----------
   async function viewCheck() {
-    seq++;
+    const my = ++seq;
     main.innerHTML = `<div class="head-row"><h2>Перевірити підпис</h2></div><div class="card edo-narrow"><form id="edC" class="edo-form"><p class="muted">Файл перевіряється у вашому браузері й на портал не завантажується.</p>
       <label class="f"><span>Файл підпису .p7s</span><input type="file" id="edS7" accept=".p7s,.p7m,.sig" required></label>
       <label class="f"><span>Сам документ, якщо підпис окремим файлом</span><input type="file" id="edSd"></label>
@@ -236,8 +268,15 @@ export function createEdoPages() {
       const kep = openKep();
       try {
         const r = await kep.verify({ p7s: await bytesOf(f), data: doc ? await bytesOf(doc) : null });
-        out.innerHTML = `<div class="card"><h3>Підписів: ${r.signs.length}</h3>${r.signs.map((s) => signHtml(s)).join('')}${r.inner ? '<button class="btn" id="edIn">Завантажити документ без підпису</button>' : ''}</div>`;
+        out.innerHTML = `<div class="card"><h3>Підписів: ${r.signs.length}</h3>${r.signs.map((s) => signHtml(s)).join('')}${r.inner ? '<button class="btn" id="edIn">Завантажити документ без підпису</button>' : ''}<div class="btn-row edo-gap" id="edCopy"></div></div><div class="card edo-gap edo-wide" id="edView" hidden></div>`;
         if (r.inner) $('#edIn').onclick = () => saveAs(r.inner, f.name.replace(/\.(p7s|p7m|sig)$/i, '') || 'document');
+        const src = r.inner || (doc && await bytesOf(doc));
+        if (isPdf(src)) {
+          const name = r.inner ? f.name.replace(/\.(p7s|p7m|sig)$/i, '') : doc.name;
+          $('#edView').hidden = false;
+          $('#edView').innerHTML = '<span class="spinner"></span> Готую документ з відмітками…';
+          await offerCopy({ data: src, signs: r.signs, title: name.replace(/\.pdf$/i, ''), name, btns: $('#edCopy'), view: $('#edView'), alive: () => my === seq && Boolean($('#edView')) });
+        }
       } catch (er) { out.innerHTML = `<div class="alert bad">${esc(er.message)}</div>`; }
       kep.close();
       if ($('#edCg')) $('#edCg').disabled = false;
