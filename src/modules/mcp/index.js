@@ -27,7 +27,8 @@ const WRITE_BLOCKED = [...BLOCKED, '/api/me/', '/api/users', '/api/admin/', '/ap
   '/api/tg/me', '/api/tg/link', '/api/tg/hook', '/api/odb/hook', '/api/rzs/hook', '/api/mp/rz/me', '/api/mp/rz/require',
   // відповідь покупцю в Розетку надсилає лише менеджер (ШІ лише записує пораду — /api/mp/inbox/ai/draft)
   '/api/mp/inbox/send', '/api/mp/inbox/skip', '/api/mp/review/chat', '/api/rzs/comments/text', '/api/rzs/comments/skip',
-  '/api/checks/cashiers', '/api/checks/lpweb', '/api/fops', '/api/inv-fops'];
+  '/api/checks/cashiers', '/api/checks/lpweb', '/api/fops', '/api/inv-fops',
+  '/api/edo']; // документи й підписи КЕП — лише людина на сайті
 const WRITE_BLOCKED_RE = /\/(accounts|settings|[\w-]+-settings)(\/|$)/;
 export const writeBlocked = (path) => {
   const p = String(path || '').split('?')[0];

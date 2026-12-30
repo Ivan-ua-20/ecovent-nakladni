@@ -37,6 +37,7 @@ import { createNpTtnPages } from './pages/npttn.js';
 import { createEprPages } from './pages/epr.js';
 import { createRetailAnalyticsPages } from './pages/retail-an.js';
 import { createReturnsPages } from './pages/returns.js';
+import { createEdoPages } from './pages/edo.js';
 import { createChecksPages } from './pages/checks.js';
 
 // ---------- стан ----------
@@ -125,6 +126,8 @@ const SECTIONS = [
   { id: 'checks', label: 'Перевірка', perm: 'users', home: 'checks', tabs: [
     { id: 'checks', label: 'Замовлення' }, { id: 'chkreceipts', label: 'Чеки за день' }, { id: 'chkpay', label: 'Налаштування' },
   ] },
+  // Документи й підпис КЕП — поки пробний, лише власник.
+  { id: 'edo', label: 'Документообіг', perm: 'edo', home: 'edo', tabs: [{ id: 'edo', label: 'Документи' }, { id: 'edocheck', label: 'Перевірити підпис' }] },
   // Усі налаштування — в одному розділі: щоденна робота — в інших, рідкісні налаштування — тут.
   { id: 'settings', label: 'Налаштування', perm: 'refs.edit', home: 'settings', tabs: [
     { id: 'settings', label: 'Загальні налаштування' },
@@ -369,6 +372,7 @@ const NPTTN = createNpTtnPages(ctx);
 const EPR = createEprPages(ctx);
 const RETAIL_AN = createRetailAnalyticsPages();
 const RETURNS = createReturnsPages(ctx);
+const EDO = createEdoPages();
 const CHECKS = createChecksPages(ctx);
 const { viewPartners, viewCatalog, viewOrders: viewB2bOrders, viewClients: viewB2bClients, viewTrash: viewB2bTrash } = createB2bPages(ctx);
 const HOME = createHomePages(ctx);
@@ -445,6 +449,8 @@ const routes = {
   npttns: () => NPTTN.viewList(),
   rzan: () => RETAIL_AN.viewAnalytics(),
   returns: () => RETURNS.viewReturns(),
+  edo: (id) => EDO.view(id),
+  edocheck: () => EDO.viewCheck(),
   checks: () => CHECKS.viewChecks(),
   chkreceipts: () => CHECKS.viewReceipts(),
   chkpay: () => CHECKS.viewPay(),

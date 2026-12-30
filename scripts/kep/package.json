@@ -1,0 +1,11 @@
+{
+  "name": "kep-vendor",
+  "private": true,
+  "description": "Бібліотека підпису КЕП для public/vendor/kep.js. Окремо від залежностей порталу: npm install тут потрібен лише для перезбирання.",
+  "dependencies": {
+    "buffer": "6.0.3",
+    "dstucrypt-algos": "1.0.1",
+    "jkurwa": "1.23.2",
+    "gost89": "0.1.12"
+  }
+}

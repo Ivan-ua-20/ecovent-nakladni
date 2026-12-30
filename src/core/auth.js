@@ -27,10 +27,11 @@ export const ROLES = {
 //  retail.view / retail.edit — «Рітейл»: перегляд / робота із замовленнями (підтвердити, ТТН, LP-CRM)
 //  market.view / market.edit — «Маркетплейси»: перегляд / робота (нагадування про відгуки, чат, оновити)
 //  returns.view — «Повернення»: перегляд (і кнопка «Оновити інформацію»)
+//  edo — «Документообіг» з підписом КЕП (поки пробний: лише власник)
 //  np.ttn.create — створювати ТТН Нової пошти на порталі (розділ «Нова пошта», Рітейл Епіцентру); менеджеру вмикає власник
 const SECTION_ALL = ['b2b.admin', 'b2b.view', 'retail.view', 'retail.edit', 'market.view', 'market.edit', 'returns.view', 'np.ttn.create'];
 const PERMS = {
-  owner: ['docs.view', 'docs.edit', 'refs.edit', 'requisites', 'api', 'users', 'people', 'analytics', 'an.view', ...SECTION_ALL],
+  owner: ['edo', 'docs.view', 'docs.edit', 'refs.edit', 'requisites', 'api', 'users', 'people', 'analytics', 'an.view', ...SECTION_ALL],
   admin: ['docs.view', 'docs.edit', 'refs.edit', 'requisites', 'api', 'users', 'people', 'analytics', 'an.view', ...SECTION_ALL],
   // Як адміністратор, але без керування людьми (аналітику вмикає/вимикає лише власник).
   admin_lite: ['docs.view', 'docs.edit', 'refs.edit', 'requisites', 'api', 'users', 'analytics', 'an.view', ...SECTION_ALL],

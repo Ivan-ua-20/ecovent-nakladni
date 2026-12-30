@@ -22,6 +22,7 @@
 | Маркетплейси | Замовлення Розетки (кабінет продавця), Prom, Епіцентру і сайту iHunt (WordPress); дзвінки Binotel; зв'язок з LP-CRM | `market` (+ `crm.js`), `telephony` | `pages/market.js` |
 | Повернення | Посилки, що повертаються | `returns` | `pages/returns.js` |
 | Перевірка | Звірка оплат, наложки й чеків Checkbox | `checks` | `pages/checks.js` |
+| Документообіг (пробний, лише власник) | Документи PDF, підпис файлом КЕП у браузері, перевірка .p7s | `edo` | `pages/edo.js`, `core/kep.js` |
 | Нова пошта / маркування | Кабінети НП, друк маркування 100×100 і експрес-накладної A4; створення ТТН менеджерами | `marking`, `npttn` | `pages/np.js`, `pages/npttn.js` |
 | Налаштування, користувачі, журнали | Ключі API, ролі, журнал змін і помилок, фонові задачі | `auth`, `admin`, `errlog`, `notify`, `cron` | `pages/settings.js`, `users.js`, `errors.js`, `cron.js` |
 
@@ -186,5 +187,6 @@ for t in tests/*.test.mjs; do node --no-warnings "$t" || break; done   # усі 
 | Рітейл → Розетка: список з етапами, картка `#/rzorders/<id>`, реєстри НП, 72 год маркування | `src/modules/retail/index.js` (`STAGE_SQL` s_* = `stageOf` на сторінці), `public/pages/retail.js` |
 | Рітейл → «Відгуки й питання» (Excel з кабінету постачальника, чернетки ШІ: `/api/rzs/comments/ai/queue`, `/ai/draft`) | `src/modules/retail/comments.js`, сторінка — `public/pages/rzcomments.js` |
 | Рітейл → Епіцентр (замовлення → ТТН за шаблоном договору → покупець з ТТН → товари → LP-CRM; обов'язкова експрес-накладна A4 у «Накладних»); PDF замовлення, запит бухгалтеру й документи з «Фінансових питань» — `docs.js` (кнопки бота `ed:`) | `src/modules/epr/index.js`, `docs.js`, сторінка — `public/pages/epr.js` |
+| «Документообіг»: підпис КЕП. Ключ і пароль лише в браузері (потік `public/core/kep-worker.js`), на сервер ідуть документ, готовий підпис і запити надавачам (`/api/edo/ca`, адреси лише з `cas.js`). Право `edo` — тільки власник | `src/modules/edo/index.js`, `public/pages/edo.js`; криптографія — `scripts/kep/kep.js` → `public/vendor/kep.js` (після змін: `cd scripts/kep && npm install && node build.mjs`; `--cas` оновлює перелік надавачів з czo.gov.ua) |
 | Змінні середовища Cloudflare | `README.md` → «Cloudflare Pages» |
 | Опис для користувачів | `README.md` |
