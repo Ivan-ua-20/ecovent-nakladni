@@ -1982,6 +1982,9 @@ a.site-link::after { content: " ↗"; color: var(--muted); font-weight: 400; }
 .edo-sign dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 18px; margin: 8px 0 0; }
 .edo-sign dt { font-size: 12.5px; color: var(--muted); }
 .edo-sign dd { margin: 0; overflow-wrap: anywhere; }
+.edo-view-h { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 8px; }
+.edo-view-h h3 { margin: 0; }
+.edo-view { display: block; width: 100%; height: min(85vh, 1000px); border: 1px solid var(--line); border-radius: 8px; background: #e9eceb; }
 .edo-log { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 10px; }
 .edo-log b { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .edo-keys { display: grid; gap: 8px; margin: 12px 0; }
@@ -1996,4 +1999,6 @@ a.site-link::after { content: " ↗"; color: var(--muted); font-weight: 400; }
 .edo-src-i:disabled { opacity: .55; cursor: default; }
 @media (max-width: 760px) {
   .edo-grid, .edo-src-i { grid-template-columns: minmax(0, 1fr); }
+  /* Телефони не показують PDF усередині сторінки: там документ відкриває кнопка. */
+  .edo-wide { display: none; }
 }

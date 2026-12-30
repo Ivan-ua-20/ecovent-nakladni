@@ -29,7 +29,8 @@ const norm = (cert) => {
   for (const [ext, id] of [[cert.extension.authorityInfoAccess, 'ocsp'], [cert.extension.subjectInfoAccess, 'tsp']]) if (ext && ext.id !== id) { ext.link = ext[id] || null; ext.id = id; }
   return cert;
 };
-const cleanCode = (s) => String(s || '').replace(/[^0-9A-Za-zА-Яа-яІіЇїЄєҐґ]/g, '');
+// Надавачі інколи пишуть замість коду «0» чи «-»: справжній код — від 8 знаків (ЄДРПОУ, ІПН, паспорт).
+const cleanCode = (s) => { const x = String(s || '').replace(/[^0-9A-Za-zА-Яа-яІіЇїЄєҐґ]/g, ''); return x.length < 8 || /^0+$/.test(x) ? '' : x; };
 
 export function certInfo(cert) {
   const s = cert.subject;
@@ -43,7 +44,7 @@ export function certInfo(cert) {
     title: s.title || '',
     personal,
     company,
-    stamp: Boolean(company && !personal),
+    stamp: Boolean(company && !personal && !s.surname), // у печатки немає прізвища; у ключа директора ІПН може бути не вказано
     issuer: cert.issuer.commonName || cert.issuer.organizationName || '',
     serial: cert.serial.toString(16),
     from: ms(cert.valid.from),

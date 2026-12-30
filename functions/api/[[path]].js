@@ -31157,7 +31157,8 @@ function mountEdo(app, { db, fetchFn }) {
     const d = await docOf(c);
     const signs = await db.all(`SELECT id, p7s, serial, created_by, created_at FROM edo_signs WHERE doc_id = ? ORDER BY id`, [d.id]);
     const events = await db.all(`SELECT at, who, text FROM edo_events WHERE doc_id = ? ORDER BY id DESC LIMIT 100`, [d.id]);
-    const ours = await db.all(`SELECT short_name AS name, ipn AS code FROM fops WHERE COALESCE(ipn, '') != '' UNION SELECT short_name, ipn FROM inv_fops WHERE COALESCE(ipn, '') != ''`);
+    const ours = await db.all(`SELECT short_name AS name, ipn AS code FROM fops WHERE COALESCE(ipn, '') != '' UNION SELECT short_name, ipn FROM inv_fops WHERE COALESCE(ipn, '') != ''
+      UNION SELECT name, TRIM(sender_code) FROM np_accounts WHERE COALESCE(sender_code, '') != ''`);
     return c.json({ doc: { ...d, kind_name: KIND[d.kind] || KIND.other }, signs, events, ours });
   });
   app.get("/api/edo/docs/:id/file", async (c) => {
@@ -31298,7 +31299,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "8ebab3d98e87" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "0fbf6501f621" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
