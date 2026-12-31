@@ -75,7 +75,7 @@ const BASE = {
   recipient: { kind: 'person', last: 'Шевченко', first: 'Тарас', middle: 'Григорович', phone: '0671234567' },
   to: { type: 'warehouse', city: { ref: 'CITY-LV', name: 'Львів' }, warehouse: { ref: 'WH-25', name: 'Відділення №25', number: '25' } },
   cargo: { type: 'Parcel', description: 'Кондиціонер', declared: 24990, seats: [{ weight: 26, length: 90, width: 35, height: 30 }, { weight: 12, length: 85, width: 55, height: 35 }] },
-  pay: { payer: 'Recipient', method: 'Cash' }, money: { kind: 'cod', sum: 24990 },
+  pay: { payer: 'Recipient', method: 'Cash' }, money: { kind: 'ctrl', sum: 24990 },
 };
 const t = checkTtn(BASE, today);
 assert.equal(t.recipient.phone, '380671234567');
@@ -87,7 +87,8 @@ assert.throws(() => checkTtn({ ...PM, cargo: { ...BASE.cargo, seats: [{ weight: 
 assert.ok(checkTtn({ ...PM, cargo: { ...BASE.cargo, seats: [{ weight: 5, length: 30, width: 55, height: 25 }] } }, today), 'коробку можна повернути — вміщується');
 assert.ok(fits({ length: 30, width: 55, height: 25 }, { length: 60, width: 40, height: 30 }));
 assert.throws(() => checkTtn({ ...BASE, pay: { payer: 'Recipient', method: 'NonCash' } }, today), /Фізособа/);
-assert.throws(() => checkTtn({ ...BASE, money: { kind: 'cod', sum: 30000 } }, today), /не меншою/);
+assert.throws(() => checkTtn({ ...BASE, money: { kind: 'ctrl', sum: 30000 } }, today), /не меншою/);
+assert.throws(() => checkTtn({ ...BASE, money: { kind: 'cod', sum: 24990 } }, today), /Накладений платіж вимкнено/, 'накладений платіж — лише «Контроль оплати» або «Не беремо»');
 assert.throws(() => checkTtn({ ...BASE, recipient: { ...BASE.recipient, last: 'Shevchenko' } }, today), /українськими/);
 assert.throws(() => checkTtn({ ...BASE, recipient: { ...BASE.recipient, kind: 'org', edrpou: '123' } }, today), /ЄДРПОУ/);
 assert.throws(() => checkTtn({ ...BASE, date: '2020-01-01' }, today), /минулому/);
@@ -117,7 +118,7 @@ const price = await req('POST', '/api/npttn/price', BASE, A);
 assert.equal(price.cost, 412);
 assert.equal(price.estimated, '2026-12-24');
 
-// ---------- створення: фізособа, відділення, 2 місця, накладений платіж ----------
+// ---------- створення: фізособа, відділення, 2 місця, контроль оплати ----------
 np.length = 0;
 const r1 = await req('POST', '/api/npttn/create', { ...BASE, nonce: 'n-1', order_ref: '184523' }, A);
 assert.equal(r1.ttn, '20450000000100');
@@ -127,7 +128,8 @@ assert.equal(save1.SeatsAmount, '2');
 assert.equal(save1.Weight, '38');
 assert.equal(save1.OptionsSeat.length, 2);
 assert.equal(save1.OptionsSeat[1].weight, '12');
-assert.deepEqual(save1.BackwardDeliveryData, [{ PayerType: 'Recipient', CargoType: 'Money', RedeliveryString: '24990' }]);
+assert.equal(save1.AfterpaymentOnGoodsCost, '24990');
+assert.equal(save1.BackwardDeliveryData, undefined, 'грошового переказу НП немає');
 assert.equal(save1.InfoRegClientBarcodes, '184523');
 assert.equal(save1.RecipientAddress, 'WH-25');
 assert.equal(np.find((x) => x.modelName === 'Counterparty' && x.calledMethod === 'save').methodProperties.CounterpartyType, 'PrivatePerson');

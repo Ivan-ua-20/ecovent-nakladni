@@ -66,7 +66,8 @@ export async function renderTtnForm(el, { v = {}, submit, onDone, banner = '', o
     cargo: v.cargo?.type || 'Parcel',
     seats: (v.cargo?.seats?.length ? v.cargo.seats : [{ weight: '', length: '', width: '', height: '' }]).map((x) => ({ ...x })),
     payer: v.pay?.payer || last.payer || 'Recipient', method: v.pay?.method || last.method || 'Cash', third: v.pay?.third || null,
-    money: v.money?.kind || 'none', codPayer: v.money?.payer || 'Recipient',
+    // накладений платіж вимкнено: ТТН, скопійована зі старої з накладеним платежем, — з контролем оплати
+    money: v.money?.kind === 'cod' ? 'ctrl' : (v.money?.kind || 'none'),
     price: null, nonce: nonceOf(), busy: false,
   };
   const rv = v.recipient || {};
@@ -150,11 +151,9 @@ export async function renderTtnForm(el, { v = {}, submit, onDone, banner = '', o
       <div class="small muted" style="margin:6px 0 4px">Гроші за товар при отриманні</div>
       <div class="tt-chips" data-seg="money">
         <button type="button" class="tt-chip" data-v="none"><b>Не беремо</b><span class="small muted">товар уже оплачено</span></button>
-        <button type="button" class="tt-chip" data-v="cod"><b>Накладений платіж</b><span class="small muted">грошовий переказ НП</span></button>
         <button type="button" class="tt-chip" data-v="ctrl"><b>Контроль оплати</b><span class="small muted">гроші на рахунок, потрібен договір</span></button></div>
       <div class="grid2" data-box="money">
         <label class="f"><span data-moneyl>Сума, грн *</span><input name="sum" inputmode="decimal" value="${esc(v.money?.sum || '')}"></label>
-        <label class="f" data-box="codPayer"><span>Комісію за переказ платить</span><select name="codPayer"><option value="Recipient">Отримувач</option><option value="Sender" ${st.codPayer === 'Sender' ? 'selected' : ''}>Відправник</option></select></label>
       </div>
     </section>
 
@@ -232,7 +231,6 @@ export async function renderTtnForm(el, { v = {}, submit, onDone, banner = '', o
   wireSeg('money');
   f.cargo.onchange = () => { st.cargo = f.cargo.value; draw(); };
   f.third.onchange = () => { st.third = st.snd?.third.find((x) => x.ref === f.third.value) || null; };
-  f.codPayer.onchange = () => { st.codPayer = f.codPayer.value; };
   f.addEventListener('input', (e) => { if (!e.target.closest('[data-ac]') && !e.target.closest('#ttSeats')) { st.price = null; drawSide(); } });
 
   // ---------- місця ----------
@@ -254,7 +252,7 @@ export async function renderTtnForm(el, { v = {}, submit, onDone, banner = '', o
     to: { type: st.to, city: st.city, warehouse: st.to === 'doors' ? null : st.wh, street: st.to === 'doors' ? st.street : null, house: f.house.value.trim(), flat: f.flat.value.trim() },
     cargo: { type: st.cargo, description: f.description.value.trim(), declared: f.declared.value.trim(), seats: st.seats.map((x) => ({ weight: x.weight, length: x.length, width: x.width, height: x.height })) },
     pay: { payer: st.payer, method: st.payer === 'ThirdPerson' ? 'NonCash' : st.method, third: st.payer === 'ThirdPerson' ? st.third || st.snd?.third.find((x) => x.ref === f.third.value) || null : null },
-    money: { kind: st.money, sum: f.sum.value.trim(), payer: st.codPayer },
+    money: { kind: st.money, sum: f.sum.value.trim() },
     order_ref: f.order_ref.value.trim(), note: f.note.value.trim(), remember: f.remember.checked,
   });
   // Перевірки до відправки (сервер перевіряє те саме).
@@ -292,7 +290,7 @@ export async function renderTtnForm(el, { v = {}, submit, onDone, banner = '', o
     if (st.payer === 'Recipient' && st.rec === 'person' && st.method === 'NonCash') bad('Фізособа не може платити безготівкою');
     if (st.payer === 'ThirdPerson' && !b.pay.third) bad('Оберіть третю особу');
     if (st.money !== 'none') {
-      if (!(nm(b.money.sum) > 0)) bad(st.money === 'cod' ? 'Вкажіть суму накладеного платежу' : 'Вкажіть суму контролю оплати');
+      if (!(nm(b.money.sum) > 0)) bad('Вкажіть суму контролю оплати');
       else if (nm(b.money.sum) > nm(b.cargo.declared)) bad('Оголошена вартість має бути не меншою за суму при отриманні');
       else ok('Оголошена вартість не менша за суму при отриманні');
     }
@@ -313,7 +311,7 @@ export async function renderTtnForm(el, { v = {}, submit, onDone, banner = '', o
       <dt>Кому</dt><dd>${esc(who.trim() || '—')}</dd><dt>Куди</dt><dd>${esc(where)}</dd>
       <dt>Місць / вага</dt><dd>${st.seats.length} · ${tw} кг</dd>
       <dt>Доставку платить</dt><dd>${esc(PAYERS[st.payer])}, ${st.payer === 'ThirdPerson' || st.method === 'NonCash' ? 'безготівка' : 'готівка'}</dd>
-      <dt>При отриманні</dt><dd>${st.money === 'none' ? '—' : `${st.money === 'cod' ? 'Накладений платіж' : 'Контроль оплати'} ${money(nm(b.money.sum))} грн`}</dd>`;
+      <dt>При отриманні</dt><dd>${st.money === 'none' ? '—' : `Контроль оплати ${money(nm(b.money.sum))} грн`}</dd>`;
     const ch = checks();
     $('#ttChecks', el).innerHTML = ch.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('');
     $('#ttGo', el).disabled = st.busy || ch.some((x) => x[0] === 'bad');
@@ -334,8 +332,8 @@ export async function renderTtnForm(el, { v = {}, submit, onDone, banner = '', o
       : l.weight ? `<span class="badge">до ${l.weight} кг на місце</span>` : '';
     $('#ttSvc', el).textContent = SERVICE[svc()] + (st.to === 'postomat' ? ' (поштомат)' : '');
     box('third').hidden = st.payer !== 'ThirdPerson'; box('noncash').hidden = !(st.method === 'NonCash' || st.payer === 'ThirdPerson');
-    box('money').hidden = st.money === 'none'; box('codPayer').hidden = st.money !== 'cod';
-    $('[data-moneyl]', el).textContent = st.money === 'ctrl' ? 'Сума контролю оплати, грн *' : 'Сума накладеного платежу, грн *';
+    box('money').hidden = st.money === 'none';
+    $('[data-moneyl]', el).textContent = 'Сума контролю оплати, грн *';
     st.price = null;
     drawSide();
   }
