@@ -127,9 +127,12 @@ export function checkTtn(b, today = kyivDay()) {
   if (payer === 'Recipient' && kind === 'person' && method === 'NonCash') throw fail(400, 'Фізособа не може платити за доставку безготівкою — оберіть «Готівка» або іншого платника.');
 
   const mn = b.money || {};
-  const moneyKind = ['cod', 'ctrl'].includes(mn.kind) ? mn.kind : 'none';
+  // Гроші за товар при отриманні — лише «Контроль оплати» (на рахунок) або «Не беремо». Накладений платіж (грошовий переказ НП)
+  // власник вимкнув 31.12.2026: такі ТТН не створюємо.
+  if (mn.kind === 'cod') throw fail(400, 'Накладений платіж вимкнено. Оберіть «Контроль оплати» (гроші на рахунок) або «Не беремо».');
+  const moneyKind = mn.kind === 'ctrl' ? 'ctrl' : 'none';
   const sum = moneyKind === 'none' ? 0 : Math.round(num(mn.sum) * 100) / 100;
-  if (moneyKind !== 'none' && !(sum > 0)) throw fail(400, moneyKind === 'cod' ? 'Вкажіть суму накладеного платежу.' : 'Вкажіть суму контролю оплати.');
+  if (moneyKind !== 'none' && !(sum > 0)) throw fail(400, 'Вкажіть суму контролю оплати.');
   if (sum > declared) throw fail(400, 'Оголошена вартість має бути не меншою за суму, яку платять при отриманні.');
   const money = { kind: moneyKind, sum, payer: mn.payer === 'Sender' ? 'Sender' : 'Recipient' };
 

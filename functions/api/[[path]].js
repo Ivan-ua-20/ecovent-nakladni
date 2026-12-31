@@ -29776,9 +29776,10 @@ function checkTtn(b, today3 = kyivDay()) {
   }
   if (payer === "Recipient" && kind === "person" && method === "NonCash") throw fail(400, "\u0424\u0456\u0437\u043E\u0441\u043E\u0431\u0430 \u043D\u0435 \u043C\u043E\u0436\u0435 \u043F\u043B\u0430\u0442\u0438\u0442\u0438 \u0437\u0430 \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0443 \u0431\u0435\u0437\u0433\u043E\u0442\u0456\u0432\u043A\u043E\u044E \u2014 \u043E\u0431\u0435\u0440\u0456\u0442\u044C \xAB\u0413\u043E\u0442\u0456\u0432\u043A\u0430\xBB \u0430\u0431\u043E \u0456\u043D\u0448\u043E\u0433\u043E \u043F\u043B\u0430\u0442\u043D\u0438\u043A\u0430.");
   const mn = b.money || {};
-  const moneyKind = ["cod", "ctrl"].includes(mn.kind) ? mn.kind : "none";
+  if (mn.kind === "cod") throw fail(400, "\u041D\u0430\u043A\u043B\u0430\u0434\u0435\u043D\u0438\u0439 \u043F\u043B\u0430\u0442\u0456\u0436 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E. \u041E\u0431\u0435\u0440\u0456\u0442\u044C \xAB\u041A\u043E\u043D\u0442\u0440\u043E\u043B\u044C \u043E\u043F\u043B\u0430\u0442\u0438\xBB (\u0433\u0440\u043E\u0448\u0456 \u043D\u0430 \u0440\u0430\u0445\u0443\u043D\u043E\u043A) \u0430\u0431\u043E \xAB\u041D\u0435 \u0431\u0435\u0440\u0435\u043C\u043E\xBB.");
+  const moneyKind = mn.kind === "ctrl" ? "ctrl" : "none";
   const sum = moneyKind === "none" ? 0 : Math.round(num7(mn.sum) * 100) / 100;
-  if (moneyKind !== "none" && !(sum > 0)) throw fail(400, moneyKind === "cod" ? "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0441\u0443\u043C\u0443 \u043D\u0430\u043A\u043B\u0430\u0434\u0435\u043D\u043E\u0433\u043E \u043F\u043B\u0430\u0442\u0435\u0436\u0443." : "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0441\u0443\u043C\u0443 \u043A\u043E\u043D\u0442\u0440\u043E\u043B\u044E \u043E\u043F\u043B\u0430\u0442\u0438.");
+  if (moneyKind !== "none" && !(sum > 0)) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0441\u0443\u043C\u0443 \u043A\u043E\u043D\u0442\u0440\u043E\u043B\u044E \u043E\u043F\u043B\u0430\u0442\u0438.");
   if (sum > declared) throw fail(400, "\u041E\u0433\u043E\u043B\u043E\u0448\u0435\u043D\u0430 \u0432\u0430\u0440\u0442\u0456\u0441\u0442\u044C \u043C\u0430\u0454 \u0431\u0443\u0442\u0438 \u043D\u0435 \u043C\u0435\u043D\u0448\u043E\u044E \u0437\u0430 \u0441\u0443\u043C\u0443, \u044F\u043A\u0443 \u043F\u043B\u0430\u0442\u044F\u0442\u044C \u043F\u0440\u0438 \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043D\u0456.");
   const money5 = { kind: moneyKind, sum, payer: mn.payer === "Sender" ? "Sender" : "Recipient" };
   return {
@@ -31299,7 +31300,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "0fbf6501f621" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "1504c277c1da" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
