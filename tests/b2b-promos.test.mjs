@@ -116,6 +116,41 @@ assert.deepEqual([a[11][2], a[21]], [false, [8200, 8200, false]], 'зупине�
 list = (await req('GET', '/api/b2b/promos')).promos;
 assert.equal(list.find((p) => p.id === bf.id).status, 'stopped');
 assert.match(await errOf(() => req('PUT', `/api/b2b/promos/${bf.id}`, body)), /зупинено/);
+
+// ---------- відновлення й продовження: лише дата «по», решта — як була ----------
+{
+  const ext = (id, d, h) => call('POST', `/api/b2b/promos/${id}/extend`, { date_to: d }, h);
+  const rules = () => db.all(`SELECT level, ref_id, margin, margin_wh, sale_price, margin_set FROM b2b_margin_rules WHERE promo_id = ? ORDER BY id`, [bf.id]);
+  const snap = () => db.all(`SELECT product_id, rrp FROM b2b_promo_rrp WHERE promo_id = ? ORDER BY product_id`, [bf.id]);
+  const was = [await rules(), await snap()];
+  assert.equal((await ext(bf.id, shift(2), A)).status, 403, 'партнер — ні');
+  assert.match((await ext(bf.id, '')).j.error, /нову дату/);
+  assert.match((await ext(bf.id, shift(-1))).j.error, /минула/);
+  // зупинена → діє знову, за тими самими цінами (РРЦ на старт, а не поточна 8000)
+  await req('POST', `/api/b2b/promos/${bf.id}/extend`, { date_to: shift(1) });
+  assert.deepEqual((await prices(A))[11], [7500, 7500, true], 'відновлено');
+  assert.deepEqual([await rules(), await snap()], was, 'позиції й РРЦ не змінились');
+  let g = await req('GET', `/api/b2b/promos/${bf.id}`);
+  assert.deepEqual([g.status, g.date_to, g.stopped_at], ['active', shift(1), '']);
+  assert.match((await ext(bf.id, shift(1))).j.error, /й так діє/);
+  // минула: закінчилась учора → до сьогодні включно
+  await db.run(`UPDATE b2b_promos SET date_from = ?, date_to = ? WHERE id = ?`, [shift(-9), shift(-1), bf.id]);
+  await db.run(`UPDATE b2b_margin_rules SET date_from = ?, date_to = ? WHERE promo_id = ?`, [shift(-9), shift(-1), bf.id]);
+  assert.equal((await req('GET', `/api/b2b/promos/${bf.id}`)).status, 'past');
+  assert.equal((await prices(A))[11][2], false, 'минула — не діє');
+  await req('POST', `/api/b2b/promos/${bf.id}/extend`, { date_to: today });
+  assert.deepEqual((await prices(A))[11], [7500, 7500, true], 'останній день — включно');
+  assert.ok((await req('GET', '/api/b2b/p/promos', null, A)).promos.some((p) => p.id === bf.id), 'партнер знову бачить акцію');
+  // перетин з іншою акцією — не можна; для інших партнерів — можна
+  const o = await req('POST', '/api/b2b/promos', { name: 'Січнева', date_from: shift(4), date_to: shift(6), partners: [pb.id], items: [{ level: 'product', ref_id: 11, margin: 30 }] });
+  assert.match((await ext(bf.id, shift(5))).j.error, /«Товар 11»: перетинається з акцією «Січнева»/);
+  assert.equal((await ext(bf.id, shift(3))).status, 200);
+  await db.run(`UPDATE b2b_promos SET partners = ? WHERE id = ?`, [JSON.stringify([pa.id]), bf.id]);
+  assert.equal((await ext(bf.id, shift(5))).status, 200, 'інші партнери — не перетин');
+  await db.run(`UPDATE b2b_promos SET partners = '' WHERE id = ?`, [bf.id]);
+  await req('DELETE', `/api/b2b/promos/${o.id}`);
+  await req('POST', `/api/b2b/promos/${bf.id}/stop`);
+}
 await req('DELETE', `/api/b2b/promos/${next.id}`);
 assert.equal((await req('GET', '/api/b2b/promos')).promos.length, 1);
 assert.equal((await call('GET', '/api/b2b/promos', null, A)).status, 403, 'партнер — ні');
@@ -173,6 +208,7 @@ console.log('OK — B2B «Акції»: позиції, однаковий % д�
   assert.equal((await req('GET', `/api/b2b/promos/${dr.id}`)).status, 'draft');
   // запуск: відсотки від РРЦ на зараз (ціну підняли до 12000 → 9000 × 0,85 = 7650 = 36,25% від 12000)
   await db.run(`UPDATE b2b_catalog SET rrp = 12000 WHERE product_id = 11`);
+  assert.match(await errOf(() => req('POST', `/api/b2b/promos/${dr.id}/extend`, { date_to: shift(60) })), /чернетка/);
   await req('POST', `/api/b2b/promos/${dr.id}/launch`, {});
   assert.match(await errOf(() => req('POST', `/api/b2b/promos/${dr.id}/launch`, {})), /вже запущено/);
   assert.equal((await req('GET', `/api/b2b/promos/${dr.id}`)).status, 'planned');

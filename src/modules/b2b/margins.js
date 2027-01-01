@@ -330,7 +330,7 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
   app.put('/api/b2b/promos/:id{[0-9]+}', async (c) => {
     need(c, 'b2b.admin');
     const p = await promoOf(c.req.param('id'));
-    if (p.stopped_at) throw fail(400, 'Акцію зупинено — створіть нову («Повторити»).');
+    if (p.stopped_at) throw fail(400, 'Акцію зупинено — відновіть її («Відновити») або створіть нову («Повторити»).');
     const f = await promoFields(await c.req.json().catch(() => ({})), p.id);
     f.draft = p.draft ? 1 : 0;
     await savePromo(c, p.id, f);
@@ -362,6 +362,39 @@ export function mountB2bMargins(app, { db, brandNames, partnerPrice, myPartner, 
       [`UPDATE b2b_promos SET stopped_at = ?, updated_by = ? WHERE id = ?`, [nowIso(), userName(c), p.id]],
     ]);
     return c.json({ ok: true });
+  });
+  // Продовжити: нова дата «по» (включно, до 23:59 за Києвом) для чинної, минулої чи зупиненої акції. Товари, відсотки,
+  // акційні ціни й зафіксовані на старті РРЦ не змінюються. Минула чи зупинена знову діє одразу.
+  app.post('/api/b2b/promos/:id{[0-9]+}/extend', async (c) => {
+    need(c, 'b2b.admin');
+    const p = await promoOf(c.req.param('id'));
+    const to = day((await c.req.json().catch(() => ({}))).date_to);
+    const t = kyivDay();
+    const dm = (d) => d.split('-').reverse().join('.');
+    if (p.draft) throw fail(400, 'Це чернетка — змініть дати в самій акції й запустіть її.');
+    if (!to) throw fail(400, 'Вкажіть нову дату «по».');
+    if (to < t) throw fail(400, 'Дата «по» вже минула — вкажіть сьогоднішню або пізнішу.');
+    if (to < p.date_from) throw fail(400, `Дата «по» раніша за початок акції (${dm(p.date_from)}).`);
+    if (!p.stopped_at && to <= p.date_to) throw fail(400, `Акція й так діє до ${dm(p.date_to)} — вкажіть пізнішу дату.`);
+    // перетин з іншими акціями на ті самі позиції для тих самих партнерів (від сьогодні; що було раніше — вже історія)
+    const from = p.date_from > t ? p.date_from : t;
+    const mine = parseIds(p.partners);
+    const others = await db.all(`SELECT r.name, r.date_from, r.date_to, r.partners, r.level, r.ref_id FROM b2b_margin_rules m
+      JOIN b2b_margin_rules r ON r.level = m.level AND r.ref_id = m.ref_id AND COALESCE(r.promo_id, 0) != m.promo_id
+      WHERE m.promo_id = ? AND r.deleted_at = '' AND (r.date_from != '' OR r.date_to != '') AND (r.date_from = '' OR r.date_from <= ?) AND (r.date_to = '' OR r.date_to >= ?)`, [p.id, to, from]);
+    const hit = others.find((r) => { const th = parseIds(r.partners); return !mine.length || !th.length || mine.some((x) => th.includes(x)); });
+    if (hit) {
+      const nm = hit.level === 'product' ? (await db.get(`SELECT name FROM b2b_catalog WHERE product_id = ?`, [hit.ref_id]))?.name
+        : (hit.level === 'brand' ? await brandNames() : await catNames()).get(hit.ref_id);
+      throw fail(400, `«${nm || `#${hit.ref_id}`}»: перетинається з акцією${hit.name ? ` «${hit.name}»` : ''} ${dm(hit.date_from)}–${dm(hit.date_to)} — вкажіть ранішу дату або змініть ту акцію.`);
+    }
+    const now = nowIso();
+    await db.batch([
+      [`UPDATE b2b_margin_rules SET date_to = ?, updated_by = ?, updated_at = ? WHERE promo_id = ?`, [to, userName(c), now, p.id]],
+      [`UPDATE b2b_promos SET date_to = ?, stopped_at = '', updated_by = ?, updated_at = ? WHERE id = ?`, [to, userName(c), now, p.id]],
+    ]);
+    await snapshot(await promoOf(p.id)); // лише товари, яких ще немає у знімку РРЦ
+    return c.json({ ok: true, id: p.id, date_to: to });
   });
   app.delete('/api/b2b/promos/:id{[0-9]+}', async (c) => {
     need(c, 'b2b.admin');

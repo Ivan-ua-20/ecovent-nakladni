@@ -436,6 +436,34 @@ async function promoModal(promo, { copy = false } = {}) {
   });
 }
 
+// «Продовжити»: нова дата «по» для чинної, минулої чи зупиненої акції; решта не змінюється.
+function extendModal(p, today) {
+  return new Promise((resolve) => {
+    const back = p.status !== 'active';
+    const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+    const min = p.status === 'active' ? plus(p.date_to, 1) : today > p.date_from ? today : p.date_from;
+    const md = modal(`${back ? 'Відновити' : 'Продовжити'}: ${p.name}`, `<div class="form-stack">
+        <div class="small muted">${p.status === 'stopped' ? 'Акцію зупинено' : p.status === 'past' ? `Акція закінчилась ${dDay(p.date_to)}` : `Акція діє до ${dDay(p.date_to)}`} · ${p.all ? 'усім партнерам' : esc(p.partner_names.join(', '))} · ${promoWhat(p)}</div>
+        <label class="f" style="max-width:260px"><span>Діє по (включно, до 23:59)</span><input type="date" data-to min="${min}" value="${plus(min, 6)}"></label>
+        <div class="small muted">Товари, відсотки${p.fix_rrp ? ', акційні ціни й зафіксовані РРЦ' : ' й акційні ціни'} лишаються як були. ${back && p.date_from <= today ? 'Акція почне діяти одразу.' : ''}</div></div>`,
+    { footer: `<button class="btn" data-close>Скасувати</button><button class="btn primary" data-ok>${back ? 'Відновити акцію' : 'Продовжити акцію'}</button>` });
+    let done = false;
+    new MutationObserver((_, o) => { if (!document.contains(md.el)) { o.disconnect(); if (!done) resolve(false); } }).observe(document.body, { childList: true });
+    const ok = $('[data-ok]', md.el);
+    ok.onclick = async () => {
+      const to = $('[data-to]', md.el).value;
+      if (!to) { toast('Вкажіть дату «по»', true); return; }
+      ok.disabled = true;
+      try {
+        await api('POST', `/api/b2b/promos/${p.id}/extend`, { date_to: to });
+        done = true; md.close();
+        toast(`Акція діє до ${dDay(to)}, 23:59`);
+        resolve(true);
+      } catch (er) { toast(er.message, true); ok.disabled = false; }
+    };
+  });
+}
+
 // Картки акцій. partner — лише акції цього партнера (у картці партнера), без кнопок керування.
 async function promosBlock(box, { partner = null, ro = false } = {}) {
   const { promos, today } = await api('GET', `/api/b2b/promos${partner ? `?partner=${partner.id}` : ''}`);
@@ -444,6 +472,7 @@ async function promosBlock(box, { partner = null, ro = false } = {}) {
       <div><div class="btn-row" style="align-items:center;flex-wrap:wrap"><b>${esc(p.name)}</b> ${promoBadge(p, today)}</div>
         <div class="small muted">${dDay(p.date_from)} – ${dDay(p.date_to)} · ${p.all ? 'усім партнерам' : esc(p.partner_names.join(', '))} · ${promoWhat(p)}${p.fix_rrp ? '' : ' · від поточної РРЦ'}</div></div>
       ${partner ? '' : `<div class="btn-row">${['past', 'stopped'].includes(p.status) ? `<button type="button" class="btn sm" data-pv="${p.id}">Переглянути</button>` : `<button type="button" class="btn sm" data-po="${p.id}" ${ro ? 'disabled' : ''}>Відкрити</button>`}
+        ${['active', 'past', 'stopped'].includes(p.status) ? `<button type="button" class="btn sm" data-pe="${p.id}" title="${p.status === 'active' ? 'Змінити лише дату закінчення' : 'Знову запустити цю акцію до нової дати'}" ${ro ? 'disabled' : ''}>${p.status === 'active' ? 'Продовжити' : 'Відновити'}</button>` : ''}
         <button type="button" class="btn sm" data-pc="${p.id}" title="Повторити з новими датами" ${ro ? 'disabled' : ''}>Повторити</button>
         ${p.status === 'draft' ? `<button type="button" class="btn sm primary" data-pl="${p.id}" ${ro ? 'disabled' : ''}>▶ Запустити</button>` : ''}
         ${p.status === 'active' ? `<button type="button" class="btn sm" data-ps="${p.id}" ${ro ? 'disabled' : ''}>Зупинити</button>` : ''}
@@ -453,6 +482,7 @@ async function promosBlock(box, { partner = null, ro = false } = {}) {
   const redraw = () => promosBlock(box, { partner, ro });
   $$('[data-po]', box).forEach((b) => (b.onclick = async () => { if (await open(b.dataset.po)) redraw(); }));
   $$('[data-pv]', box).forEach((b) => (b.onclick = async () => { if (await open(b.dataset.pv)) redraw(); }));
+  $$('[data-pe]', box).forEach((b) => (b.onclick = async () => { if (await extendModal(promos.find((x) => String(x.id) === b.dataset.pe), today)) redraw(); }));
   $$('[data-pc]', box).forEach((b) => (b.onclick = async () => { if (await open(b.dataset.pc, true)) redraw(); }));
   $$('[data-pl]', box).forEach((b) => (b.onclick = async () => {
     const p = promos.find((x) => String(x.id) === b.dataset.pl);
@@ -462,7 +492,7 @@ async function promosBlock(box, { partner = null, ro = false } = {}) {
   }));
   $$('[data-ps]', box).forEach((b) => (b.onclick = async () => {
     const p = promos.find((x) => String(x.id) === b.dataset.ps);
-    if (!(await confirmDanger(`Зупинити акцію «${p.name}»?`, 'З сьогодні партнери знову купуватимуть за звичайною маржею. Акція лишиться в історії — її можна повторити.', 'Зупинити'))) return;
+    if (!(await confirmDanger(`Зупинити акцію «${p.name}»?`, 'З сьогодні партнери знову купуватимуть за звичайною маржею. Акція лишиться в історії — її можна відновити або повторити.', 'Зупинити'))) return;
     try { await api('POST', `/api/b2b/promos/${p.id}/stop`); toast('Акцію зупинено'); redraw(); } catch (er) { toast(er.message, true); }
   }));
   $$('[data-pd]', box).forEach((b) => (b.onclick = async () => {
