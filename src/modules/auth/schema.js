@@ -3,7 +3,7 @@
 
 export const schema = {
   name: 'auth',
-  version: 4,
+  version: 5,
   tables: [
   `CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -22,6 +22,12 @@ export const schema = {
   // Вихід користувача / чистка старих сесій — без перегляду всієї таблиці.
   `CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id)`,
   `CREATE INDEX IF NOT EXISTS sessions_created ON sessions (created_at)`,
+  // Лічильник невдалих входів (захист від підбору пароля): key — «l:логін» або «ip:адреса», at — початок проміжку.
+  `CREATE TABLE IF NOT EXISTS login_attempts (
+    key TEXT PRIMARY KEY,
+    n INTEGER NOT NULL DEFAULT 0,
+    at TEXT NOT NULL
+  )`,
   ],
   columns: [
     ['users', 'crm_logins', "TEXT DEFAULT ''"],

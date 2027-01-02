@@ -16,7 +16,7 @@ export async function onRequest(ctx) {
     ready = null;
     const detail = String(e?.message || e).replace(/\s+/g, ' ').slice(0, 200);
     console.error('pages-entry', detail);
-    return new Response(JSON.stringify({ error: 'Сервер тимчасово не відповідає. Спробуйте ще раз за хвилину.', detail }), {
+    return new Response(JSON.stringify({ error: 'Сервер тимчасово не відповідає. Спробуйте ще раз за хвилину.' }), {
       status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '5' },
     });
   }

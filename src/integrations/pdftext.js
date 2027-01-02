@@ -10,6 +10,7 @@ const W1252 = new Map([...Array(32)].map((_, i) => [dec1252.decode(new Uint8Arra
 const latin1 = (u8) => dec1252.decode(u8);
 const byteAt = (ch) => { const c = ch.charCodeAt(0); return c < 256 ? c : (W1252.get(c) ?? 63); };
 
+const MAX_INFLATE = 24 * 1024 * 1024; // «PDF-бомба»: маленький файл, що розпаковується в гігабайти
 async function inflate(u8) {
   // Читаємо частинами: «сміття» після кінця стиснених даних (буває в PDF) не ламає результат.
   const ds = new DecompressionStream('deflate');
@@ -25,6 +26,7 @@ async function inflate(u8) {
       if (done) break;
       chunks.push(value);
       n += value.length;
+      if (n > MAX_INFLATE) { r.cancel().catch(() => {}); break; }
     }
   } catch { /* кінець даних */ }
   const out = new Uint8Array(n);

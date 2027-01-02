@@ -72,7 +72,10 @@ export function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infi
       const u = c.get('user');
       await services.errlog?.log(err, { path: c.req.path, user: u?.name || u?.login || '' });
     }
-    return c.json({ error: err.message || String(err), ...(err.extra || {}) }, err.status || 500);
+    // Зрозумілі повідомлення (українською) показуємо; технічний текст (база, код) — лише в журналі помилок.
+    const msg = String(err.message || '');
+    const shown = err.status || /[а-яіїєґ]/i.test(msg) ? msg : 'Сталася помилка на сервері. Спробуйте ще раз; якщо повториться — повідомте адміністратора (деталі — у «Журналі помилок»).';
+    return c.json({ error: shown || 'Помилка', ...(err.extra || {}) }, err.status || 500);
   });
 
   // ---------- Строк зберігання: модулі реєструють свою чистку, вона йде не частіше разу на годину ----------
@@ -114,6 +117,35 @@ export function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infi
   // Публічні входи модулів для інших модулів.
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared, sleepFn };
+
+  // Зіпсоване тіло запиту — це помилка запиту (400), а не збій сервера: інакше будь-хто без входу засмічував би журнал
+  // помилок, базу й Telegram адміністраторів.
+  app.use('/api/*', async (c, next) => {
+    const json = c.req.json.bind(c.req);
+    c.req.json = async () => {
+      let b = null;
+      try { b = await json(); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+      if (b === null || b === undefined) throw Object.assign(new Error('Некоректні дані запиту. Оновіть сторінку й спробуйте ще раз.'), { status: 400 });
+      return b;
+    };
+    return next();
+  });
+
+  // Заголовки безпеки для відповідей API (public/_headers діє лише на статику). Файли, які хтось завантажив (HTML, SVG),
+  // браузер відкриє «в пісочниці»: скрипт усередині не виконається. PDF — без пісочниці, інакше браузер його не покаже.
+  app.use('/api/*', async (c, next) => {
+    await next();
+    const type = (c.res.headers.get('content-type') || '').toLowerCase();
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('X-Frame-Options', 'DENY');
+    c.header('Referrer-Policy', 'same-origin');
+    c.header('Strict-Transport-Security', 'max-age=31536000');
+    if (!c.res.headers.has('cache-control')) c.header('Cache-Control', 'private, no-store');
+    if (type.split(';')[0].trim() !== 'application/pdf' && !c.res.headers.has('content-security-policy')) {
+      // /api/n/… — наша сторінка-перехід на новину: пісочниця зламала б перехід, скриптів там немає.
+      c.header('Content-Security-Policy', `default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'${c.req.path.startsWith('/api/n/') ? '' : '; sandbox'}`);
+    }
+  });
 
   // Порядок важливий: auth першим (його маршрути входу не потребують сесії, а далі стоїть перевірка входу).
   mountAuth(app, ctx);

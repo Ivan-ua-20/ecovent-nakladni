@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts # сторонні пакети не запускають свій код під час встановлення
       - name: Тести
         run: |
           # Помилка тесту — ще й анотацією (видно у підсумку запуску без завантаження журналу).
@@ -43,13 +43,15 @@ jobs:
         run: npm run build
       - name: Закомітити зібраний файл (pull request)
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          HEAD_REF: ${{ github.head_ref }} # через змінну: назва гілки не виконається як команда
         run: |
           if ! git diff --quiet -- functions/; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add functions/
             git commit -m "Збірка functions/api/[[path]].js"
-            git push origin HEAD:${{ github.head_ref }}
+            git push origin "HEAD:$HEAD_REF"
           fi
       # Автозлиття: PR зливається сам, щойно всі тести пройшли (цей крок іде лише після них) — Cloudflare одразу викладає main.
       # Вмикає власник: Settings → Secrets and variables → Actions → вкладка Variables → New repository variable

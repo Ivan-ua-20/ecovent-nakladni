@@ -345,7 +345,7 @@ export function createEprPages(ctx) {
       try { await api(src ? 'PUT' : 'POST', `/api/epr/accounts/${a.id}/points${src ? `/${encodeURIComponent(src.id)}` : ''}`, body); m.close(); toast('Точку збережено'); done(); } catch (er) { toast(er.message, true); btn.disabled = false; }
     };
     if ($('#epDel', m.el)) $('#epDel', m.el).onclick = async () => {
-      if (!(await confirmDanger('Прибрати точку зі списку?', `${pointAddr(src)}. Уже створені ТТН не зміняться.`, 'Прибрати'))) return;
+      if (!(await confirmDanger('Прибрати точку зі списку?', `${esc(pointAddr(src))}. Уже створені ТТН не зміняться.`, 'Прибрати'))) return;
       try { await api('DELETE', `/api/epr/accounts/${a.id}/points/${encodeURIComponent(src.id)}`); m.close(); toast('Точку прибрано'); done(); } catch (er) { toast(er.message, true); }
     };
   }

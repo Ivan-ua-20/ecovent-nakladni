@@ -4,6 +4,8 @@
 import { fail, need, nowIso, userName, parseTpl, hash, kyivDay, loadSettings } from '../../core/common.js';
 import { getOrder, getProducts, diagnose, getStatuses, call, phpSerialize, phpUrlencode, getOrderCodesByStatus, getOrdersBatch, lpcrmBusy } from '../../integrations/lpcrm.js';
 import { findReceiptByRef, findReceiptForOrder, hasCheckbox } from '../../integrations/checkbox.js';
+import { can } from '../../core/auth.js';
+import { FOP_REQUISITES } from '../../core/requisites.js';
 import { normalizeOrder, applyEdits } from './normalize.js';
 import { DEMO_ORDER } from './demo.js';
 
@@ -478,9 +480,24 @@ export function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {}, 
 
   app.post('/api/invoice/:orderId/versions', async (c) => {
     const orderId = c.req.param('orderId');
+    need(c, 'docs.view');
     const b = await c.req.json();
     if (!b.snapshot?.order) return c.json({ error: 'Немає даних накладної' }, 400);
-    await addVersion(orderId, b.snapshot, b.reason || 'Збережено', userName(c));
+    const reason = String(b.reason || 'Збережено').slice(0, 200);
+    // «Перегляд» лише друкує: версію збираємо на сервері, а не беремо з браузера — інакше в історію можна покласти підроблену накладну.
+    if (!can(c.get('user'), 'docs.edit')) {
+      await addVersion(orderId, await buildInvoice(orderId), reason, userName(c));
+      return c.json({ ok: true });
+    }
+    // Реквізити, підпис і печатка — завжди з довідника (хто не має права їх змінювати, не змінить і через версію).
+    const snap = b.snapshot;
+    if (snap.fop && !can(c.get('user'), 'requisites')) {
+      const f = snap.fop.id ? await db.get(`SELECT * FROM fops WHERE id = ?`, [snap.fop.id]) : null;
+      if (!f) throw fail(400, 'ФОП накладної не знайдено. Оновіть сторінку.');
+      for (const k of ['short_name', ...FOP_REQUISITES]) if (k in snap.fop) snap.fop[k] = f[k];
+    }
+    if (JSON.stringify(snap).length > 1_500_000) throw fail(400, 'Накладна завелика для збереження.');
+    await addVersion(orderId, snap, reason, userName(c));
     return c.json({ ok: true });
   });
 

@@ -103,7 +103,7 @@ async function viewUsers() {
           </div>
           ${users.some((x) => x.access && String(x.id) !== String(u?.id)) ? `<label class="small muted" style="margin-top:6px">Скопіювати доступ з: <select id="uCopy" style="max-width:240px"><option value="">—</option>${users.filter((x) => x.access && String(x.id) !== String(u?.id)).map((x) => `<option value="${x.id}">${esc(x.name || x.login)}</option>`).join('')}</select></label>` : ''}
         </div>
-        <label class="f"><span>${isNew ? 'Пароль (від 6 символів)' : 'Новий пароль (залиште порожнім, щоб не міняти)'}</span><input name="password" type="text" autocomplete="new-password" ${isNew ? 'required' : ''}></label>
+        <label class="f"><span>${isNew ? 'Пароль (від 8 символів)' : 'Новий пароль (залиште порожнім, щоб не міняти)'}</span><input name="password" type="text" autocomplete="new-password" ${isNew ? 'required' : ''}></label>
         ${!isNew && !owner && String(u.id) !== String(me.id) ? `<label class="check"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> Активний (може входити)</label>` : ''}
       </form>`, { footer: `${!isNew && !owner && String(u.id) !== String(me.id) ? '<button class="btn danger" id="uDel" style="margin-right:auto">Видалити</button>' : ''}<button class="btn" data-close>Скасувати</button><button class="btn primary" id="uSave">Зберегти</button>` });
     const uf = $('#uF', m.el);

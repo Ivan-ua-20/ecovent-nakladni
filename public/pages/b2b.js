@@ -164,7 +164,7 @@ export function createB2bPages(ctx = {}) {
       if (k === 'margin') return bulkMarginForm(ids.length, (body) => bulk({ action: 'margin', ...body }, 'Маржа'));
       if (k === 'del') {
         const list = chosen();
-        if (!(await confirmDanger(`Видалити партнерів: ${list.length}?`, `${list.map((r) => r.name).join(', ')}. Їхні користувачі втратять доступ, бренди й маржа видаляться; замовлення лишаться в архіві.`, `Видалити ${list.length}`))) return;
+        if (!(await confirmDanger(`Видалити партнерів: ${list.length}?`, `${esc(list.map((r) => r.name).join(', '))}. Їхні користувачі втратять доступ, бренди й маржа видаляться; замовлення лишаться в архіві.`, `Видалити ${list.length}`))) return;
         const fails = [];
         for (const r of list) { try { await api('DELETE', `/api/b2b/partners/${r.id}`); } catch (e) { fails.push(`${r.name}: ${e.message}`); } }
         toast(`Видалено: ${list.length - fails.length} з ${list.length}`, fails.length > 0);
@@ -1827,7 +1827,7 @@ export function createB2bPages(ctx = {}) {
       if (src) {
         const short = rows.filter((r) => r.qty > Math.max(0, leftOf(r.product_id) ?? 0)).map((r) => `${r.name} × ${r.qty - Math.max(0, leftOf(r.product_id) ?? 0)}`);
         if (short.length) {
-          if (!(await confirmDanger(`Додати в закупівлю ${sup()?.number || ''}?`, `Бракує в закупівлі: ${short.join(', ')}. Товар буде додано в закупівлю${/Очікує рахунок|Чернетка/.test(sup()?.status_name || '') ? '' : ' — рахунок доведеться переробити (запит у «Фінансові питання»)'}.`, 'Додати й зберегти'))) return;
+          if (!(await confirmDanger(`Додати в закупівлю ${sup()?.number || ''}?`, `Бракує в закупівлі: ${esc(short.join(', '))}. Товар буде додано в закупівлю${/Очікує рахунок|Чернетка/.test(sup()?.status_name || '') ? '' : ' — рахунок доведеться переробити (запит у «Фінансові питання»)'}.`, 'Додати й зберегти'))) return;
           addToSupply = true;
         }
       }

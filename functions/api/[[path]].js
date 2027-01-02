@@ -1,5 +1,33 @@
 // ЗГЕНЕРОВАНО: npm run build (src/pages-entry.js). Не редагуйте вручну.
 
+// node_modules/hono/dist/http-exception.js
+var HTTPException = class extends Error {
+  res;
+  status;
+  /**
+  * Creates an instance of `HTTPException`.
+  * @param status - HTTP status code for the exception. Defaults to 500.
+  * @param options - Additional options for the exception.
+  */
+  constructor(status = 500, options) {
+    super(options?.message, { cause: options?.cause });
+    this.res = options?.res;
+    this.status = status;
+  }
+  /**
+  * Returns the response object associated with the exception.
+  * If a response object is not provided, a new response is created with the error message and status code.
+  * @returns The response object.
+  */
+  getResponse() {
+    if (this.res) return new Response(this.res.body, {
+      status: this.status,
+      headers: this.res.headers
+    });
+    return new Response(this.message, { status: this.status });
+  }
+};
+
 // node_modules/hono/dist/request/constants.js
 var GET_MATCH_RESULT = /* @__PURE__ */ Symbol();
 
@@ -53,7 +81,7 @@ var handleParsingAllValues = (form, key2, value) => {
   else form[key2] = [value];
 };
 var handleParsingNestedValues = (form, key2, value, state) => {
-  if (/(?:^|\.)__proto__\./.test(key2)) return;
+  if (/(?:^|\.)(?:__proto__|constructor\.prototype)\./.test(key2)) return;
   let nestedForm = form;
   const keys = key2.split(".", 34);
   if (keys.length > 33) throwNestingLimitExceeded();
@@ -78,8 +106,8 @@ var splitPath = (path) => {
   if (paths[0] === "") paths.shift();
   return paths;
 };
-var splitRoutingPath = (routePath) => {
-  const { groups, path } = extractGroupsFromPath(routePath);
+var splitRoutingPath = (routePath2) => {
+  const { groups, path } = extractGroupsFromPath(routePath2);
   const paths = splitPath(path);
   return replaceGroupMarks(paths, groups);
 };
@@ -112,14 +140,18 @@ var getPattern = (label, next) => {
   if (match2) {
     const cacheKey = `${label}#${next}`;
     if (!patternCache[cacheKey]) {
-      if (match2[2]) patternCache[cacheKey] = next && next[0] !== ":" && next[0] !== "*" ? [
+      if (match2[2]) patternCache[cacheKey] = next === "" ? [
         cacheKey,
         match2[1],
-        new RegExp(`^${match2[2]}(?=/${next})`)
+        new RegExp(`^(?:${match2[2]})(?=/$)`)
+      ] : next && next[0] !== ":" && next[0] !== "*" ? [
+        cacheKey,
+        match2[1],
+        new RegExp(`^(?:${match2[2]})(?=/${next})`)
       ] : [
         label,
         match2[1],
-        new RegExp(`^${match2[2]}$`)
+        new RegExp(`^(?:${match2[2]})$`)
       ];
       else patternCache[cacheKey] = [
         label,
@@ -144,10 +176,10 @@ var tryDecode = (str7, decoder) => {
     });
   }
 };
-var tryDecodeURI = (str7) => tryDecode(str7, decodeURI);
+var decodeURIWithPreservedPercent = (value) => decodeURI(value.includes("%25") ? value.replace(/%25/g, "%2525") : value);
 var getPath = (request) => {
   const url = request.url;
-  const start = url.indexOf("/", url.indexOf(":") + 4);
+  const start = url.charCodeAt(0) === 47 ? 0 : url.indexOf("/", url.indexOf(":") + 4);
   let i = start;
   for (; i < url.length; i++) {
     const charCode = url.charCodeAt(i);
@@ -156,7 +188,13 @@ var getPath = (request) => {
       const hashIndex = url.indexOf("#", i);
       const end = queryIndex === -1 ? hashIndex === -1 ? void 0 : hashIndex : hashIndex === -1 ? queryIndex : Math.min(queryIndex, hashIndex);
       const path = url.slice(start, end);
-      return tryDecodeURI(path.includes("%25") ? path.replace(/%25/g, "%2525") : path);
+      const decoded = tryDecode(path, decodeURIWithPreservedPercent);
+      if (/%(?![0-9A-Fa-f]{2})/.test(path)) {
+        const rewritten = new URL("http://localhost");
+        rewritten.pathname = decoded.replace(/[\\\t\n\r]/g, encodeURIComponent);
+        if (tryDecode(rewritten.pathname, decodeURIWithPreservedPercent) !== decoded) return tryDecode(path.replace(/%(?![0-9A-Fa-f]{2})/g, "%25"), decodeURIWithPreservedPercent);
+      }
+      return decoded;
     } else if (charCode === 63 || charCode === 35) break;
   }
   return url.slice(start, i);
@@ -197,17 +235,22 @@ var _getQueryParam = (url, key2, multiple) => {
   const hashIndex = url.indexOf("#", 8);
   if (hashIndex !== -1) url = url.slice(0, hashIndex);
   let encoded;
-  if (!multiple && key2 && key2.indexOf("%") === -1 && key2.indexOf("+") === -1) {
-    let keyIndex2 = url.indexOf("?", 8);
+  if (!multiple && key2 && !/[%+&=]/.test(key2)) {
+    const queryIndex = url.indexOf("?", 8);
+    let keyIndex2 = queryIndex;
     if (keyIndex2 === -1) return;
     if (!url.startsWith(key2, keyIndex2 + 1)) keyIndex2 = url.indexOf(`&${key2}`, keyIndex2 + 1);
     while (keyIndex2 !== -1) {
       const trailingKeyCode = url.charCodeAt(keyIndex2 + key2.length + 1);
-      if (trailingKeyCode === 61) {
-        const valueIndex = keyIndex2 + key2.length + 2;
-        const endIndex = url.indexOf("&", valueIndex);
-        return _decodeURI(url.slice(valueIndex, endIndex === -1 ? void 0 : endIndex));
-      } else if (trailingKeyCode == 38 || isNaN(trailingKeyCode)) return "";
+      if (trailingKeyCode === 61 || trailingKeyCode === 38 || isNaN(trailingKeyCode)) {
+        if (keyIndex2 > queryIndex && /(?:^|&)[^=&]*[%+]/.test(url.slice(queryIndex + 1, keyIndex2))) break;
+        if (trailingKeyCode === 61) {
+          const valueIndex = keyIndex2 + key2.length + 2;
+          const endIndex = url.indexOf("&", valueIndex);
+          return _decodeURI(url.slice(valueIndex, endIndex === -1 ? void 0 : endIndex));
+        }
+        return "";
+      }
       keyIndex2 = url.indexOf(`&${key2}`, keyIndex2 + 1);
     }
     encoded = /[%+]/.test(url);
@@ -740,7 +783,7 @@ var Context = class {
   * ```
   */
   header = (name, value, options) => {
-    if (this.finalized) this.#res = createResponseInstance(this.#res.body, this.#res);
+    if (this.finalized && !this.#res.bodyUsed) this.#res = createResponseInstance(this.#res.body, this.#res);
     const headers = this.#res ? this.#res.headers : this.#preparedHeaders ??= new Headers();
     if (value === void 0) headers.delete(name);
     else if (options?.append) headers.append(name, value);
@@ -952,6 +995,10 @@ var compose = (middleware, onError, onNotFound) => {
   };
 };
 
+// node_modules/hono/dist/helper/route/index.js
+var matchedRoutes = (c) => c.req[GET_MATCH_RESULT][0].map(([[, route]]) => route);
+var routePath = (c, index) => matchedRoutes(c).at(index ?? c.req.routeIndex)?.path ?? "";
+
 // node_modules/hono/dist/router.js
 var METHODS = [
   "get",
@@ -968,6 +1015,61 @@ var UnsupportedPathError = class extends Error {
 
 // node_modules/hono/dist/utils/constants.js
 var COMPOSED_HANDLER = "__COMPOSED_HANDLER";
+
+// node_modules/hono/dist/utils/mount.js
+var countTrailingSlashes = (path) => {
+  let index = path.length;
+  while (index > 0 && path.charCodeAt(index - 1) === 47) index--;
+  return path.length - index;
+};
+var getPathPrefixLength = (c, pathPrefix, routePath2) => {
+  if (!/[:*]/.test(pathPrefix)) return pathPrefix.length;
+  const path = c.req.path;
+  const matchResult = c.req[GET_MATCH_RESULT];
+  const paramNames = /* @__PURE__ */ new Set();
+  let length = 0;
+  for (const part of splitRoutingPath(pathPrefix)) {
+    if (part[0] === ":" && part.endsWith("}?")) throw new Error(`mount(): Optional regular expression parameters are not supported in "${routePath2}".`);
+    const pattern = getPattern(part);
+    if (pattern && pattern !== "*") {
+      const name = pattern[1];
+      if (paramNames.has(name)) throw new Error(`mount(): Duplicate path parameter "${name}" in "${routePath2}".`);
+      paramNames.add(name);
+    }
+    if (pattern && pattern !== "*" && pattern[2] !== true) {
+      const value = matchResult.length === 2 ? matchResult[1][matchResult[0][c.req.routeIndex][1][pattern[1]]] : matchResult[0][c.req.routeIndex][1][pattern[1]];
+      length += value.length + 1;
+    } else if (pattern || part.endsWith("*")) {
+      const end = path.indexOf("/", length + 1);
+      length = end === -1 ? path.length : end;
+    } else length += part.length + 1;
+  }
+  return length;
+};
+var createMountedRequest = (c, pathPrefix, routePath2) => {
+  if (/[^/]\*$/.test(routePath2)) throw new Error(`mount(): Wildcard must follow "/" in "${routePath2}".`);
+  const prefixLength = getPathPrefixLength(c, pathPrefix, routePath2);
+  const path = c.req.path.slice(prefixLength) || "/";
+  if (prefixLength > c.req.path.length || path[0] !== "/" || /\/(?:\.|%2e){1,2}(?:\/|$)/i.test(path)) throw new HTTPException(400, { message: "Invalid mounted path" });
+  const rawUrl = c.req.raw.url;
+  if (/^[^/?#]*\/\/[^/?#\\]*[?#\\]/.test(rawUrl)) throw new HTTPException(400, { message: "Invalid mounted path" });
+  const rawPathEnd = rawUrl.search(/[?#]/);
+  const rawTrailingSlashes = countTrailingSlashes(rawPathEnd === -1 ? rawUrl : rawUrl.slice(0, rawPathEnd));
+  if (rawTrailingSlashes > 1 && countTrailingSlashes(c.req.path) === rawTrailingSlashes - 1) throw new HTTPException(400, { message: "Invalid mounted path" });
+  const url = new URL(rawUrl);
+  url.pathname = path.replace(/[\\\t\n\r]/g, encodeURIComponent);
+  if (path.includes("%")) {
+    let decoded;
+    try {
+      decoded = decodeURI(path);
+    } catch {
+    }
+    if (decoded === void 0) {
+      if (tryDecode(url.pathname, (value) => decodeURI(value.replace(/%25/g, "%2525"))) !== path) throw new HTTPException(400, { message: "Invalid mounted path" });
+    }
+  }
+  return new Request(url, c.req.raw);
+};
 
 // node_modules/hono/dist/hono-base.js
 var notFoundHandler = (c) => {
@@ -1145,6 +1247,8 @@ var Hono = class Hono2 {
   * @param {Function} applicationHandler - other Request Handler
   * @param {MountOptions} [options] - options of `.mount()`
   * @returns {Hono} mounted Hono instance
+  * @throws {Error} If automatic request rewriting encounters duplicate path parameter names or an optional regular expression parameter.
+  * @throws {HTTPException} With status 400 if automatic request rewriting cannot safely preserve the routed path.
   *
   * @example
   * ```ts
@@ -1190,21 +1294,16 @@ var Hono = class Hono2 {
       }
       return [c.env, executionContext];
     };
-    replaceRequest ||= (() => {
-      const mergedPath = mergePath(this._basePath, path);
-      const pathPrefixLength = mergedPath === "/" ? 0 : mergedPath.length;
-      return (request) => {
-        const url = new URL(request.url);
-        url.pathname = this.getPath(request).slice(pathPrefixLength) || "/";
-        return new Request(url, request);
-      };
-    })();
+    const defaultReplaceRequest = (c) => {
+      const mountedRoutePath = routePath(c);
+      return createMountedRequest(c, mountedRoutePath.replace(/\/?\*$/, ""), mountedRoutePath);
+    };
     const handler = async (c, next) => {
-      const res = await applicationHandler(replaceRequest(c.req.raw), ...getOptions(c));
+      const res = await applicationHandler(replaceRequest ? replaceRequest(c.req.raw) : defaultReplaceRequest(c), ...getOptions(c));
       if (res) return res;
       await next();
     };
-    this.#addRoute("ALL", mergePath(path, "*"), handler);
+    this.#addRoute("ALL", /(?:^|\/)\*$/.test(path) ? path : mergePath(path, "*"), handler);
     return this;
   }
   #addRoute(method, path, handler, baseRoutePath) {
@@ -1223,7 +1322,13 @@ var Hono = class Hono2 {
     throw err2;
   }
   #dispatch(request, executionCtx, env, method) {
-    if (method === "HEAD") return (async () => new Response(null, await this.#dispatch(request, executionCtx, env, "GET")))();
+    if (method === "HEAD") return (async () => {
+      const res = await this.#dispatch(request, executionCtx, env, "GET");
+      const headRes = new Response(null, res);
+      res.body?.cancel().catch(() => {
+      });
+      return headRes;
+    })();
     const path = this.getPath(request, { env });
     const matchResult = this.router.match(method, path);
     const c = new Context(request, {
@@ -1332,14 +1437,15 @@ function match(method, path) {
 
 // node_modules/hono/dist/router/reg-exp-router/node.js
 var LABEL_REG_EXP_STR = "[^/]+";
-var TAIL_WILDCARD_REG_EXP_STR = "(?:|/.*)";
+var ONLY_WILDCARD_REG_EXP_STR = "[^]*";
+var TAIL_WILDCARD_REG_EXP_STR = "(?:|/[^]*)";
 var PATH_ERROR = /* @__PURE__ */ Symbol();
 var regExpMetaChars = /* @__PURE__ */ new Set(".\\+*[^]$()");
 function compareKey(a, b) {
   if (a.length === 1) return b.length === 1 ? a < b ? -1 : 1 : -1;
   if (b.length === 1) return 1;
-  if (a === ".*" || a === "(?:|/.*)") return b === "(?:|/.*)" ? -1 : 1;
-  else if (b === ".*" || b === "(?:|/.*)") return -1;
+  if (a === "[^]*" || a === "(?:|/[^]*)") return b === "[^]*" ? -1 : 1;
+  else if (b === "[^]*" || b === "(?:|/[^]*)") return -1;
   if (a === "[^/]+") return 1;
   else if (b === "[^/]+") return -1;
   return a.length === b.length ? a < b ? -1 : 1 : b.length - a.length;
@@ -1348,14 +1454,14 @@ var Node = class Node2 {
   #index;
   #varIndex;
   #children = createNullObject();
-  insert(tokens2, index, paramMap, context, isStatic) {
+  insert(tokens2, index, paramMap, context, keys) {
     let node = this;
     for (let i = 0, len = tokens2.length; i < len; i++) {
       const token = tokens2[i];
       const pattern = token.length === 1 ? token === "*" ? i === len - 1 ? [
         "",
         "",
-        ".*"
+        ONLY_WILDCARD_REG_EXP_STR
       ] : [
         "",
         "",
@@ -1370,15 +1476,16 @@ var Node = class Node2 {
         const name = pattern[1];
         let regexpStr = pattern[2] || "[^/]+";
         if (name && pattern[2]) {
-          if (regexpStr === ".*") throw PATH_ERROR;
+          if (new RegExp(regexpStr).test("")) throw PATH_ERROR;
           regexpStr = regexpStr.replace(/^\((?!\?:)(?=[^)]+\)$)/, "(?:");
           if (/\((?!\?:)/.test(regexpStr)) throw PATH_ERROR;
           if (regexpStr.length === 1 && regExpMetaChars.has(regexpStr)) throw PATH_ERROR;
         }
+        keys.push(regexpStr);
         nextNode = node.#children[regexpStr];
         if (!nextNode) {
-          if (regexpStr !== ".*" && regexpStr !== "(?:|/.*)") {
-            for (const k in node.#children) if ((regexpStr.length > 1 || k.length > 1) && k !== ".*" && k !== "(?:|/.*)") throw PATH_ERROR;
+          if (regexpStr !== "[^]*" && regexpStr !== "(?:|/[^]*)") {
+            for (const k in node.#children) if ((regexpStr.length > 1 || k.length > 1) && k !== "[^]*" && k !== "(?:|/[^]*)") throw PATH_ERROR;
           }
           nextNode = node.#children[regexpStr] = new Node2();
         }
@@ -1387,16 +1494,17 @@ var Node = class Node2 {
           paramMap.push([name, nextNode.#varIndex]);
         }
       } else {
+        keys.push(token);
         nextNode = node.#children[token];
         if (!nextNode) {
-          for (const k in node.#children) if (k.length > 1 && k !== ".*" && k !== "(?:|/.*)") throw PATH_ERROR;
+          for (const k in node.#children) if (k.length > 1 && k !== "[^]*" && k !== "(?:|/[^]*)") throw PATH_ERROR;
           nextNode = node.#children[token] = new Node2();
         }
       }
       node = nextNode;
     }
     if (node.#index !== void 0) throw PATH_ERROR;
-    node.#index = isStatic ? -1 : index;
+    node.#index = index;
   }
   buildRegExpStr() {
     const strList = Object.keys(this.#children).sort(compareKey).map((k) => {
@@ -1418,8 +1526,14 @@ var Trie = class {
   #index = 0;
   paths = createNullObject();
   insert(path, isStatic) {
+    const keys = [];
     if (isStatic) {
-      this.#root.insert(path.split(""), 0, [], this.#context, true);
+      this.#root.insert(path.split(""), -1, [], this.#context, keys);
+      this.paths[path] = [
+        -1,
+        [],
+        keys
+      ];
       return;
     }
     const paramAssoc = [];
@@ -1427,7 +1541,7 @@ var Trie = class {
     let markedPath = path;
     for (let i = 0; ; ) {
       let replaced = false;
-      markedPath = markedPath.replace(/\{[^}]+\}/g, (m) => {
+      markedPath = markedPath.replace(/\{(?:\{[\d,]+\}|[^}])+\}/g, (m) => {
         const mark = `@\\${i}`;
         groups[i] = [mark, m];
         i++;
@@ -1436,7 +1550,7 @@ var Trie = class {
       });
       if (!replaced) break;
     }
-    const tokens2 = markedPath.match(/(?::[^\/]+)|(?:\/\*$)|./g) || [];
+    const tokens2 = markedPath.match(/(?::[^\/]+)|(?:\/\*$)|./gs) || [];
     for (let i = groups.length - 1; i >= 0; i--) {
       const [mark] = groups[i];
       for (let j = tokens2.length - 1; j >= 0; j--) if (tokens2[j].indexOf(mark) !== -1) {
@@ -1444,8 +1558,12 @@ var Trie = class {
         break;
       }
     }
-    this.#root.insert(tokens2, this.#index, paramAssoc, this.#context, false);
-    this.paths[path] = [this.#index++, paramAssoc];
+    this.#root.insert(tokens2, this.#index, paramAssoc, this.#context, keys);
+    this.paths[path] = [
+      this.#index++,
+      paramAssoc,
+      keys
+    ];
   }
   buildRegExp() {
     let regexp = this.#root.buildRegExpStr();
@@ -1477,21 +1595,21 @@ var Trie = class {
 };
 
 // node_modules/hono/dist/router/reg-exp-router/router.js
-var wildcardRegExpCache = createNullObject();
-function buildWildcardRegExp(path) {
-  return wildcardRegExpCache[path] ??= new RegExp(`^${path.replace(/\/:[^/{}]+(?:\{\[\^\/]\+})?(?=[/{]|$)|\/?\*$|([.\\+*[^\]$()?{}|])/g, (match2, metaChar) => metaChar ? `\\${metaChar}` : match2 === "/*" ? TAIL_WILDCARD_REG_EXP_STR : match2 === "*" ? ".*" : `/:${LABEL_REG_EXP_STR}`)}$`);
+function endsWithWildcard(keys) {
+  const tail = keys[keys.length - 1];
+  return tail === "[^]*" || tail === "(?:|/[^]*)";
 }
-function findMiddleware(middleware, path) {
-  for (const k of Object.keys(middleware).sort((a, b) => b.length - a.length)) if (buildWildcardRegExp(k).test(path)) return [...middleware[k]];
+function covers(wildcard, target) {
+  const last = wildcard.length - 1;
+  for (let i = 0; i < last; i++) if (wildcard[i] !== target[i]) return false;
+  return wildcard[last] === "[^]*" || target.length === last || target[last] === "/";
 }
 var RegExpRouter = class {
   name = "RegExpRouter";
-  #middleware;
-  #routes;
+  #handlers;
   #tries;
   constructor() {
-    this.#middleware = { ["ALL"]: createNullObject() };
-    this.#routes = { ["ALL"]: createNullObject() };
+    this.#handlers = { ["ALL"]: [] };
     this.#tries = { ["ALL"]: new Trie() };
   }
   #insertPath(method, path) {
@@ -1502,65 +1620,53 @@ var RegExpRouter = class {
     }
   }
   add(method, path, handler) {
-    const middleware = this.#middleware;
-    const routes = this.#routes;
-    if (!middleware) throw new Error(MESSAGE_MATCHER_IS_ALREADY_BUILT);
-    if (!middleware[method]) {
-      this.#tries[method] = new Trie();
-      for (const handlerMap of [middleware, routes]) {
-        handlerMap[method] = createNullObject();
-        for (const p in handlerMap["ALL"]) {
-          handlerMap[method][p] = [...handlerMap["ALL"][p]];
-          this.#insertPath(method, p);
-        }
-      }
+    const handlers = this.#handlers;
+    if (!handlers) throw new Error(MESSAGE_MATCHER_IS_ALREADY_BUILT);
+    const tries = this.#tries;
+    if (!handlers[method]) {
+      tries[method] = new Trie();
+      handlers[method] = [...handlers["ALL"]];
+      for (const p in tries["ALL"].paths) this.#insertPath(method, p);
     }
     if (path === "/*") path = "*";
-    const methods = method === "ALL" ? Object.keys(middleware) : [method];
-    if (/\*$/.test(path)) {
-      const re = buildWildcardRegExp(path);
-      for (const m of methods) if (!middleware[m][path]) {
-        this.#insertPath(m, path);
-        middleware[m][path] = findMiddleware(middleware[m], path) || findMiddleware(middleware["ALL"], path) || [];
-      }
-      for (const handlerMap of [middleware, routes]) for (const m of methods) for (const p in handlerMap[m]) re.test(p) && handlerMap[m][p].push([handler, path]);
-      return;
-    }
+    const methods = method === "ALL" ? Object.keys(handlers) : [method];
     const paths = checkOptionalParameter(path) || [path];
     for (const path2 of paths) for (const m of methods) {
-      if (!routes[m][path2]) {
-        this.#insertPath(m, path2);
-        routes[m][path2] = findMiddleware(middleware[m], path2) || findMiddleware(middleware["ALL"], path2) || [];
-      }
-      routes[m][path2].push([handler, path2]);
+      if (!tries[m].paths[path2]) this.#insertPath(m, path2);
+      handlers[m].push([handler, path2]);
     }
   }
   match = match;
   buildAllMatchers() {
     const matchers = createNullObject();
-    for (const method of Object.keys(this.#routes)) matchers[method] = this.#buildMatcher(method);
-    this.#middleware = this.#routes = this.#tries = void 0;
-    wildcardRegExpCache = createNullObject();
+    for (const method of Object.keys(this.#handlers)) matchers[method] = this.#buildMatcher(method);
+    this.#handlers = this.#tries = void 0;
     return matchers;
   }
   #buildMatcher(method) {
-    const middleware = this.#middleware[method];
-    const routes = this.#routes[method];
+    const handlers = this.#handlers[method];
     const trie = this.#tries[method];
     const staticMap = createNullObject();
     const handlerData = [];
     const [regexp, indexReplacementMap, paramReplacementMap] = trie.buildRegExp();
-    for (const r of [middleware, routes]) for (const path in r) {
-      const handlers = r[path];
-      const pathData = trie.paths[path];
-      if (!pathData) {
-        staticMap[path] = [handlers.map(([h11]) => [h11, createNullObject()]), emptyParam];
-        continue;
-      }
-      handlerData[pathData[0]] = handlers.map(([h11, handlerPath]) => [h11, trie.paths[handlerPath][1].reduceRight((map, [key2], i) => {
-        map[key2] = paramReplacementMap[pathData[1][i][1]];
+    const own = createNullObject();
+    const entries = handlers.map(([h11, p], i) => {
+      (own[p] ??= []).push(i);
+      return [h11, trie.paths[p][1].reduceRight((map, [key2, varIndex]) => {
+        map[key2] = paramReplacementMap[varIndex];
         return map;
-      }, createNullObject())]);
+      }, createNullObject())];
+    });
+    const wildcards = Object.keys(own).filter((p) => endsWithWildcard(trie.paths[p][2]));
+    for (const path in trie.paths) {
+      const [index, , keys] = trie.paths[path];
+      const indexes = [...own[path]];
+      for (const p of wildcards) if (p !== path && covers(trie.paths[p][2], keys)) indexes.push(...own[p]);
+      const data = indexes.sort((a, b) => a - b).map((i) => entries[i]);
+      if (index === -1) {
+        const last = Math.max(-1, ...data.flatMap(([, map]) => Object.values(map)));
+        staticMap[path] = [data, last === -1 ? emptyParam : path.match(regexp).slice(0, last + 1)];
+      } else handlerData[index] = data;
     }
     return [
       regexp,
@@ -1644,11 +1750,13 @@ var Node3 = class Node4 {
       curNode = child;
       if (isParam) possibleKeys.add(pattern[1]);
     }
-    curNode.#methods.push({ [method]: {
+    const methodMap = createNullObject();
+    methodMap[method] = {
       handler,
       possibleKeys: [...possibleKeys],
       score: ++order
-    } });
+    };
+    curNode.#methods.push(methodMap);
   }
   #pushHandlerSets(handlerSets, node, method, nodeParams, params) {
     for (let i = 0, len = node.#methods.length; i < len; i++) {
@@ -1692,7 +1800,7 @@ var Node3 = class Node4 {
           if (typeof pattern === "string") {
             if (pattern === "*" || part.startsWith(pattern.slice(0, -1))) {
               this.#pushHandlerSets(handlerSets, child, method, node.#params);
-              if (pattern === "*") {
+              if (pattern === "*" && part !== "") {
                 child.#params = params;
                 tempNodes.push(child);
               }
@@ -1713,7 +1821,7 @@ var Node3 = class Node4 {
             const restPathString = path.slice(partOffsets[i]);
             const m = matcher.exec(restPathString);
             if (m) {
-              params[name] = m[0];
+              if (!Object.hasOwn(params, name)) params[name] = m[0];
               this.#pushHandlerSets(handlerSets, child, method, node.#params, params);
               if (m[0].length === restPathString.length && child.#children["*"]) this.#pushHandlerSets(handlerSets, child.#children["*"], method, node.#params, params);
               for (const _ in child.#children) {
@@ -1726,7 +1834,7 @@ var Node3 = class Node4 {
             }
           }
           if (matcher === true || matcher.test(part)) {
-            params[name] = part;
+            if (!Object.hasOwn(params, name)) params[name] = part;
             if (isLast) {
               this.#pushHandlerSets(handlerSets, child, method, params, node.#params);
               if (child.#children["*"]) this.#pushHandlerSets(handlerSets, child.#children["*"], method, params, node.#params);
@@ -1886,6 +1994,16 @@ async function verifyPassword(password, stored) {
   for (let i = 0; i < Math.min(h11.length, hashHex.length); i++) diff |= h11.charCodeAt(i) ^ hashHex.charCodeAt(i);
   return diff === 0;
 }
+var fakeVerify = (password) => derive(String(password || ""), new Uint8Array(16), ITER).then(() => false);
+var MIN_PASSWORD = 8;
+function passwordProblem(password, login = "") {
+  const p = String(password || "");
+  if (p.length < MIN_PASSWORD) return `\u041F\u0430\u0440\u043E\u043B\u044C \u2014 \u043D\u0435 \u043C\u0435\u043D\u0448\u0435 ${MIN_PASSWORD} \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.`;
+  if (p.length > 200) return "\u041F\u0430\u0440\u043E\u043B\u044C \u0437\u0430\u0434\u043E\u0432\u0433\u0438\u0439 \u2014 \u0434\u043E 200 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.";
+  if (login && p.toLowerCase() === String(login).toLowerCase()) return "\u041F\u0430\u0440\u043E\u043B\u044C \u043D\u0435 \u043C\u043E\u0436\u0435 \u0437\u0431\u0456\u0433\u0430\u0442\u0438\u0441\u044F \u0437 \u043B\u043E\u0433\u0456\u043D\u043E\u043C.";
+  if (/^(.)\1+$/.test(p) || ["12345678", "123456789", "1234567890", "password", "qwertyui", "qwerty123", "87654321"].includes(p.toLowerCase())) return "\u0417\u0430\u043D\u0430\u0434\u0442\u043E \u043F\u0440\u043E\u0441\u0442\u0438\u0439 \u043F\u0430\u0440\u043E\u043B\u044C \u2014 \u0439\u043E\u0433\u043E \u043B\u0435\u0433\u043A\u043E \u043F\u0456\u0434\u0456\u0431\u0440\u0430\u0442\u0438.";
+  return "";
+}
 var publicUser = (u) => u ? {
   id: u.id,
   login: u.login,
@@ -1980,7 +2098,7 @@ var parse = (cookie, name) => {
     const cookieName = trimCookieWhitespace(pairStr.substring(0, valueStartPos));
     if (name && name !== cookieName || !relaxedCookieNameRegEx.test(cookieName) || cookieName in parsedCookie) continue;
     let cookieValue = trimCookieWhitespace(pairStr.substring(valueStartPos + 1));
-    if (cookieValue.startsWith('"') && cookieValue.endsWith('"')) cookieValue = cookieValue.slice(1, -1);
+    if (cookieValue.length >= 2 && cookieValue.startsWith('"') && cookieValue.endsWith('"')) cookieValue = cookieValue.slice(1, -1);
     if (validCookieValueRegEx.test(cookieValue)) {
       parsedCookie[cookieName] = tryDecodeURIComponent(cookieValue);
       if (name) break;
@@ -1991,8 +2109,8 @@ var parse = (cookie, name) => {
 var _serialize = (name, value, opt = {}) => {
   if (!validCookieNameRegEx.test(name)) throw new Error("Invalid cookie name");
   let cookie = `${name}=${value}`;
-  if (name.startsWith("__Secure-") && !opt.secure) throw new Error("__Secure- Cookie must have Secure attributes");
-  if (name.startsWith("__Host-")) {
+  if (/^__secure-/i.test(name) && !opt.secure) throw new Error("__Secure- Cookie must have Secure attributes");
+  if (/^__host-/i.test(name)) {
     if (!opt.secure) throw new Error("__Host- Cookie must have Secure attributes");
     if (opt.path !== "/") throw new Error('__Host- Cookie must have Path attributes with "/"');
     if (opt.domain) throw new Error("__Host- Cookie must not have Domain attributes");
@@ -2109,7 +2227,7 @@ var WRITE_BLOCKED = [
   "/api/inv-fops",
   "/api/edo"
 ];
-var WRITE_BLOCKED_RE = /\/(accounts|settings|[\w-]+-settings)(\/|$)/;
+var WRITE_BLOCKED_RE = /\/(accounts|settings|[\w-]+-settings)(\/|$)|^\/api\/b2b\/partners\/[^/]+\/(api-keys|users)(\/|$)/;
 var writeBlocked = (path) => {
   const p = String(path || "").split("?")[0];
   return under(p, WRITE_BLOCKED) || WRITE_BLOCKED_RE.test(p);
@@ -2129,7 +2247,15 @@ function cleanPath(raw2, query, write = false) {
   let p = String(raw2 || "").trim().replace(/^https?:\/\/[^/]+/i, "");
   if (!p.startsWith("/")) p = `/${p}`;
   if (!p.startsWith("/api/")) p = `/api${p}`;
-  const [path, qs = ""] = p.split("?");
+  const cut = p.indexOf("?");
+  const qs = cut < 0 ? "" : p.slice(cut + 1);
+  let path = cut < 0 ? p : p.slice(0, cut);
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    throw fail(400, "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 \u0448\u043B\u044F\u0445.");
+  }
+  if (/[%#?]/.test(path)) throw fail(400, "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 \u0448\u043B\u044F\u0445.");
   if (/(^|\/)\.\.?(\/|$)/.test(path) || /[\\\s]/.test(path)) throw fail(400, "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 \u0448\u043B\u044F\u0445.");
   if (isBlocked(path) || isBlocked(`${path}/`)) {
     throw fail(403, `\u041C\u0430\u0440\u0448\u0440\u0443\u0442 ${path} \u0447\u0435\u0440\u0435\u0437 MCP \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439.`);
@@ -2142,7 +2268,8 @@ function cleanPath(raw2, query, write = false) {
     for (const [k, v] of Object.entries(query)) if (v !== void 0 && v !== null && v !== "") sp.set(k, String(v));
   }
   const s5 = sp.toString();
-  return s5 ? `${path}?${s5}` : path;
+  const safe = encodeURI(path);
+  return s5 ? `${safe}?${s5}` : safe;
 }
 var TOOLS = [
   {
@@ -2392,20 +2519,49 @@ function mountMcp(app, { db }) {
 function mountAuth(app, { db, runCleanup, onCleanup }) {
   onCleanup(() => db.run(`DELETE FROM sessions WHERE created_at < ?`, [new Date(Date.now() - 90 * 864e5).toISOString()]));
   const COOKIE = "nk_sid";
+  const sidHash = async (token) => `h:${[...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const sidKeys = async (token) => /^[0-9a-f]{64}$/.test(token || "") ? [await sidHash(token), token] : null;
   async function sessionUser(c) {
     const token = getCookie(c, COOKIE);
-    if (!token) return null;
+    const keys = await sidKeys(token);
+    if (!keys) return null;
     const u = await db.get(
-      `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND u.active = 1`,
-      [token]
+      `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token IN (?, ?) AND s.created_at > ? AND u.active = 1`,
+      [...keys, new Date(Date.now() - 90 * 864e5).toISOString()]
     );
     return u || null;
   }
   async function startSession(c, user) {
     const token = randomToken();
-    await db.run(`INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)`, [token, user.id, nowIso()]);
+    await db.run(`INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)`, [await sidHash(token), user.id, nowIso()]);
     setCookie(c, COOKIE, token, { httpOnly: true, sameSite: "Lax", path: "/", maxAge: 90 * 86400, secure: new URL(c.req.url).protocol === "https:" });
   }
+  const dropOtherSessions = async (c, userId) => {
+    const keys = await sidKeys(getCookie(c, COOKIE)) || ["", ""];
+    await db.run(`DELETE FROM sessions WHERE user_id = ? AND token NOT IN (?, ?)`, [userId, ...keys]);
+  };
+  async function takeAttempt(key2, max, mins) {
+    const border = new Date(Date.now() - mins * 6e4).toISOString();
+    const r = await db.run(
+      `INSERT INTO login_attempts (key, n, at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET
+      n = CASE WHEN at < ? THEN 1 ELSE n + 1 END, at = CASE WHEN at < ? THEN excluded.at ELSE at END WHERE n < ? OR at < ?`,
+      [key2, nowIso(), border, border, max, border]
+    );
+    return r.changes > 0;
+  }
+  onCleanup(() => db.run(`DELETE FROM login_attempts WHERE at < ?`, [new Date(Date.now() - 864e5).toISOString()]));
+  app.use("/api/*", async (c, next) => {
+    const origin = c.req.header("origin");
+    if (origin && !["GET", "HEAD", "OPTIONS"].includes(c.req.method) && (getCookie(c, COOKIE) || c.req.path.startsWith("/api/auth/"))) {
+      let host = "";
+      try {
+        host = new URL(origin).host;
+      } catch {
+      }
+      if (host !== new URL(c.req.url).host) throw fail(403, "\u0417\u0430\u043F\u0438\u0442 \u043D\u0430\u0434\u0456\u0439\u0448\u043E\u0432 \u0437 \u0456\u043D\u0448\u043E\u0433\u043E \u0441\u0430\u0439\u0442\u0443. \u0412\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 \u043F\u043E\u0440\u0442\u0430\u043B \u0456 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0434\u0456\u044E.");
+    }
+    return next();
+  });
   app.get("/api/auth/state", async (c) => {
     const n = await db.get(`SELECT COUNT(*) AS n FROM users`);
     if (!n?.n) return c.json({ needsSetup: true, user: null });
@@ -2416,7 +2572,9 @@ function mountAuth(app, { db, runCleanup, onCleanup }) {
     if (n?.n) throw fail(400, "\u0412\u043B\u0430\u0441\u043D\u0438\u043A\u0430 \u0432\u0436\u0435 \u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043E.");
     const b = await c.req.json();
     const login = String(b.login || "").trim().toLowerCase();
-    if (!login || String(b.password || "").length < 6) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u043B\u043E\u0433\u0456\u043D \u0456 \u043F\u0430\u0440\u043E\u043B\u044C (\u043D\u0435 \u043C\u0435\u043D\u0448\u0435 6 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432).");
+    if (!login) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u043B\u043E\u0433\u0456\u043D \u0456 \u043F\u0430\u0440\u043E\u043B\u044C.");
+    const bad2 = passwordProblem(b.password, login);
+    if (bad2) throw fail(400, bad2);
     const r = await db.run(`INSERT INTO users (login, name, password_hash, role, active, created_at) VALUES (?, ?, ?, 'owner', 1, ?)`, [
       login,
       String(b.name || "").trim(),
@@ -2429,26 +2587,26 @@ function mountAuth(app, { db, runCleanup, onCleanup }) {
   });
   app.post("/api/auth/login", async (c) => {
     const b = await c.req.json();
-    const user = await db.get(`SELECT * FROM users WHERE login = ?`, [String(b.login || "").trim().toLowerCase()]);
-    if (user?.locked_until && user.locked_until > nowIso()) {
-      const mins = Math.max(1, Math.ceil((new Date(user.locked_until) - Date.now()) / 6e4));
-      throw fail(429, `\u0417\u0430\u0431\u0430\u0433\u0430\u0442\u043E \u043D\u0435\u0432\u0434\u0430\u043B\u0438\u0445 \u0441\u043F\u0440\u043E\u0431. \u0421\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0447\u0435\u0440\u0435\u0437 ${mins} \u0445\u0432.`);
-    }
-    if (!user || !user.active || !await verifyPassword(String(b.password || ""), user.password_hash)) {
-      if (user) {
-        const n = (Number(user.failed_logins) || 0) + 1;
-        const lock = n >= 5 ? new Date(Date.now() + 5 * 6e4).toISOString() : "";
-        await db.run(`UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?`, [lock ? 0 : n, lock, user.id]);
-      }
-      throw fail(401, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u043B\u043E\u0433\u0456\u043D \u0430\u0431\u043E \u043F\u0430\u0440\u043E\u043B\u044C.");
-    }
-    if (user.failed_logins || user.locked_until) await db.run(`UPDATE users SET failed_logins = 0, locked_until = '' WHERE id = ?`, [user.id]);
+    const login = String(b.login || "").trim().toLowerCase().slice(0, 100);
+    const password = String(b.password || "").slice(0, 1e3);
+    const ip = String(c.req.header("cf-connecting-ip") || "").slice(0, 64);
+    const tooMany = (mins) => fail(429, `\u0417\u0430\u0431\u0430\u0433\u0430\u0442\u043E \u043D\u0435\u0432\u0434\u0430\u043B\u0438\u0445 \u0441\u043F\u0440\u043E\u0431. \u0421\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0447\u0435\u0440\u0435\u0437 ${mins} \u0445\u0432.`);
+    if (ip && !await takeAttempt(`ip:${ip}`, 30, 15)) throw tooMany(15);
+    if (!await takeAttempt(`l:${login}`, 5, 5)) throw tooMany(5);
+    const user = await db.get(`SELECT * FROM users WHERE login = ?`, [login]);
+    const ok = user ? await verifyPassword(password, user.password_hash) : await fakeVerify(password);
+    if (!ok || !user.active) throw fail(401, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u043B\u043E\u0433\u0456\u043D \u0430\u0431\u043E \u043F\u0430\u0440\u043E\u043B\u044C.");
+    await db.batch([
+      [`DELETE FROM login_attempts WHERE key = ?`, [`l:${login}`]],
+      [`UPDATE login_attempts SET n = MAX(n - 1, 0) WHERE key = ?`, [`ip:${ip}`]]
+    ]);
     await startSession(c, user);
     return c.json({ user: publicUser(user) });
   });
   app.post("/api/auth/logout", async (c) => {
     const token = getCookie(c, COOKIE);
-    if (token) await db.run(`DELETE FROM sessions WHERE token = ?`, [token]);
+    const keys = await sidKeys(token);
+    if (keys) await db.run(`DELETE FROM sessions WHERE token IN (?, ?)`, keys);
     deleteCookie(c, COOKIE, { path: "/" });
     return c.json({ ok: true });
   });
@@ -2476,8 +2634,10 @@ function mountAuth(app, { db, runCleanup, onCleanup }) {
     const b = await c.req.json();
     const me = c.get("user");
     if (!await verifyPassword(String(b.old || ""), me.password_hash)) throw fail(400, "\u041F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u043F\u0430\u0440\u043E\u043B\u044C \u043D\u0435\u0432\u0456\u0440\u043D\u0438\u0439.");
-    if (String(b.password || "").length < 6) throw fail(400, "\u041D\u043E\u0432\u0438\u0439 \u043F\u0430\u0440\u043E\u043B\u044C \u2014 \u043D\u0435 \u043C\u0435\u043D\u0448\u0435 6 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.");
+    const bad2 = passwordProblem(b.password, me.login);
+    if (bad2) throw fail(400, bad2);
     await db.run(`UPDATE users SET password_hash = ? WHERE id = ?`, [await hashPassword(b.password), me.id]);
+    await dropOtherSessions(c, me.id);
     return c.json({ ok: true });
   });
   const LV = { none: "\u043D\u0435\u043C\u0430\u0454", view: "\u043F\u0435\u0440\u0435\u0433\u043B\u044F\u0434", work: "\u0440\u043E\u0431\u043E\u0442\u0430", full: "\u043F\u043E\u0432\u043D\u0438\u0439" };
@@ -2507,7 +2667,8 @@ function mountAuth(app, { db, runCleanup, onCleanup }) {
     const login = String(b.login || "").trim().toLowerCase();
     if (!/^[a-z0-9._@-]{2,40}$/.test(login)) throw fail(400, "\u041B\u043E\u0433\u0456\u043D: \u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438, \u0446\u0438\u0444\u0440\u0438, \u043A\u0440\u0430\u043F\u043A\u0430, \u0434\u0435\u0444\u0456\u0441 (2\u201340 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432).");
     if (!ASSIGNABLE.includes(b.role)) throw fail(400, "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0430 \u0440\u043E\u043B\u044C.");
-    if (String(b.password || "").length < 6) throw fail(400, "\u041F\u0430\u0440\u043E\u043B\u044C \u2014 \u043D\u0435 \u043C\u0435\u043D\u0448\u0435 6 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.");
+    const bad2 = passwordProblem(b.password, login);
+    if (bad2) throw fail(400, bad2);
     if (await db.get(`SELECT id FROM users WHERE login = ?`, [login])) throw fail(400, "\u0422\u0430\u043A\u0438\u0439 \u043B\u043E\u0433\u0456\u043D \u0443\u0436\u0435 \u0454.");
     const acc = ACCESS_ROLES.includes(b.role) && b.access ? cleanAccess(b.access) : null;
     const r = await db.run(`INSERT INTO users (login, name, password_hash, role, active, created_at, crm_logins, access) VALUES (?, ?, ?, ?, 1, ?, ?, ?)`, [
@@ -2570,13 +2731,14 @@ function mountAuth(app, { db, runCleanup, onCleanup }) {
       vals.push(b.active ? 1 : 0);
     }
     if (b.password) {
-      if (String(b.password).length < 6) throw fail(400, "\u041F\u0430\u0440\u043E\u043B\u044C \u2014 \u043D\u0435 \u043C\u0435\u043D\u0448\u0435 6 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.");
+      const bad2 = passwordProblem(b.password, target.login);
+      if (bad2) throw fail(400, bad2);
       sets.push("password_hash = ?");
       vals.push(await hashPassword(b.password));
     }
     if (sets.length) await db.run(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`, [...vals, target.id]);
     if (b.password || b.active === false || b.active === 0 || b.role !== void 0) {
-      await db.run(`DELETE FROM sessions WHERE user_id = ? AND user_id != ?`, [target.id, me.id]);
+      await dropOtherSessions(c, target.id);
     }
     return c.json({ ok: true });
   });
@@ -2646,6 +2808,20 @@ function dropUnsafeImages(row) {
   for (const k of IMAGE_FIELDS) if (k in out && !isSafeImage(out[k])) out[k] = "";
   return out;
 }
+var INLINE_TYPE = /^(application\/pdf|text\/plain|image\/(png|jpeg|jpg|gif|webp|avif|heic|heif)|video\/(mp4|quicktime|webm|3gpp)|audio\/(mpeg|mp4|ogg))$/;
+function safeFileType(mime, bytes = null) {
+  if (bytes?.length > 4 && String.fromCharCode(...bytes.subarray(0, 5)) === "%PDF-") return "application/pdf";
+  const t = String(mime || "").split(";")[0].trim().toLowerCase();
+  return INLINE_TYPE.test(t) ? t : "application/octet-stream";
+}
+var fileHeaders = (name, mime, bytes = null) => {
+  const type = safeFileType(mime, bytes);
+  return {
+    "Content-Type": type === "text/plain" ? "text/plain; charset=utf-8" : type,
+    "Content-Disposition": `${type === "application/octet-stream" ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(name || "file")}`,
+    "X-Content-Type-Options": "nosniff"
+  };
+};
 
 // src/core/requisites.js
 var FOP_REQUISITES = ["short_name", "full_name", "ipn", "address", "iban", "bank", "phone", "email", "extra", "logo", "signature", "stamp"];
@@ -2862,7 +3038,9 @@ async function cashierMe(fetchFn, fop) {
 }
 
 // src/modules/refs/index.js
-var noTel = (s5) => Object.fromEntries(Object.entries(s5).filter(([k]) => !k.startsWith("binotel_") && !k.startsWith("chk_") && !/(^|_)(key|secret|token|hash)$/.test(k)));
+var PUBLIC_SETTINGS = ["invoice_date_mode", "default_fop_id", "seller_note", "retention_days", "rahunok_next_number", "checkbox_enabled", "lpcrm_subdomain"];
+var API_SETTINGS = ["lpcrm_search_days", "lpcrm_proxy_url", "checkbox_search_days", "odb_name", "tg_bot"];
+var pickSettings = (s5, keys) => Object.fromEntries(keys.filter((k) => s5[k] !== void 0).map((k) => [k, s5[k]]));
 var SECRET_FOP_FIELDS = ["checkbox_password", "checkbox_pin", "checkbox_license"];
 var FOP_FIELDS = [
   "short_name",
@@ -2918,7 +3096,7 @@ function mountRefs(app, { db, fetchFn, shared: shared2 = {} }) {
       defaultWarning: DEFAULT_WARNING,
       user: publicUser(user),
       // ключі Binotel не віддаємо в браузер (налаштовуються окремо: /api/tel/settings)
-      settings: apiOk ? { ...noTel(s5), lpcrm_key: s5.lpcrm_key ? MASK : "", lpcrm_in_key: s5.lpcrm_in_key ? MASK : "", lpcrm_proxy_key: s5.lpcrm_proxy_key ? MASK : "", odb_key: s5.odb_key ? MASK : "", tg_token: s5.tg_token ? MASK : "", tg_secret: "" } : Object.fromEntries(Object.entries(noTel(s5)).filter(([k]) => !k.startsWith("lpcrm_") && !k.startsWith("checkbox_") && !k.startsWith("odb_") && !k.startsWith("tg_")).concat([["lpcrm_key", s5.lpcrm_key ? MASK : ""], ["lpcrm_subdomain", s5.lpcrm_subdomain || ""]]))
+      settings: apiOk ? { ...pickSettings(s5, [...PUBLIC_SETTINGS, ...API_SETTINGS]), lpcrm_key: s5.lpcrm_key ? MASK : "", lpcrm_in_key: s5.lpcrm_in_key ? MASK : "", lpcrm_proxy_key: s5.lpcrm_proxy_key ? MASK : "", odb_key: s5.odb_key ? MASK : "", tg_token: s5.tg_token ? MASK : "", tg_secret: "" } : { ...pickSettings(s5, PUBLIC_SETTINGS), lpcrm_key: s5.lpcrm_key ? MASK : "" }
     });
   });
   app.put("/api/settings", async (c) => {
@@ -2928,7 +3106,11 @@ function mountRefs(app, { db, fetchFn, shared: shared2 = {} }) {
     const general = ["invoice_date_mode", "default_fop_id", "seller_note", "retention_days", "rahunok_next_number"];
     const allowed = can(c.get("user"), "api") ? [...apiKeys, ...general] : general;
     if (body.rahunok_next_number !== void 0 && !/^\d{1,12}$/.test(String(body.rahunok_next_number).trim())) throw fail(400, "\u041D\u043E\u043C\u0435\u0440 \u0440\u0430\u0445\u0443\u043D\u043A\u0443 \u2014 \u043B\u0438\u0448\u0435 \u0446\u0438\u0444\u0440\u0438.");
-    if (body.retention_days !== void 0 && !(Number(body.retention_days) >= 1)) throw fail(400, "\u0421\u0442\u0440\u043E\u043A \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u043D\u043D\u044F \u2014 \u0449\u043E\u043D\u0430\u0439\u043C\u0435\u043D\u0448\u0435 1 \u0434\u0435\u043D\u044C.");
+    if (body.retention_days !== void 0 && !(Number(body.retention_days) >= 1 && Number(body.retention_days) <= 3650)) throw fail(400, "\u0421\u0442\u0440\u043E\u043A \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u043D\u043D\u044F \u2014 \u0432\u0456\u0434 1 \u0434\u043E 3650 \u0434\u043D\u0456\u0432.");
+    const before = await settings();
+    const changed = (k) => body[k] !== void 0 && body[k] !== MASK && String(body[k]).trim() !== String(before[k] ?? "");
+    if (changed("retention_days") && Number(body.retention_days) < (Number(before.retention_days) || 7) && !can(c.get("user"), "users")) throw fail(403, "\u0417\u043C\u0435\u043D\u0448\u0438\u0442\u0438 \u0441\u0442\u0440\u043E\u043A \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0443\u0442\u044C \u043B\u0438\u0448\u0435 \u0432\u043B\u0430\u0441\u043D\u0438\u043A \u0456 \u0430\u0434\u043C\u0456\u043D\u0456\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u0438: \u0441\u0442\u0430\u0440\u0456 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u0456 \u0439 \u0440\u0430\u0445\u0443\u043D\u043A\u0438 \u0431\u0443\u0434\u0435 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E.");
+    if (allowed.includes("lpcrm_proxy_url") && changed("lpcrm_proxy_url") && c.get("user").role !== "owner") throw fail(403, "\u0410\u0434\u0440\u0435\u0441\u0443 \u043F\u0440\u043E\u043A\u0441\u0456 LP-CRM \u0437\u043C\u0456\u043D\u044E\u0454 \u043B\u0438\u0448\u0435 \u0432\u043B\u0430\u0441\u043D\u0438\u043A.");
     if (body.lpcrm_subdomain !== void 0 && !/^[a-z0-9-]{1,63}$/i.test(String(body.lpcrm_subdomain).trim())) throw fail(400, "\u041F\u0456\u0434\u0434\u043E\u043C\u0435\u043D LP-CRM \u2014 \u043B\u0438\u0448\u0435 \u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438, \u0446\u0438\u0444\u0440\u0438 \u0439 \u0434\u0435\u0444\u0456\u0441.");
     if (body.lpcrm_proxy_url !== void 0 && String(body.lpcrm_proxy_url).trim() && !/^https:\/\/[^\s/?#]+\/\S*$/i.test(String(body.lpcrm_proxy_url).trim())) throw fail(400, "\u0410\u0434\u0440\u0435\u0441\u0430 \u043F\u0440\u043E\u043A\u0441\u0456 \u043C\u0430\u0454 \u043F\u043E\u0447\u0438\u043D\u0430\u0442\u0438\u0441\u044F \u0437 https://, \u043D\u0430\u043F\u0440. https://lp.ecovent-expert.com.ua/lp-proxy.php");
     if (body.lpcrm_proxy_key !== void 0 && body.lpcrm_proxy_key !== MASK && String(body.lpcrm_proxy_key).trim() && String(body.lpcrm_proxy_key).trim().length < 24) throw fail(400, "\u041A\u043B\u044E\u0447 \u043F\u0440\u043E\u043A\u0441\u0456 \u2014 \u0449\u043E\u043D\u0430\u0439\u043C\u0435\u043D\u0448\u0435 24 \u0441\u0438\u043C\u0432\u043E\u043B\u0438 (\u043D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C \xAB\u0417\u0433\u0435\u043D\u0435\u0440\u0443\u0432\u0430\u0442\u0438\xBB).");
@@ -2941,6 +3123,8 @@ function mountRefs(app, { db, fetchFn, shared: shared2 = {} }) {
       if (old !== nv) lpChanges.push({ field: k, from: LP_LOG[k] ? secretTail(old) : old, to: LP_LOG[k] ? secretTail(nv) : nv });
     }
     if (lpChanges.length) await logAudit(db, { user: c.get("user"), kind: "settings", refId: "lpcrm", action: "\u0437\u043C\u0456\u043D\u0435\u043D\u043E \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F LP-CRM", changes: lpChanges });
+    const genChanges = general.filter(changed).map((k) => ({ field: k, from: String(before[k] ?? ""), to: String(body[k]).trim().slice(0, 300) }));
+    if (genChanges.length) await logAudit(db, { user: c.get("user"), kind: "settings", refId: "general", action: "\u0437\u043C\u0456\u043D\u0435\u043D\u043E \u0437\u0430\u0433\u0430\u043B\u044C\u043D\u0456 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F", changes: genChanges });
     for (const k of allowed) {
       if (body[k] === void 0 || body[k] === MASK) continue;
       await db.run(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [
@@ -2974,18 +3158,21 @@ function mountRefs(app, { db, fetchFn, shared: shared2 = {} }) {
     if (!cur) throw fail(404, "\u0424\u041E\u041F \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
     const req2 = changedFields(cur, b, FOP_REQUISITES);
     if (req2.length && !can(c.get("user"), "requisites")) throw fail(403, REQUISITES_DENIED);
+    const toggled = b.active !== void 0 && Boolean(Number(b.active)) !== Boolean(cur.active);
     const cols = fopCols(c, b);
     if (!cols.length) return c.json({ ok: true });
     await db.run(`UPDATE fops SET ${cols.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, [
       ...cols.map((k) => b[k]),
       cur.id
     ]);
+    if (toggled) await logAudit(db, { user: c.get("user"), kind: "fop", refId: cur.id, action: Number(b.active) ? "\u0443\u0432\u0456\u043C\u043A\u043D\u0435\u043D\u043E" : "\u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E" });
     if (req2.length) await logAudit(db, { user: c.get("user"), kind: "fop", refId: cur.id, action: "\u0437\u043C\u0456\u043D\u0435\u043D\u043E \u0440\u0435\u043A\u0432\u0456\u0437\u0438\u0442\u0438", changes: describeChanges(cur, b, req2) });
     return c.json({ ok: true });
   });
   app.delete("/api/fops/:id", async (c) => {
     need(c, "refs.edit");
     await db.run(`UPDATE fops SET active = 0 WHERE id = ?`, [c.req.param("id")]);
+    await logAudit(db, { user: c.get("user"), kind: "fop", refId: c.req.param("id"), action: "\u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E", changes: [] });
     return c.json({ ok: true });
   });
   app.post("/api/fops/:id/checkbox-test", async (c) => {
@@ -3851,9 +4038,22 @@ function mountNakladni(app, { db, fetchFn, onCleanup, onTick = () => {
   });
   app.post("/api/invoice/:orderId/versions", async (c) => {
     const orderId = c.req.param("orderId");
+    need(c, "docs.view");
     const b = await c.req.json();
     if (!b.snapshot?.order) return c.json({ error: "\u041D\u0435\u043C\u0430\u0454 \u0434\u0430\u043D\u0438\u0445 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u043E\u0457" }, 400);
-    await addVersion(orderId, b.snapshot, b.reason || "\u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E", userName(c));
+    const reason = String(b.reason || "\u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E").slice(0, 200);
+    if (!can(c.get("user"), "docs.edit")) {
+      await addVersion(orderId, await buildInvoice(orderId), reason, userName(c));
+      return c.json({ ok: true });
+    }
+    const snap = b.snapshot;
+    if (snap.fop && !can(c.get("user"), "requisites")) {
+      const f = snap.fop.id ? await db.get(`SELECT * FROM fops WHERE id = ?`, [snap.fop.id]) : null;
+      if (!f) throw fail(400, "\u0424\u041E\u041F \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u043E\u0457 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E. \u041E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
+      for (const k of ["short_name", ...FOP_REQUISITES]) if (k in snap.fop) snap.fop[k] = f[k];
+    }
+    if (JSON.stringify(snap).length > 15e5) throw fail(400, "\u041D\u0430\u043A\u043B\u0430\u0434\u043D\u0430 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0430 \u0434\u043B\u044F \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043D\u044F.");
+    await addVersion(orderId, snap, reason, userName(c));
     return c.json({ ok: true });
   });
   app.get("/api/invoice/:orderId/versions", async (c) => {
@@ -6813,6 +7013,10 @@ function mountErrLog(app, { db, fetchFn, onCleanup, shared: shared2 = {} }) {
         return;
       }
       for (const k of Object.keys(map)) if (Date.now() - map[k] > 24 * 36e5) delete map[k];
+      if (Object.keys(map).length >= 100) {
+        mem.sentAt.set(kind, Date.now());
+        return;
+      }
       map[kind] = Date.now();
       await db.run(`INSERT INTO settings (key, value) VALUES ('err_tg', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [JSON.stringify(map)]);
     } catch {
@@ -6835,6 +7039,12 @@ function mountErrLog(app, { db, fetchFn, onCleanup, shared: shared2 = {} }) {
     try {
       const message = String(err2?.message || err2 || "").slice(0, 1e3);
       const src = source || errSource(message, path);
+      if (!user && path && !source) {
+        const k = `anon|${kindOf(src, message)}`;
+        if (Date.now() - (mem.sentAt.get(k) || 0) < 6e4) return;
+        if (mem.sentAt.size > 500) mem.sentAt.clear();
+        mem.sentAt.set(k, Date.now());
+      }
       try {
         await db.run(
           `INSERT INTO error_log (at, source, message, path, user_name) VALUES (?, ?, ?, ?, ?)`,
@@ -7605,6 +7815,7 @@ var byteAt = (ch) => {
   const c = ch.charCodeAt(0);
   return c < 256 ? c : W1252.get(c) ?? 63;
 };
+var MAX_INFLATE = 24 * 1024 * 1024;
 async function inflate(u8) {
   const ds = new DecompressionStream("deflate");
   const w = ds.writable.getWriter();
@@ -7621,6 +7832,11 @@ async function inflate(u8) {
       if (done) break;
       chunks.push(value);
       n += value.length;
+      if (n > MAX_INFLATE) {
+        r.cancel().catch(() => {
+        });
+        break;
+      }
     }
   } catch {
   }
@@ -8518,10 +8734,11 @@ ${link(c, `b2borders/${o.id}`)}`);
     const b = await c.req.json();
     const e = await myEntity(p, b.entity_id);
     const now = nowIso();
-    await db.run(
-      `UPDATE b2b_orders SET status = 'invoice_wait', entity_id = ?, entity = ?, comment = ?, updated_at = ? WHERE id = ?`,
+    const claim = await db.run(
+      `UPDATE b2b_orders SET status = 'invoice_wait', entity_id = ?, entity = ?, comment = ?, updated_at = ? WHERE id = ? AND status = 'open'`,
       [e.id, entityText(e), String(b.comment || "").trim().slice(0, 1e3), now, open.id]
     );
+    if (!claim.changes) throw fail(409, "\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u0432\u0436\u0435 \u0441\u0444\u043E\u0440\u043C\u043E\u0432\u0430\u043D\u043E \u2014 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
     await db.batch([siteSnapshot(open.id)]);
     await log(open.id, c.get("user"), `\u0441\u0444\u043E\u0440\u043C\u043E\u0432\u0430\u043D\u043E \u0440\u0430\u0445\u0443\u043D\u043E\u043A \u043D\u0430 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E: ${uah3(open.total)}, \u044E\u0440\u043E\u0441\u043E\u0431\u0430 ${e.name}`);
     const items = await db.all(`SELECT product_id, name, article, qty, price FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [open.id]);
@@ -8852,7 +9069,8 @@ ${link(c, `b2borders/${o.id}`)}`);
     if (await db.get(`SELECT id FROM b2b_orders WHERE supply_id = ? AND kind = 'client' AND status != 'cancelled' LIMIT 1`, [o.id])) {
       throw fail(400, "\u0417 \u0446\u0456\u0454\u0457 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 \u0432\u0436\u0435 \u0454 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0456\u0432 \u2014 \u0441\u043F\u0435\u0440\u0448\u0443 \u0441\u043A\u0430\u0441\u0443\u0439\u0442\u0435 \u0457\u0445.");
     }
-    await db.run(`UPDATE b2b_orders SET status = 'cancelled', updated_at = ? WHERE id = ?`, [nowIso(), o.id]);
+    const gone = await db.run(`UPDATE b2b_orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'invoice_wait'`, [nowIso(), o.id]);
+    if (!gone.changes) throw fail(409, "\u0417\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044F \u0449\u043E\u0439\u043D\u043E \u0437\u043C\u0456\u043D\u0438\u043B\u0430\u0441\u044F \u2014 \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443.");
     await log(o.id, c.get("user"), "\u043F\u0430\u0440\u0442\u043D\u0435\u0440 \u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0432 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F");
     await tgAdmins(`\u274C <b>\u0421\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E ${orderNo(o.id)}</b> (\xAB${h3(p.name)}\xBB)
 ${link(c, `b2borders/${o.id}`)}`);
@@ -9365,7 +9583,8 @@ ${link(c, `porders/${o.id}`)}`);
     if (!bytes?.length) throw fail(400, "\u041F\u043E\u0440\u043E\u0436\u043D\u0456\u0439 \u0444\u0430\u0439\u043B.");
     if (bytes.length > MAX_FILE) throw fail(400, "\u0424\u0430\u0439\u043B \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 (\u0434\u043E 5 \u041C\u0411).");
     name = String(name || "file").replace(/[\\/:*?"<>|\r\n]+/g, "_").slice(0, 150) || "file";
-    mime = String(mime || "application/octet-stream").slice(0, 100);
+    mime = String(mime || "application/octet-stream").split(";")[0].trim().toLowerCase().slice(0, 100);
+    if (safeFileType(mime, bytes) === "application/octet-stream" && /html|svg|xml|script/.test(mime)) throw fail(400, "\u0422\u0430\u043A\u0438\u0439 \u0444\u0430\u0439\u043B \u0434\u043E\u0434\u0430\u0442\u0438 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430. \u0414\u043E\u0434\u0430\u0439\u0442\u0435 PDF, \u0444\u043E\u0442\u043E \u0430\u0431\u043E \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 Word / Excel.");
     const parts = Math.ceil(bytes.length / PART);
     const r = await db.run(
       `INSERT INTO b2b_files (order_id, kind, name, mime, size, parts, created_by, created_at, hash, ttn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -9409,8 +9628,7 @@ ${link(c, `porders/${o.id}`)}`);
     const out = await fileBytes(f);
     return new Response(out, {
       headers: {
-        "Content-Type": f.mime || "application/octet-stream",
-        "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+        ...fileHeaders(f.name, f.mime, out),
         "Cache-Control": "private, max-age=300"
       }
     });
@@ -12302,7 +12520,7 @@ var foreignInvoice = (purpose, invoiceNo) => {
 function mountB2bPay(app, { db, services, orders, hooks }) {
   const { log, tgAdmins, tgPartner, link, uah: uah5, h: h11 } = orders;
   const candidatesFor = (codes) => db.all(
-    `SELECT o.id, o.partner_id, o.total, o.paid_amount, o.invoice_no, o.status, e.code FROM b2b_orders o JOIN b2b_entities e ON e.id = o.entity_id
+    `SELECT o.id, o.partner_id, o.total, o.paid_amount, o.invoice_no, o.status, o.entity, e.code FROM b2b_orders o JOIN b2b_entities e ON e.id = o.entity_id
      WHERE o.kind = 'supply' AND o.status IN ('pay_wait', 'partial') AND e.code IN (SELECT value FROM json_each(?)) ORDER BY o.id`,
     [JSON.stringify(codes)]
   );
@@ -12361,7 +12579,8 @@ ${link(base2, hash3)}` : "";
         const exact = pool.filter((o) => Math.abs(due(o) - t.amount) <= DUE_EPS);
         if (exact.length === 1) pool = exact;
       }
-      const hit = !shared2.has(t.payer_code) && pool.length === 1 && t.amount <= due(pool[0]) + DUE_EPS ? pool[0] : null;
+      const recoded = pool.length === 1 && pool[0].entity && !String(pool[0].entity).includes(t.payer_code);
+      const hit = !shared2.has(t.payer_code) && !recoded && pool.length === 1 && t.amount <= due(pool[0]) + DUE_EPS ? pool[0] : null;
       await db.run(
         `INSERT OR IGNORE INTO b2b_payments (tx_id, order_id, candidates, amount, date, payer_name, payer_code, purpose, auto, created_at, account) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
         [t.id, hit?.id ?? null, JSON.stringify(hit ? [] : pool.map((o) => o.id)), t.amount, t.date, t.payer_name, t.payer_code, t.purpose, nowIso(), t.account || ""]
@@ -12370,7 +12589,7 @@ ${link(base2, hash3)}` : "";
         hit.paid_amount = round2(hit.paid_amount + t.amount);
         await recalc(hit.id, base2);
       } else {
-        const why = shared2.has(t.payer_code) ? `\u043A\u043E\u0434 \u043F\u043B\u0430\u0442\u043D\u0438\u043A\u0430 ${h11(t.payer_code)} \u0454 \u0432 \u044E\u0440\u043E\u0441\u043E\u0431\u0430\u0445 \u043A\u0456\u043B\u044C\u043A\u043E\u0445 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0456\u0432` : pool.length > 1 ? `\u043F\u0456\u0434\u0445\u043E\u0434\u0438\u0442\u044C \u043A\u0456\u043B\u044C\u043A\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u0435\u043B\u044C: ${pool.map((o) => `${orderNo(o.id)} (\u0437\u0430\u043B\u0438\u0448\u043E\u043A ${uah5(due(o))})`).join(", ")}` : `\u0441\u0443\u043C\u0430 \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u0437\u0430\u043B\u0438\u0448\u043E\u043A ${uah5(due(pool[0]))} \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(pool[0].id)}`;
+        const why = shared2.has(t.payer_code) ? `\u043A\u043E\u0434 \u043F\u043B\u0430\u0442\u043D\u0438\u043A\u0430 ${h11(t.payer_code)} \u0454 \u0432 \u044E\u0440\u043E\u0441\u043E\u0431\u0430\u0445 \u043A\u0456\u043B\u044C\u043A\u043E\u0445 \u043F\u0430\u0440\u0442\u043D\u0435\u0440\u0456\u0432` : recoded ? `\u043A\u043E\u0434 \u044E\u0440\u043E\u0441\u043E\u0431\u0438 \u0437\u043C\u0456\u043D\u0435\u043D\u043E \u043F\u0456\u0441\u043B\u044F \u0432\u0438\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043D\u044F \u0440\u0430\u0445\u0443\u043D\u043A\u0443 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(pool[0].id)}` : pool.length > 1 ? `\u043F\u0456\u0434\u0445\u043E\u0434\u0438\u0442\u044C \u043A\u0456\u043B\u044C\u043A\u0430 \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u0435\u043B\u044C: ${pool.map((o) => `${orderNo(o.id)} (\u0437\u0430\u043B\u0438\u0448\u043E\u043A ${uah5(due(o))})`).join(", ")}` : `\u0441\u0443\u043C\u0430 \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u0437\u0430\u043B\u0438\u0448\u043E\u043A ${uah5(due(pool[0]))} \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u0456 ${orderNo(pool[0].id)}`;
         await tgAdmins(`\u{1F4B3} <b>\u041F\u043B\u0430\u0442\u0456\u0436 \u0437\u0430 B2B \u2014 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435</b>: ${uah5(t.amount)} \u0432\u0456\u0434 ${h11(t.payer_name || t.payer_code)}
 ${why}.
 \u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0437\u0430\u043A\u0443\u043F\u0456\u0432\u043B\u044E \u0432\u0440\u0443\u0447\u043D\u0443 \u043D\u0430 \u0457\u0457 \u0441\u0442\u043E\u0440\u0456\u043D\u0446\u0456 \u0430\u0431\u043E \u0432 \xAB\u041F\u043B\u0430\u0442\u0435\u0436\u0430\u0445\xBB.${base2 ? `
@@ -14775,7 +14994,10 @@ function mountB2bNews(app, { db, fetchFn = fetch, services = {}, myPartner, part
     return serveFile(c);
   });
   app.get("/api/b2b/p/news/files/:id{[0-9]+}", async (c) => {
-    await myPartner(c);
+    const p = await myPartner(c);
+    const id = Number(c.req.param("id"));
+    const ok = await db.get(`SELECT n.id FROM b2b_news n WHERE ${VISIBLE} AND (n.cover = ? OR n.body LIKE ? OR n.body LIKE ?) LIMIT 1`, [nowIso(), p.id, id, `%"file":${id},%`, `%"file":${id}}%`]);
+    if (!ok) throw fail(404, "\u0424\u0430\u0439\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
     return serveFile(c);
   });
   async function serveFile(c) {
@@ -16157,7 +16379,7 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
       JOIN b2b_orders co ON co.supply_id = s.id AND co.kind = 'client' AND co.status = 'crm'
       WHERE s.kind = 'supply' AND s.status IN ('open', 'invoice_wait') GROUP BY s.partner_id`)).map((r) => [r.partner_id, r]));
     const r27 = (n) => Math.round((n || 0) * 100) / 100;
-    return c.json(rows.map((r) => ({
+    return c.json(rows.map(({ tg_group_code, ...r }) => ({
       ...r,
       debt: r27((debt.get(r.id)?.due || 0) + (ship.get(r.id)?.sum || 0)),
       debt_invoiced: r27(debt.get(r.id)?.due),
@@ -16214,7 +16436,7 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
     const open = await orders.getOpen(p.id);
     const senders = await sendersOf(p.id);
     return c.json({
-      partner: p,
+      partner: { ...p, tg_group_code: void 0 },
       users: users.map((u) => teamRow(u, senders)),
       brands,
       entities,
@@ -16478,7 +16700,8 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
   async function addTeamUser(c, p, b, addedBy) {
     const login = String(b.login || "").trim().toLowerCase();
     if (!/^[a-z0-9._@-]{2,40}$/.test(login)) throw fail(400, "\u041B\u043E\u0433\u0456\u043D: \u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438, \u0446\u0438\u0444\u0440\u0438, \u043A\u0440\u0430\u043F\u043A\u0430, \u0434\u0435\u0444\u0456\u0441 (2\u201340 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432).");
-    if (String(b.password || "").length < 6) throw fail(400, "\u041F\u0430\u0440\u043E\u043B\u044C \u2014 \u043D\u0435 \u043C\u0435\u043D\u0448\u0435 6 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.");
+    const bad2 = passwordProblem(b.password, login);
+    if (bad2) throw fail(400, bad2);
     if (await db.get(`SELECT id FROM users WHERE login = ?`, [login])) throw fail(400, "\u0422\u0430\u043A\u0438\u0439 \u043B\u043E\u0433\u0456\u043D \u0443\u0436\u0435 \u0437\u0430\u0439\u043D\u044F\u0442\u0438\u0439 \u2014 \u043E\u0431\u0435\u0440\u0456\u0442\u044C \u0456\u043D\u0448\u0438\u0439.");
     if ((await db.get(`SELECT COUNT(*) AS n FROM users WHERE partner_id = ? AND role = 'partner'`, [p.id])).n >= MAX_TEAM) throw fail(400, `\u0423 \u043A\u043E\u043C\u0430\u043D\u0434\u0456 \u043D\u0435 \u0431\u0456\u043B\u044C\u0448\u0435 ${MAX_TEAM} \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0456\u0432.`);
     const role = roleOf(b.partner_role, addedBy.startsWith("partner:") ? "staff" : "head");
@@ -16520,7 +16743,8 @@ function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {
       changes.push(b.active ? "\u0443\u0432\u0456\u043C\u043A\u043D\u0435\u043D\u043E" : "\u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E");
     }
     if (b.password) {
-      if (String(b.password).length < 6) throw fail(400, "\u041F\u0430\u0440\u043E\u043B\u044C \u2014 \u043D\u0435 \u043C\u0435\u043D\u0448\u0435 6 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.");
+      const bad2 = passwordProblem(b.password, u.login);
+      if (bad2) throw fail(400, bad2);
       sets.push("password_hash = ?");
       vals.push(await hashPassword(b.password));
       changes.push("\u043D\u043E\u0432\u0438\u0439 \u043F\u0430\u0440\u043E\u043B\u044C");
@@ -17473,6 +17697,12 @@ function mountMarking(app, { db, fetchFn, onCleanup, services = {} }) {
     await logAudit(db, { user: c.get("user"), kind: "np", refId: cur.id, action: "\u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E \u043A\u0430\u0431\u0456\u043D\u0435\u0442 \u041D\u041F", changes: [{ field: "name", from: cur.name, to: "" }] });
     return c.json({ ok: true });
   });
+  async function shopTtn(c, ttn) {
+    const u = c.get("user");
+    if (!accessOf(u)?.shops) return;
+    const rows = await db.all(`SELECT mp, account_id FROM mp_orders WHERE ttn != '' AND REPLACE(ttn, ' ', '') = ? LIMIT 20`, [String(ttn).replace(/\s/g, "")]).catch(() => []);
+    if (rows.length && !rows.some((r) => shopAllowed(u, r.mp, r.account_id))) throw fail(403, "\u0426\u0435 \u0437\u0430\u043C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0443, \u0434\u043E \u044F\u043A\u043E\u0433\u043E \u0443 \u0432\u0430\u0441 \u043D\u0435\u043C\u0430\u0454 \u0434\u043E\u0441\u0442\u0443\u043F\u0443.");
+  }
   app.post("/api/np/find", async (c) => {
     need(c, "docs.view");
     const b = await c.req.json();
@@ -17554,6 +17784,7 @@ function mountMarking(app, { db, fetchFn, onCleanup, services = {} }) {
     need(c, "docs.view");
     const ttn = String(c.req.param("ttn")).replace(/\D/g, "");
     if (!/^\d{10,20}$/.test(ttn)) throw fail(400, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u043D\u043E\u043C\u0435\u0440 \u0422\u0422\u041D.");
+    await shopTtn(c, ttn);
     const accounts = await activeAccounts();
     if (!accounts.length) throw fail(400, "\u041A\u0430\u0431\u0456\u043D\u0435\u0442\u0438 \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 \u0449\u0435 \u043D\u0435 \u0434\u043E\u0434\u0430\u043D\u043E: \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u0414\u043E\u0441\u0442\u0430\u0432\u043A\u0430: \u041D\u041F, \u0420\u043E\u0437\u0435\u0442\u043A\u0430, Prom, \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\xBB.");
     const known = await db.get(`SELECT account_id, service FROM np_docs WHERE ttn = ?`, [ttn]);
@@ -17587,6 +17818,7 @@ function mountMarking(app, { db, fetchFn, onCleanup, services = {} }) {
     need(c, "docs.view");
     const ttn = String(c.req.param("ttn")).replace(/\D/g, "");
     if (!/^\d{10,20}$/.test(ttn)) throw fail(400, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u043D\u043E\u043C\u0435\u0440 \u0422\u0422\u041D.");
+    await shopTtn(c, ttn);
     const accounts = await activeAccounts();
     if (!accounts.length) throw fail(400, "\u041A\u0430\u0431\u0456\u043D\u0435\u0442\u0438 \u041D\u043E\u0432\u043E\u0457 \u043F\u043E\u0448\u0442\u0438 \u0449\u0435 \u043D\u0435 \u0434\u043E\u0434\u0430\u043D\u043E: \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u0414\u043E\u0441\u0442\u0430\u0432\u043A\u0430: \u041D\u041F, \u0420\u043E\u0437\u0435\u0442\u043A\u0430, Prom, \u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440\xBB.");
     const known = await db.get(`SELECT account_id FROM np_docs WHERE ttn = ?`, [ttn]);
@@ -17815,6 +18047,7 @@ function mountMarking(app, { db, fetchFn, onCleanup, services = {} }) {
     need(c, "docs.view");
     const ttn = String(c.req.param("ttn")).toUpperCase().replace(/\s/g, "");
     if (!/^(RMP|PRM)-?[0-9A-Z-]{4,30}$/.test(ttn)) throw fail(400, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u043D\u043E\u043C\u0435\u0440 \u0422\u0422\u041D \u0420\u043E\u0437\u0435\u0442\u043A\u0438 (\u043C\u0430\u0454 \u043F\u043E\u0447\u0438\u043D\u0430\u0442\u0438\u0441\u044F \u0437 RMP \u0430\u0431\u043E PRM).");
+    await shopTtn(c, ttn);
     const tries = ttn.startsWith("PRM") ? [ttn, ttn.replace(/\D/g, "")] : [ttn];
     const reasons = /* @__PURE__ */ new Set();
     const accounts = await db.all(`SELECT * FROM rz_accounts WHERE active = 1 ORDER BY hits DESC, id`);
@@ -18097,6 +18330,7 @@ function mountMarking(app, { db, fetchFn, onCleanup, services = {} }) {
     need(c, "docs.view");
     const ttn = String(c.req.param("ttn")).replace(/\s/g, "");
     if (!/^[\w-]{5,40}$/.test(ttn)) throw fail(400, "\u041D\u0435\u0432\u0456\u0440\u043D\u0438\u0439 \u043D\u043E\u043C\u0435\u0440 \u043D\u0430\u043A\u043B\u0430\u0434\u043D\u043E\u0457.");
+    await shopTtn(c, ttn);
     const p = String(c.req.query("provider") || "");
     const providers = EPC_LABEL_PROVIDERS.includes(p) ? [p] : EPC_LABEL_PROVIDERS;
     const accounts = await db.all(`SELECT * FROM epc_accounts WHERE active = 1 ORDER BY hits DESC, id`);
@@ -19077,9 +19311,14 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
     let saved = 0;
     if (ids.length) {
       for (const id of ids) {
-        const o = await rzsOrder(fetchFn, a.token, id).catch(() => null);
+        let gone = false;
+        const o = await rzsOrder(fetchFn, a.token, id).catch((e) => {
+          if (e.pending) throw e;
+          gone = e.rzsStatus === 404 || e.rzsStatus === 410;
+          return null;
+        });
         if (o && (o.orderId || o.id)) saved += await saveOrders2([o], a.id);
-        else if (/delete/i.test(raw2)) await db.run(`UPDATE rzs_orders SET status = 'deleted' WHERE id = ?`, [id]);
+        else if ((gone || o) && /delete/i.test(raw2)) await db.run(`UPDATE rzs_orders SET status = 'deleted' WHERE id = ? AND account_id = ?`, [id, a.id]);
       }
     } else saved = (await syncAccount(a, { days: 2 }).catch((e) => {
       if (e.pending) throw e;
@@ -19773,6 +20012,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
   });
   app.post("/api/rzs/products", async (c) => {
     need(c, "refs.edit");
+    need(c, "retail.edit");
     const b = await c.req.json();
     const code = String(b.code || "").trim().slice(0, 60);
     if (!code) throw fail(400, "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u0430\u0440\u0442\u0438\u043A\u0443\u043B \u043F\u043E\u0441\u0442\u0430\u0447\u0430\u043B\u044C\u043D\u0438\u043A\u0430 (\u044F\u043A \u043D\u0430 \u0420\u043E\u0437\u0435\u0442\u0446\u0456).");
@@ -19782,6 +20022,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
   });
   app.put("/api/rzs/products/:code", async (c) => {
     need(c, "refs.edit");
+    need(c, "retail.edit");
     const code = decodeURIComponent(c.req.param("code"));
     const cur = await db.get(`SELECT * FROM rzs_products WHERE code = ?`, [code]);
     if (!cur) throw fail(404, "\u0422\u043E\u0432\u0430\u0440 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
@@ -19810,6 +20051,7 @@ function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {
   });
   app.post("/api/rzs/products/import", async (c) => {
     need(c, "refs.edit");
+    need(c, "retail.edit");
     const text3 = await c.req.text();
     if (text3.length > 5 * 1024 * 1024) throw fail(400, "\u0424\u0430\u0439\u043B \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 (\u043F\u043E\u043D\u0430\u0434 5 \u041C\u0411).");
     const { rows, skipped } = parseRzsProductsCsv(text3);
@@ -20483,7 +20725,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
     const list = JSON.stringify(ttns);
     const [rzs, mp, crm] = await Promise.all([
       db.all(`SELECT REPLACE(ttn, ' ', '') AS t, order_num FROM rzs_orders WHERE ttn != '' AND REPLACE(ttn, ' ', '') IN (SELECT value FROM json_each(?))`, [list]).catch(() => []),
-      db.all(`SELECT REPLACE(ttn, ' ', '') AS t, mp, number FROM mp_orders WHERE ttn != '' AND REPLACE(ttn, ' ', '') IN (SELECT value FROM json_each(?))`, [list]).catch(() => []),
+      db.all(`SELECT REPLACE(ttn, ' ', '') AS t, mp, number, account_id FROM mp_orders WHERE ttn != '' AND REPLACE(ttn, ' ', '') IN (SELECT value FROM json_each(?))`, [list]).catch(() => []),
       db.all(`SELECT ttn AS t, code, id FROM an_orders WHERE ttn != '' AND ttn IN (SELECT value FROM json_each(?))`, [list]).catch(() => [])
     ]);
     const m = /* @__PURE__ */ new Map();
@@ -20494,13 +20736,15 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
     rzs.forEach((r) => add(r.t, { src: "rzs", label: "\u0420\u043E\u0437\u0435\u0442\u043A\u0430 \u2014 \u043F\u043E\u0441\u0442\u0430\u0447\u0430\u043B\u044C\u043D\u0438\u043A", no: r.order_num }));
     mp.forEach((r) => add(r.t, { src: r.mp === "epicentr" ? "epc" : r.mp, label: { rozetka: "\u0420\u043E\u0437\u0435\u0442\u043A\u0430", prom: "Prom", epc: "\u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440", epicentr: "\u0415\u043F\u0456\u0446\u0435\u043D\u0442\u0440" }[r.mp] || r.mp, no: r.number }));
     crm.forEach((r) => add(r.t, { src: "crm", label: "LP-CRM", no: String(r.id || r.code) }));
-    return m;
+    const shops = /* @__PURE__ */ new Map();
+    mp.forEach((r) => shops.set(r.t, [...shops.get(r.t) || [], [r.mp, r.account_id]]));
+    return Object.assign(m, { shops });
   }
   const SRC_ORDER = ["rzs", "rozetka", "prom", "epc", "crm"];
   app.get("/api/returns", async (c) => {
     need(c, "returns.view");
     const since = addDays6(kyivDay(), -SHOW_DAYS);
-    const [rows, accs, st, cont] = await Promise.all([
+    const [all, accs, st, cont] = await Promise.all([
       db.all(`SELECT * FROM ret_items WHERE created_at >= ? OR state != 'got' ORDER BY created_at DESC LIMIT 3000`, [since]),
       db.all(`SELECT id, name, sender_name, sender_code, active FROM np_accounts ORDER BY id`).catch(() => []),
       getState(),
@@ -20509,8 +20753,13 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
     const accName = new Map(accs.map((a) => [a.id, a.sender_name || a.name]));
     const shopName = new Map((await db.all(`SELECT id, name FROM rz_accounts`).catch(() => [])).map((x) => [x.id, x.name]));
     const rzErr = (await getJson2("ret_rz")).errors || {};
-    const refs = await refsOf([...new Set(rows.flatMap((r) => [r.orig_ttn, r.ret_ttn]).filter(Boolean))]);
+    const refs = await refsOf([...new Set(all.flatMap((r) => [r.orig_ttn, r.ret_ttn]).filter(Boolean))]);
     const now = Date.now();
+    const me = c.get("user");
+    const rows = all.filter((r) => {
+      const of = [...refs.shops.get(r.orig_ttn) || [], ...refs.shops.get(r.ret_ttn) || [], ...r.shop_id ? [["rozetka", r.shop_id]] : []];
+      return !of.length || of.some(([mp, id]) => shopAllowed(me, mp, id));
+    });
     const out = rows.map((r) => {
       const rzOrder = r.carrier === "rd" ? r.ext_id : r.carrier === "rzr" ? (/замовлення ([\w-]+)/.exec(r.note || "") || [])[1] : "";
       const orders = [...refs.get(r.orig_ttn) || [], ...refs.get(r.ret_ttn) || [], ...rzOrder ? [{ src: "rozetka", label: "\u0420\u043E\u0437\u0435\u0442\u043A\u0430", no: rzOrder }] : []].filter((x, i, a) => a.findIndex((y) => y.src === x.src && y.no === x.no) === i).sort((a, b) => SRC_ORDER.indexOf(a.src) - SRC_ORDER.indexOf(b.src));
@@ -20568,7 +20817,7 @@ function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
       pickup,
       pickup_rd: pickupRd,
       mp_close_days: MP_CLOSE_DAYS,
-      rz_errors: Object.entries(rzErr).map(([id, e]) => ({ shop: shopName.get(Number(id)) || id, error: e })),
+      rz_errors: Object.entries(rzErr).filter(([id]) => shopAllowed(me, "rozetka", id)).map(([id, e]) => ({ shop: shopName.get(Number(id)) || id, error: e })),
       accounts: accs.filter((a) => a.active).map((a) => ({ id: a.id, name: a.sender_name || a.name })),
       cycle_hours: CYCLE_MS / 36e5
     });
@@ -20905,6 +21154,9 @@ function mountOdb(app, { db, fetchFn, services = {}, base: base2 = ODB_BASE, not
   });
   app.post("/api/odb/links/:id/close", async (c) => {
     need(c, "docs.edit");
+    const own = await db.get(`SELECT created_by_id FROM pay_links WHERE id = ?`, [c.req.param("id")]);
+    if (!own) throw fail(404, "\u041F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.");
+    if (!can(c.get("user"), "users") && String(own.created_by_id ?? "") !== String(c.get("user").id)) throw fail(403, "\u0427\u0443\u0436\u0435 \u043F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0435 \u0437\u0430\u043A\u0440\u0438\u0442\u0438 \u043B\u0438\u0448\u0435 \u0439\u043E\u0433\u043E \u0430\u0432\u0442\u043E\u0440, \u0432\u043B\u0430\u0441\u043D\u0438\u043A \u0430\u0431\u043E \u0430\u0434\u043C\u0456\u043D\u0456\u0441\u0442\u0440\u0430\u0442\u043E\u0440.");
     await db.run(`UPDATE pay_links SET status = 'closed' WHERE id = ? AND status IN ('pending', 'check')`, [c.req.param("id")]);
     return c.json({ ok: true });
   });
@@ -31294,7 +31546,9 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
       const u = c.get("user");
       await services.errlog?.log(err2, { path: c.req.path, user: u?.name || u?.login || "" });
     }
-    return c.json({ error: err2.message || String(err2), ...err2.extra || {} }, err2.status || 500);
+    const msg = String(err2.message || "");
+    const shown = err2.status || /[а-яіїєґ]/i.test(msg) ? msg : "\u0421\u0442\u0430\u043B\u0430\u0441\u044F \u043F\u043E\u043C\u0438\u043B\u043A\u0430 \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0456. \u0421\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437; \u044F\u043A\u0449\u043E \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C\u0441\u044F \u2014 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u0442\u0435 \u0430\u0434\u043C\u0456\u043D\u0456\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u0430 (\u0434\u0435\u0442\u0430\u043B\u0456 \u2014 \u0443 \xAB\u0416\u0443\u0440\u043D\u0430\u043B\u0456 \u043F\u043E\u043C\u0438\u043B\u043E\u043A\xBB).";
+    return c.json({ error: shown || "\u041F\u043E\u043C\u0438\u043B\u043A\u0430", ...err2.extra || {} }, err2.status || 500);
   });
   const cleanupTasks = [];
   const onCleanup = (fn) => cleanupTasks.push(fn);
@@ -31331,8 +31585,34 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
   }
   const services = {};
   const ctx = { db, fetchFn, services, onCleanup, onTick, onCron, cronActive, runCleanup, shared: shared2, sleepFn };
+  app.use("/api/*", async (c, next) => {
+    const json = c.req.json.bind(c.req);
+    c.req.json = async () => {
+      let b = null;
+      try {
+        b = await json();
+      } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+      }
+      if (b === null || b === void 0) throw Object.assign(new Error("\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0456 \u0434\u0430\u043D\u0456 \u0437\u0430\u043F\u0438\u0442\u0443. \u041E\u043D\u043E\u0432\u0456\u0442\u044C \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0443 \u0439 \u0441\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437."), { status: 400 });
+      return b;
+    };
+    return next();
+  });
+  app.use("/api/*", async (c, next) => {
+    await next();
+    const type = (c.res.headers.get("content-type") || "").toLowerCase();
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("X-Frame-Options", "DENY");
+    c.header("Referrer-Policy", "same-origin");
+    c.header("Strict-Transport-Security", "max-age=31536000");
+    if (!c.res.headers.has("cache-control")) c.header("Cache-Control", "private, no-store");
+    if (type.split(";")[0].trim() !== "application/pdf" && !c.res.headers.has("content-security-policy")) {
+      c.header("Content-Security-Policy", `default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'${c.req.path.startsWith("/api/n/") ? "" : "; sandbox"}`);
+    }
+  });
   mountAuth(app, ctx);
-  app.get("/api/public/version", (c) => c.json({ v: true ? "30dcd56064b3" : "dev" }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/public/version", (c) => c.json({ v: true ? "2fe96151eba6" : "dev" }, 200, { "Cache-Control": "no-store" }));
   services.activity = mountActivity(app, ctx);
   mountRefs(app, ctx);
   services.nakladni = mountNakladni(app, ctx);
@@ -31362,7 +31642,7 @@ function createApp({ db, fetchFn: rawFetch = fetch, maxSubrequests = Infinity, o
 // src/modules/auth/schema.js
 var schema2 = {
   name: "auth",
-  version: 4,
+  version: 5,
   tables: [
     `CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -31380,7 +31660,13 @@ var schema2 = {
   )`,
     // Вихід користувача / чистка старих сесій — без перегляду всієї таблиці.
     `CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id)`,
-    `CREATE INDEX IF NOT EXISTS sessions_created ON sessions (created_at)`
+    `CREATE INDEX IF NOT EXISTS sessions_created ON sessions (created_at)`,
+    // Лічильник невдалих входів (захист від підбору пароля): key — «l:логін» або «ip:адреса», at — початок проміжку.
+    `CREATE TABLE IF NOT EXISTS login_attempts (
+    key TEXT PRIMARY KEY,
+    n INTEGER NOT NULL DEFAULT 0,
+    at TEXT NOT NULL
+  )`
   ],
   columns: [
     ["users", "crm_logins", "TEXT DEFAULT ''"],
@@ -34030,7 +34316,7 @@ async function onRequest(ctx) {
     ready = null;
     const detail = String(e?.message || e).replace(/\s+/g, " ").slice(0, 200);
     console.error("pages-entry", detail);
-    return new Response(JSON.stringify({ error: "\u0421\u0435\u0440\u0432\u0435\u0440 \u0442\u0438\u043C\u0447\u0430\u0441\u043E\u0432\u043E \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454. \u0421\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437 \u0437\u0430 \u0445\u0432\u0438\u043B\u0438\u043D\u0443.", detail }), {
+    return new Response(JSON.stringify({ error: "\u0421\u0435\u0440\u0432\u0435\u0440 \u0442\u0438\u043C\u0447\u0430\u0441\u043E\u0432\u043E \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454. \u0421\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437 \u0437\u0430 \u0445\u0432\u0438\u043B\u0438\u043D\u0443." }), {
       status: 503,
       headers: { "Content-Type": "application/json; charset=utf-8", "Retry-After": "5" }
     });

@@ -27,3 +27,20 @@ export function dropUnsafeImages(row) {
   for (const k of IMAGE_FIELDS) if (k in out && !isSafeImage(out[k])) out[k] = '';
   return out;
 }
+
+// Тип завантаженого файлу. Тип називає той, хто завантажує (напр. партнер), тому в браузері відкриваємо лише PDF, фото й відео;
+// усе інше (HTML, SVG, скрипти…) — тільки завантаженням: інакше файл виконався б як сторінка порталу від імені того, хто його відкрив.
+const INLINE_TYPE = /^(application\/pdf|text\/plain|image\/(png|jpeg|jpg|gif|webp|avif|heic|heif)|video\/(mp4|quicktime|webm|3gpp)|audio\/(mpeg|mp4|ogg))$/;
+export function safeFileType(mime, bytes = null) {
+  if (bytes?.length > 4 && String.fromCharCode(...bytes.subarray(0, 5)) === '%PDF-') return 'application/pdf';
+  const t = String(mime || '').split(';')[0].trim().toLowerCase();
+  return INLINE_TYPE.test(t) ? t : 'application/octet-stream';
+}
+export const fileHeaders = (name, mime, bytes = null) => {
+  const type = safeFileType(mime, bytes);
+  return {
+    'Content-Type': type === 'text/plain' ? 'text/plain; charset=utf-8' : type,
+    'Content-Disposition': `${type === 'application/octet-stream' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name || 'file')}`,
+    'X-Content-Type-Options': 'nosniff',
+  };
+};

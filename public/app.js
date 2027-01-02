@@ -305,7 +305,7 @@ async function showAuth(login = authLogin) {
       ${setup ? '<p class="muted small">Перший запуск. Власник має повний доступ і створює акаунти для інших. Власник лише один.</p>' : ''}
       ${setup ? '<label class="f"><span>Ім’я (показується в історії)</span><input name="name" autocomplete="name"></label>' : ''}
       <label class="f"><span>Логін</span><input name="login" autocomplete="username" required autofocus></label>
-      <label class="f"><span>Пароль${setup ? ' (від 6 символів)' : ''}</span><input name="password" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}" required></label>
+      <label class="f"><span>Пароль${setup ? ' (від 8 символів)' : ''}</span><input name="password" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}" required></label>
       ${setup ? '<label class="f"><span>Пароль ще раз</span><input name="password2" type="password" autocomplete="new-password" required></label>' : ''}
       <div class="alert bad" id="authErr" hidden></div>
       <button class="btn primary">${setup ? 'Створити і увійти' : 'Увійти'}</button>
@@ -332,7 +332,7 @@ async function showAuth(login = authLogin) {
 function changeOwnPassword() {
   const m = modal('Змінити пароль', `<form id="pwF" class="form-stack">
       <label class="f"><span>Поточний пароль</span><input name="old" type="password" required></label>
-      <label class="f"><span>Новий пароль (від 6 символів)</span><input name="password" type="password" required></label>
+      <label class="f"><span>Новий пароль (від 8 символів)</span><input name="password" type="password" required></label>
     </form>`, { footer: '<button class="btn" data-close>Скасувати</button><button class="btn primary" id="pwSave">Зберегти</button>' });
   $('#pwSave', m.el).onclick = async () => {
     try { await api('PUT', '/api/me/password', Object.fromEntries(new FormData($('#pwF', m.el)))); m.close(); toast('Пароль змінено'); }

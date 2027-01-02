@@ -5,7 +5,7 @@
 //  замовлення для своїх клієнтів із залишку закупівлі (адмін передає їх у LP-CRM — clients.js).
 // Ціна партнера = РРЦ × (1 − маржа %), округлення до копійок (ціни з ПДВ).
 // Бренди й товари — з аналітики (an_brands, an_products; лише читання), РРЦ і фото — з LP-CRM (getProduct).
-import { hashPassword, can, PARTNER_ROLES, partnerRole, randomToken } from '../../core/auth.js';
+import { hashPassword, can, PARTNER_ROLES, partnerRole, randomToken, passwordProblem } from '../../core/auth.js';
 import { fail, need, nowIso, kyivDay, loadSettings, round2 } from '../../core/common.js';
 import { logAudit } from '../../core/requisites.js';
 import { call } from '../../integrations/lpcrm.js';
@@ -102,7 +102,7 @@ export function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {}
       JOIN b2b_orders co ON co.supply_id = s.id AND co.kind = 'client' AND co.status = 'crm'
       WHERE s.kind = 'supply' AND s.status IN ('open', 'invoice_wait') GROUP BY s.partner_id`)).map((r) => [r.partner_id, r]));
     const r2 = (n) => Math.round((n || 0) * 100) / 100;
-    return c.json(rows.map((r) => ({ ...r, debt: r2((debt.get(r.id)?.due || 0) + (ship.get(r.id)?.sum || 0)), debt_invoiced: r2(debt.get(r.id)?.due), debt_shipped: r2(ship.get(r.id)?.sum),
+    return c.json(rows.map(({ tg_group_code, ...r }) => ({ ...r, debt: r2((debt.get(r.id)?.due || 0) + (ship.get(r.id)?.sum || 0)), debt_invoiced: r2(debt.get(r.id)?.due), debt_shipped: r2(ship.get(r.id)?.sum),
       debt_shipped_cnt: ship.get(r.id)?.n || 0, debt_overdue: r2(debt.get(r.id)?.overdue), debt_cnt: debt.get(r.id)?.n || 0 })));
   });
 
@@ -147,7 +147,7 @@ export function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {}
     const lim = orders.limitsOf(p);
     const open = await orders.getOpen(p.id);
     const senders = await sendersOf(p.id);
-    return c.json({ partner: p, users: users.map((u) => teamRow(u, senders)), brands, entities, roles: PARTNER_ROLES, margin_defaults: await marginDefaults(), wh_price: [...WH_PRICE],
+    return c.json({ partner: { ...p, tg_group_code: undefined }, users: users.map((u) => teamRow(u, senders)), brands, entities, roles: PARTNER_ROLES, margin_defaults: await marginDefaults(), wh_price: [...WH_PRICE],
       limits: { open: lim.open, unpaid: lim.unpaid, openTotal: open?.total || 0, openId: open?.id || null, unpaidTotal: await orders.unpaidTotal(p.id) },
       postpay: await orders.postpayInfo(p), debt: await orders.debtOf(p.id) });
   });
@@ -417,7 +417,8 @@ export function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {}
   async function addTeamUser(c, p, b, addedBy) {
     const login = String(b.login || '').trim().toLowerCase();
     if (!/^[a-z0-9._@-]{2,40}$/.test(login)) throw fail(400, 'Логін: латинські літери, цифри, крапка, дефіс (2–40 символів).');
-    if (String(b.password || '').length < 6) throw fail(400, 'Пароль — не менше 6 символів.');
+    const bad = passwordProblem(b.password, login);
+    if (bad) throw fail(400, bad);
     if (await db.get(`SELECT id FROM users WHERE login = ?`, [login])) throw fail(400, 'Такий логін уже зайнятий — оберіть інший.');
     if ((await db.get(`SELECT COUNT(*) AS n FROM users WHERE partner_id = ? AND role = 'partner'`, [p.id])).n >= MAX_TEAM) throw fail(400, `У команді не більше ${MAX_TEAM} користувачів.`);
     const role = roleOf(b.partner_role, addedBy.startsWith('partner:') ? 'staff' : 'head');
@@ -452,7 +453,8 @@ export function mountB2b(app, { db, fetchFn, services = {}, onCleanup = () => {}
     }
     if (b.active !== undefined && (b.active ? 1 : 0) !== u.active) { sets.push('active = ?'); vals.push(b.active ? 1 : 0); changes.push(b.active ? 'увімкнено' : 'вимкнено'); }
     if (b.password) {
-      if (String(b.password).length < 6) throw fail(400, 'Пароль — не менше 6 символів.');
+      const bad = passwordProblem(b.password, u.login);
+      if (bad) throw fail(400, bad);
       sets.push('password_hash = ?'); vals.push(await hashPassword(b.password)); changes.push('новий пароль');
     }
     // Хоча б один активний керівник має лишитися (інакше командою нікому керувати).

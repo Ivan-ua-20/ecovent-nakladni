@@ -364,9 +364,10 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
     let saved = 0;
     if (ids.length) {
       for (const id of ids) {
-        const o = await rzsOrder(fetchFn, a.token, id).catch(() => null);
+        let gone = false; // видалено — лише коли Розетка прямо каже, що замовлення немає (а не коли вона не відповіла)
+        const o = await rzsOrder(fetchFn, a.token, id).catch((e) => { if (e.pending) throw e; gone = e.rzsStatus === 404 || e.rzsStatus === 410; return null; });
         if (o && (o.orderId || o.id)) saved += await saveOrders([o], a.id);
-        else if (/delete/i.test(raw)) await db.run(`UPDATE rzs_orders SET status = 'deleted' WHERE id = ?`, [id]);
+        else if ((gone || o) && /delete/i.test(raw)) await db.run(`UPDATE rzs_orders SET status = 'deleted' WHERE id = ? AND account_id = ?`, [id, a.id]);
       }
     } else saved = (await syncAccount(a, { days: 2 }).catch((e) => { if (e.pending) throw e; return { saved: 0 }; })).saved; // помилку видно на сторінці
     return c.json({ ok: true, saved });
@@ -983,6 +984,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
   });
   app.post('/api/rzs/products', async (c) => {
     need(c, 'refs.edit');
+    need(c, 'retail.edit');
     const b = await c.req.json();
     const code = String(b.code || '').trim().slice(0, 60);
     if (!code) throw fail(400, 'Вкажіть артикул постачальника (як на Розетці).');
@@ -992,6 +994,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
   });
   app.put('/api/rzs/products/:code', async (c) => {
     need(c, 'refs.edit');
+    need(c, 'retail.edit');
     const code = decodeURIComponent(c.req.param('code'));
     const cur = await db.get(`SELECT * FROM rzs_products WHERE code = ?`, [code]);
     if (!cur) throw fail(404, 'Товар не знайдено.');
@@ -1020,6 +1023,7 @@ export function mountRetail(app, { db, fetchFn, services = {}, onTick = () => {}
   // РРЦ, ціна закупівлі, залишок, статус; прив'язку до товару LP-CRM і габарити не чіпаємо. Тіло запиту — текст файлу.
   app.post('/api/rzs/products/import', async (c) => {
     need(c, 'refs.edit');
+    need(c, 'retail.edit');
     const text = await c.req.text();
     if (text.length > 5 * 1024 * 1024) throw fail(400, 'Файл завеликий (понад 5 МБ).');
     const { rows, skipped } = parseRzsProductsCsv(text);
