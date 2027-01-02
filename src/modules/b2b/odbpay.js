@@ -35,7 +35,7 @@ export function mountB2bPay(app, { db, services, orders, hooks }) {
 
   // Кандидати: закупівлі, що чекають оплату, юрособ з кодами платників (одним запитом на всі платежі).
   const candidatesFor = (codes) => db.all(
-    `SELECT o.id, o.partner_id, o.total, o.paid_amount, o.invoice_no, o.status, e.code FROM b2b_orders o JOIN b2b_entities e ON e.id = o.entity_id
+    `SELECT o.id, o.partner_id, o.total, o.paid_amount, o.invoice_no, o.status, o.entity, e.code FROM b2b_orders o JOIN b2b_entities e ON e.id = o.entity_id
      WHERE o.kind = 'supply' AND o.status IN ('pay_wait', 'partial') AND e.code IN (SELECT value FROM json_each(?)) ORDER BY o.id`, [JSON.stringify(codes)],
   );
   const due = (o) => round2(o.total - o.paid_amount);
@@ -94,7 +94,9 @@ export function mountB2bPay(app, { db, services, orders, hooks }) {
         const exact = pool.filter((o) => Math.abs(due(o) - t.amount) <= DUE_EPS);
         if (exact.length === 1) pool = exact;
       }
-      const hit = !shared.has(t.payer_code) && pool.length === 1 && t.amount <= due(pool[0]) + DUE_EPS ? pool[0] : null;
+      // Код юрособи змінили вже після виставлення рахунку — чужий платіж не зараховуємо самі.
+      const recoded = pool.length === 1 && pool[0].entity && !String(pool[0].entity).includes(t.payer_code);
+      const hit = !shared.has(t.payer_code) && !recoded && pool.length === 1 && t.amount <= due(pool[0]) + DUE_EPS ? pool[0] : null;
       await db.run(
         `INSERT OR IGNORE INTO b2b_payments (tx_id, order_id, candidates, amount, date, payer_name, payer_code, purpose, auto, created_at, account) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
         [t.id, hit?.id ?? null, JSON.stringify(hit ? [] : pool.map((o) => o.id)), t.amount, t.date, t.payer_name, t.payer_code, t.purpose, nowIso(), t.account || ''],
@@ -102,6 +104,7 @@ export function mountB2bPay(app, { db, services, orders, hooks }) {
       if (hit) { hit.paid_amount = round2(hit.paid_amount + t.amount); await recalc(hit.id, base); }
       else {
         const why = shared.has(t.payer_code) ? `код платника ${h(t.payer_code)} є в юрособах кількох партнерів`
+          : recoded ? `код юрособи змінено після виставлення рахунку закупівлі ${orderNo(pool[0].id)}`
           : pool.length > 1 ? `підходить кілька закупівель: ${pool.map((o) => `${orderNo(o.id)} (залишок ${uah(due(o))})`).join(', ')}`
           : `сума більша за залишок ${uah(due(pool[0]))} закупівлі ${orderNo(pool[0].id)}`;
         await tgAdmins(`💳 <b>Платіж за B2B — перевірте</b>: ${uah(t.amount)} від ${h(t.payer_name || t.payer_code)}\n${why}.\nВкажіть закупівлю вручну на її сторінці або в «Платежах».`

@@ -10,6 +10,7 @@ import { fail, need, nowIso, round2, kyivDay } from '../../core/common.js';
 import { listFilter, kyivDayOf } from './filters.js';
 import { pdfText, parseNpLabel, parseBasDoc } from '../../integrations/pdftext.js';
 import { can } from '../../core/auth.js';
+import { safeFileType, fileHeaders } from '../../core/validate.js';
 
 export const ORDER_STATUS = {
   draft: 'Чернетка',
@@ -621,8 +622,9 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     const b = await c.req.json();
     const e = await myEntity(p, b.entity_id);
     const now = nowIso();
-    await db.run(`UPDATE b2b_orders SET status = 'invoice_wait', entity_id = ?, entity = ?, comment = ?, updated_at = ? WHERE id = ?`,
+    const claim = await db.run(`UPDATE b2b_orders SET status = 'invoice_wait', entity_id = ?, entity = ?, comment = ?, updated_at = ? WHERE id = ? AND status = 'open'`,
       [e.id, entityText(e), String(b.comment || '').trim().slice(0, 1000), now, open.id]);
+    if (!claim.changes) throw fail(409, 'Закупівлю вже сформовано — оновіть сторінку.');
     await db.batch([siteSnapshot(open.id)]);
     await log(open.id, c.get('user'), `сформовано рахунок на відкриту закупівлю: ${uah(open.total)}, юрособа ${e.name}`);
     const items = await db.all(`SELECT product_id, name, article, qty, price FROM b2b_order_items WHERE order_id = ? ORDER BY id`, [open.id]);
@@ -895,7 +897,8 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     if (await db.get(`SELECT id FROM b2b_orders WHERE supply_id = ? AND kind = 'client' AND status != 'cancelled' LIMIT 1`, [o.id])) {
       throw fail(400, 'З цієї закупівлі вже є замовлення клієнтів — спершу скасуйте їх.');
     }
-    await db.run(`UPDATE b2b_orders SET status = 'cancelled', updated_at = ? WHERE id = ?`, [nowIso(), o.id]);
+    const gone = await db.run(`UPDATE b2b_orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'invoice_wait'`, [nowIso(), o.id]);
+    if (!gone.changes) throw fail(409, 'Закупівля щойно змінилася — оновіть сторінку.');
     await log(o.id, c.get('user'), 'партнер скасував замовлення');
     await tgAdmins(`❌ <b>Скасовано закупівлю ${orderNo(o.id)}</b> («${h(p.name)}»)\n${link(c, `b2borders/${o.id}`)}`);
     await hooks.finClosed?.(o.id, '❌ скасовано партнером').catch(() => 0);
@@ -1386,7 +1389,8 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     if (!bytes?.length) throw fail(400, 'Порожній файл.');
     if (bytes.length > MAX_FILE) throw fail(400, 'Файл завеликий (до 5 МБ).');
     name = String(name || 'file').replace(/[\\/:*?"<>|\r\n]+/g, '_').slice(0, 150) || 'file';
-    mime = String(mime || 'application/octet-stream').slice(0, 100);
+    mime = String(mime || 'application/octet-stream').split(';')[0].trim().toLowerCase().slice(0, 100);
+    if (safeFileType(mime, bytes) === 'application/octet-stream' && /html|svg|xml|script/.test(mime)) throw fail(400, 'Такий файл додати не можна. Додайте PDF, фото або документ Word / Excel.');
     const parts = Math.ceil(bytes.length / PART);
     const r = await db.run(`INSERT INTO b2b_files (order_id, kind, name, mime, size, parts, created_by, created_at, hash, ttn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [o.id, kind, name, mime, bytes.length, parts, userName(u), nowIso(), hash, ttn]);
@@ -1428,8 +1432,7 @@ export function mountB2bOrders(app, { db, services, myPartner, partnerPrice, onC
     const out = await fileBytes(f);
     return new Response(out, {
       headers: {
-        'Content-Type': f.mime || 'application/octet-stream',
-        'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+        ...fileHeaders(f.name, f.mime, out),
         'Cache-Control': 'private, max-age=300',
       },
     });

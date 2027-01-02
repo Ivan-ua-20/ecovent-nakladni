@@ -351,6 +351,9 @@ export function mountOdb(app, { db, fetchFn, services = {}, base = ODB_BASE, not
   // Закрити неоплачене посилання (у нас; клієнту краще надіслати нове)
   app.post('/api/odb/links/:id/close', async (c) => {
     need(c, 'docs.edit');
+    const own = await db.get(`SELECT created_by_id FROM pay_links WHERE id = ?`, [c.req.param('id')]);
+    if (!own) throw fail(404, 'Посилання не знайдено.');
+    if (!can(c.get('user'), 'users') && String(own.created_by_id ?? '') !== String(c.get('user').id)) throw fail(403, 'Чуже посилання може закрити лише його автор, власник або адміністратор.');
     await db.run(`UPDATE pay_links SET status = 'closed' WHERE id = ? AND status IN ('pending', 'check')`, [c.req.param('id')]);
     return c.json({ ok: true });
   });

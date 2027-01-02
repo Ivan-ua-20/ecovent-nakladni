@@ -1,7 +1,7 @@
 // Модуль «Вхід і користувачі»: сесії, вхід/вихід, перший власник, користувачі й ролі, зміна пароля.
 // Також реєструє перевірку входу для всіх інших /api-маршрутів — тому монтується першим.
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import { ROLES, can, hashPassword, verifyPassword, randomToken, publicUser, crmLogins, accessOf, cleanAccess, ACCESS_ROLES } from '../../core/auth.js';
+import { ROLES, can, hashPassword, verifyPassword, fakeVerify, passwordProblem, randomToken, publicUser, crmLogins, accessOf, cleanAccess, ACCESS_ROLES } from '../../core/auth.js';
 import { fail, need, nowIso, API_USER } from '../../core/common.js';
 import { writeBlocked as mcpWriteBlocked } from '../mcp/index.js';
 
@@ -11,19 +11,53 @@ export function mountAuth(app, { db, runCleanup, onCleanup }) {
 
   // ---------- Вхід ----------
   const COOKIE = 'nk_sid';
+  // У базі — лише відбиток сесії (sha256): хто побачить копію бази, не зможе увійти чужою сесією.
+  const sidHash = async (token) => `h:${[...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+  // Сесії, створені до цієї зміни, лежать у базі як є — діють до свого завершення. Відбиток («h:…») замість сесії не підійде.
+  const sidKeys = async (token) => (/^[0-9a-f]{64}$/.test(token || '') ? [await sidHash(token), token] : null);
   async function sessionUser(c) {
     const token = getCookie(c, COOKIE);
-    if (!token) return null;
+    const keys = await sidKeys(token);
+    if (!keys) return null;
     const u = await db.get(
-      `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND u.active = 1`, [token],
+      `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token IN (?, ?) AND s.created_at > ? AND u.active = 1`,
+      [...keys, new Date(Date.now() - 90 * 86400000).toISOString()],
     );
     return u || null;
   }
   async function startSession(c, user) {
     const token = randomToken();
-    await db.run(`INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)`, [token, user.id, nowIso()]);
+    await db.run(`INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)`, [await sidHash(token), user.id, nowIso()]);
     setCookie(c, COOKIE, token, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 90 * 86400, secure: new URL(c.req.url).protocol === 'https:' });
   }
+
+  // Завершити інші сесії користувача (після зміни пароля): той, хто міг знати старий пароль, виходить одразу. Поточна — лишається.
+  const dropOtherSessions = async (c, userId) => {
+    const keys = await sidKeys(getCookie(c, COOKIE)) || ['', ''];
+    await db.run(`DELETE FROM sessions WHERE user_id = ? AND token NOT IN (?, ?)`, [userId, ...keys]);
+  };
+
+  // Підбір пароля: спроба рахується ДО перевірки пароля одним запитом — паралельні запити ліміт не обходять.
+  // false — ліміт вичерпано. Вдалий вхід спробу повертає.
+  async function takeAttempt(key, max, mins) {
+    const border = new Date(Date.now() - mins * 60000).toISOString();
+    const r = await db.run(`INSERT INTO login_attempts (key, n, at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET
+      n = CASE WHEN at < ? THEN 1 ELSE n + 1 END, at = CASE WHEN at < ? THEN excluded.at ELSE at END WHERE n < ? OR at < ?`,
+    [key, nowIso(), border, border, max, border]);
+    return r.changes > 0;
+  }
+  onCleanup(() => db.run(`DELETE FROM login_attempts WHERE at < ?`, [new Date(Date.now() - 86400000).toISOString()]));
+
+  // Запит із чужого сайту від імені людини, яка ввійшла (CSRF), — відхиляємо.
+  app.use('/api/*', async (c, next) => {
+    const origin = c.req.header('origin');
+    if (origin && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && (getCookie(c, COOKIE) || c.req.path.startsWith('/api/auth/'))) {
+      let host = '';
+      try { host = new URL(origin).host; } catch { /* «null» тощо */ }
+      if (host !== new URL(c.req.url).host) throw fail(403, 'Запит надійшов з іншого сайту. Відкрийте портал і повторіть дію.');
+    }
+    return next();
+  });
 
   app.get('/api/auth/state', async (c) => {
     const n = await db.get(`SELECT COUNT(*) AS n FROM users`);
@@ -36,7 +70,9 @@ export function mountAuth(app, { db, runCleanup, onCleanup }) {
     if (n?.n) throw fail(400, 'Власника вже створено.');
     const b = await c.req.json();
     const login = String(b.login || '').trim().toLowerCase();
-    if (!login || String(b.password || '').length < 6) throw fail(400, 'Вкажіть логін і пароль (не менше 6 символів).');
+    if (!login) throw fail(400, 'Вкажіть логін і пароль.');
+    const bad = passwordProblem(b.password, login);
+    if (bad) throw fail(400, bad);
     const r = await db.run(`INSERT INTO users (login, name, password_hash, role, active, created_at) VALUES (?, ?, ?, 'owner', 1, ?)`, [
       login, String(b.name || '').trim(), await hashPassword(b.password), nowIso(),
     ]);
@@ -47,27 +83,28 @@ export function mountAuth(app, { db, runCleanup, onCleanup }) {
 
   app.post('/api/auth/login', async (c) => {
     const b = await c.req.json();
-    const user = await db.get(`SELECT * FROM users WHERE login = ?`, [String(b.login || '').trim().toLowerCase()]);
-    if (user?.locked_until && user.locked_until > nowIso()) {
-      const mins = Math.max(1, Math.ceil((new Date(user.locked_until) - Date.now()) / 60000));
-      throw fail(429, `Забагато невдалих спроб. Спробуйте через ${mins} хв.`);
-    }
-    if (!user || !user.active || !(await verifyPassword(String(b.password || ''), user.password_hash))) {
-      if (user) {
-        const n = (Number(user.failed_logins) || 0) + 1;
-        const lock = n >= 5 ? new Date(Date.now() + 5 * 60000).toISOString() : '';
-        await db.run(`UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?`, [lock ? 0 : n, lock, user.id]);
-      }
-      throw fail(401, 'Невірний логін або пароль.');
-    }
-    if (user.failed_logins || user.locked_until) await db.run(`UPDATE users SET failed_logins = 0, locked_until = '' WHERE id = ?`, [user.id]);
+    const login = String(b.login || '').trim().toLowerCase().slice(0, 100);
+    const password = String(b.password || '').slice(0, 1000);
+    const ip = String(c.req.header('cf-connecting-ip') || '').slice(0, 64);
+    const tooMany = (mins) => fail(429, `Забагато невдалих спроб. Спробуйте через ${mins} хв.`);
+    // На один логін — 5 спроб за 5 хв; з однієї адреси (на будь-які логіни) — 30 за 15 хв.
+    if (ip && !(await takeAttempt(`ip:${ip}`, 30, 15))) throw tooMany(15);
+    if (!(await takeAttempt(`l:${login}`, 5, 5))) throw tooMany(5);
+    const user = await db.get(`SELECT * FROM users WHERE login = ?`, [login]);
+    const ok = user ? await verifyPassword(password, user.password_hash) : await fakeVerify(password);
+    if (!ok || !user.active) throw fail(401, 'Невірний логін або пароль.');
+    await db.batch([
+      [`DELETE FROM login_attempts WHERE key = ?`, [`l:${login}`]],
+      [`UPDATE login_attempts SET n = MAX(n - 1, 0) WHERE key = ?`, [`ip:${ip}`]],
+    ]);
     await startSession(c, user);
     return c.json({ user: publicUser(user) });
   });
 
   app.post('/api/auth/logout', async (c) => {
     const token = getCookie(c, COOKIE);
-    if (token) await db.run(`DELETE FROM sessions WHERE token = ?`, [token]);
+    const keys = await sidKeys(token);
+    if (keys) await db.run(`DELETE FROM sessions WHERE token IN (?, ?)`, keys);
     deleteCookie(c, COOKIE, { path: '/' });
     return c.json({ ok: true });
   });
@@ -108,8 +145,10 @@ export function mountAuth(app, { db, runCleanup, onCleanup }) {
     const b = await c.req.json();
     const me = c.get('user');
     if (!(await verifyPassword(String(b.old || ''), me.password_hash))) throw fail(400, 'Поточний пароль невірний.');
-    if (String(b.password || '').length < 6) throw fail(400, 'Новий пароль — не менше 6 символів.');
+    const bad = passwordProblem(b.password, me.login);
+    if (bad) throw fail(400, bad);
     await db.run(`UPDATE users SET password_hash = ? WHERE id = ?`, [await hashPassword(b.password), me.id]);
+    await dropOtherSessions(c, me.id);
     return c.json({ ok: true });
   });
 
@@ -141,7 +180,8 @@ export function mountAuth(app, { db, runCleanup, onCleanup }) {
     const login = String(b.login || '').trim().toLowerCase();
     if (!/^[a-z0-9._@-]{2,40}$/.test(login)) throw fail(400, 'Логін: латинські літери, цифри, крапка, дефіс (2–40 символів).');
     if (!ASSIGNABLE.includes(b.role)) throw fail(400, 'Невідома роль.');
-    if (String(b.password || '').length < 6) throw fail(400, 'Пароль — не менше 6 символів.');
+    const bad = passwordProblem(b.password, login);
+    if (bad) throw fail(400, bad);
     if (await db.get(`SELECT id FROM users WHERE login = ?`, [login])) throw fail(400, 'Такий логін уже є.');
     const acc = ACCESS_ROLES.includes(b.role) && b.access ? cleanAccess(b.access) : null;
     const r = await db.run(`INSERT INTO users (login, name, password_hash, role, active, created_at, crm_logins, access) VALUES (?, ?, ?, ?, 1, ?, ?, ?)`, [
@@ -190,12 +230,13 @@ export function mountAuth(app, { db, runCleanup, onCleanup }) {
       sets.push('active = ?'); vals.push(b.active ? 1 : 0);
     }
     if (b.password) {
-      if (String(b.password).length < 6) throw fail(400, 'Пароль — не менше 6 символів.');
+      const bad = passwordProblem(b.password, target.login);
+      if (bad) throw fail(400, bad);
       sets.push('password_hash = ?'); vals.push(await hashPassword(b.password));
     }
     if (sets.length) await db.run(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...vals, target.id]);
     if (b.password || b.active === false || b.active === 0 || b.role !== undefined) {
-      await db.run(`DELETE FROM sessions WHERE user_id = ? AND user_id != ?`, [target.id, me.id]);
+      await dropOtherSessions(c, target.id); // собі — крім поточної сесії
     }
     return c.json({ ok: true });
   });

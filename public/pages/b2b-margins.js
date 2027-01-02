@@ -430,7 +430,7 @@ async function promoModal(promo, { copy = false } = {}) {
     if (save) save.onclick = (e) => doSave(e, false);
     if (launch) launch.onclick = async (e) => {
       const b0 = e.currentTarget;
-      if (!(await confirmDanger('Запустити акцію?', `«${st.name || 'без назви'}», ${st.all ? 'усім партнерам' : `${st.partners.size} партнерам`}. З дати «з» партнери купуватимуть за акційними цінами.`, 'Запустити'))) return;
+      if (!(await confirmDanger('Запустити акцію?', `«${esc(st.name || 'без назви')}», ${st.all ? 'усім партнерам' : `${st.partners.size} партнерам`}. З дати «з» партнери купуватимуть за акційними цінами.`, 'Запустити'))) return;
       doSave({ currentTarget: b0 }, true);
     };
   });

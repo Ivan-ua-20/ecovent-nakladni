@@ -16,6 +16,7 @@
 //  5) Розетка (усі активні кабінети): модуль ROZETKA Delivery — посилки RMP-…, від яких відмовились / не забрали, повернення
 //     в дорозі (номер Міст Експрес), очікує в точці видачі, повернено продавцю; і заявки покупців на повернення.
 import { need, nowIso, kyivDay } from '../../core/common.js';
+import { shopAllowed } from '../../core/auth.js';
 import { npDocumentsPage, npTrackMany, npContacts, npIncomingPage } from '../../integrations/novaposhta.js';
 import { rzDeliveryList, rzRefunds, rzRefundDetail, RD_RETURN_STATUSES } from '../../integrations/rozetka.js';
 
@@ -475,7 +476,7 @@ export function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
     const list = JSON.stringify(ttns);
     const [rzs, mp, crm] = await Promise.all([
       db.all(`SELECT REPLACE(ttn, ' ', '') AS t, order_num FROM rzs_orders WHERE ttn != '' AND REPLACE(ttn, ' ', '') IN (SELECT value FROM json_each(?))`, [list]).catch(() => []),
-      db.all(`SELECT REPLACE(ttn, ' ', '') AS t, mp, number FROM mp_orders WHERE ttn != '' AND REPLACE(ttn, ' ', '') IN (SELECT value FROM json_each(?))`, [list]).catch(() => []),
+      db.all(`SELECT REPLACE(ttn, ' ', '') AS t, mp, number, account_id FROM mp_orders WHERE ttn != '' AND REPLACE(ttn, ' ', '') IN (SELECT value FROM json_each(?))`, [list]).catch(() => []),
       db.all(`SELECT ttn AS t, code, id FROM an_orders WHERE ttn != '' AND ttn IN (SELECT value FROM json_each(?))`, [list]).catch(() => []),
     ]);
     const m = new Map();
@@ -483,14 +484,17 @@ export function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
     rzs.forEach((r) => add(r.t, { src: 'rzs', label: 'Розетка — постачальник', no: r.order_num }));
     mp.forEach((r) => add(r.t, { src: r.mp === 'epicentr' ? 'epc' : r.mp, label: { rozetka: 'Розетка', prom: 'Prom', epc: 'Епіцентр', epicentr: 'Епіцентр' }[r.mp] || r.mp, no: r.number }));
     crm.forEach((r) => add(r.t, { src: 'crm', label: 'LP-CRM', no: String(r.id || r.code) }));
-    return m;
+    // Магазини посилки — для обмеження доступу «лише свої магазини».
+    const shops = new Map();
+    mp.forEach((r) => shops.set(r.t, [...(shops.get(r.t) || []), [r.mp, r.account_id]]));
+    return Object.assign(m, { shops });
   }
   const SRC_ORDER = ['rzs', 'rozetka', 'prom', 'epc', 'crm'];
 
   app.get('/api/returns', async (c) => {
     need(c, 'returns.view');
     const since = addDays(kyivDay(), -SHOW_DAYS);
-    const [rows, accs, st, cont] = await Promise.all([
+    const [all, accs, st, cont] = await Promise.all([
       db.all(`SELECT * FROM ret_items WHERE created_at >= ? OR state != 'got' ORDER BY created_at DESC LIMIT 3000`, [since]),
       db.all(`SELECT id, name, sender_name, sender_code, active FROM np_accounts ORDER BY id`).catch(() => []),
       getState(), getJson('ret_contacts'),
@@ -498,8 +502,14 @@ export function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
     const accName = new Map(accs.map((a) => [a.id, a.sender_name || a.name]));
     const shopName = new Map((await db.all(`SELECT id, name FROM rz_accounts`).catch(() => [])).map((x) => [x.id, x.name]));
     const rzErr = (await getJson('ret_rz')).errors || {};
-    const refs = await refsOf([...new Set(rows.flatMap((r) => [r.orig_ttn, r.ret_ttn]).filter(Boolean))]);
+    const refs = await refsOf([...new Set(all.flatMap((r) => [r.orig_ttn, r.ret_ttn]).filter(Boolean))]);
     const now = Date.now();
+    // Користувач з доступом лише до окремих магазинів не бачить повернень інших магазинів (посилки без магазину — видно всім).
+    const me = c.get('user');
+    const rows = all.filter((r) => {
+      const of = [...(refs.shops.get(r.orig_ttn) || []), ...(refs.shops.get(r.ret_ttn) || []), ...(r.shop_id ? [['rozetka', r.shop_id]] : [])];
+      return !of.length || of.some(([mp, id]) => shopAllowed(me, mp, id));
+    });
     const out = rows.map((r) => {
       // Номер замовлення Розетки: Делівері — з модуля доставки, заявка — з примітки (якщо замовлення ще не синхронізоване).
       const rzOrder = r.carrier === 'rd' ? r.ext_id : r.carrier === 'rzr' ? (/замовлення ([\w-]+)/.exec(r.note || '') || [])[1] : '';
@@ -538,7 +548,7 @@ export function mountReturns(app, { db, fetchFn, onCron, services = {} }) {
     }
     const pickupRd = [...pts.values()].sort((x, y) => y.n - x.n);
     return c.json({ rows: out, overdue_days: OVERDUE_DAYS, cycle: st, pickup, pickup_rd: pickupRd, mp_close_days: MP_CLOSE_DAYS,
-      rz_errors: Object.entries(rzErr).map(([id, e]) => ({ shop: shopName.get(Number(id)) || id, error: e })),
+      rz_errors: Object.entries(rzErr).filter(([id]) => shopAllowed(me, 'rozetka', id)).map(([id, e]) => ({ shop: shopName.get(Number(id)) || id, error: e })),
       accounts: accs.filter((a) => a.active).map((a) => ({ id: a.id, name: a.sender_name || a.name })), cycle_hours: CYCLE_MS / 3600e3 });
   });
   // «Оновити інформацію»: запустити перевірку зараз і пройти крок; сторінка повторює, доки done = false.

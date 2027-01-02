@@ -29,7 +29,8 @@ const WRITE_BLOCKED = [...BLOCKED, '/api/me/', '/api/users', '/api/admin/', '/ap
   '/api/mp/inbox/send', '/api/mp/inbox/skip', '/api/mp/review/chat', '/api/rzs/comments/text', '/api/rzs/comments/skip',
   '/api/checks/cashiers', '/api/checks/lpweb', '/api/fops', '/api/inv-fops',
   '/api/edo']; // документи й підписи КЕП — лише людина на сайті
-const WRITE_BLOCKED_RE = /\/(accounts|settings|[\w-]+-settings)(\/|$)/;
+// …а також ключі API партнерів і користувачі партнерів (там паролі): /api/b2b/partners/5/api-keys, /api/b2b/partners/5/users.
+const WRITE_BLOCKED_RE = /\/(accounts|settings|[\w-]+-settings)(\/|$)|^\/api\/b2b\/partners\/[^/]+\/(api-keys|users)(\/|$)/;
 export const writeBlocked = (path) => {
   const p = String(path || '').split('?')[0];
   return under(p, WRITE_BLOCKED) || WRITE_BLOCKED_RE.test(p);
@@ -53,7 +54,12 @@ export function cleanPath(raw, query, write = false) {
   let p = String(raw || '').trim().replace(/^https?:\/\/[^/]+/i, '');
   if (!p.startsWith('/')) p = `/${p}`;
   if (!p.startsWith('/api/')) p = `/api${p}`;
-  const [path, qs = ''] = p.split('?');
+  const cut = p.indexOf('?');
+  const qs = cut < 0 ? '' : p.slice(cut + 1);
+  let path = cut < 0 ? p : p.slice(0, cut);
+  // Закодовані символи (%61dmin, %2e%2e) розкриваємо ДО перевірки: маршрутизатор теж їх розкриває, тож інакше заборону можна обійти.
+  try { path = decodeURIComponent(path); } catch { throw fail(400, 'Некоректний шлях.'); }
+  if (/[%#?]/.test(path)) throw fail(400, 'Некоректний шлях.');
   if (/(^|\/)\.\.?(\/|$)/.test(path) || /[\\\s]/.test(path)) throw fail(400, 'Некоректний шлях.');
   if (isBlocked(path) || isBlocked(`${path}/`)) {
     throw fail(403, `Маршрут ${path} через MCP недоступний.`);
@@ -64,7 +70,8 @@ export function cleanPath(raw, query, write = false) {
   const sp = new URLSearchParams(qs);
   if (query && typeof query === 'object') for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== '') sp.set(k, String(v));
   const s = sp.toString();
-  return s ? `${path}?${s}` : path;
+  const safe = encodeURI(path);
+  return s ? `${safe}?${s}` : safe;
 }
 
 const TOOLS = [

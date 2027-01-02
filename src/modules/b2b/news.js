@@ -448,7 +448,14 @@ export function mountB2bNews(app, { db, fetchFn = fetch, services = {}, myPartne
   });
   // Віддати файл (з підтримкою Range — щоб відео можна було перемотувати).
   app.get('/api/b2b/news/files/:id{[0-9]+}', async (c) => { need(c, 'b2b.view'); return serveFile(c); });
-  app.get('/api/b2b/p/news/files/:id{[0-9]+}', async (c) => { await myPartner(c); return serveFile(c); });
+  // Партнер відкриває лише файли новин, які йому видно: не чернеток і не новин для інших партнерів.
+  app.get('/api/b2b/p/news/files/:id{[0-9]+}', async (c) => {
+    const p = await myPartner(c);
+    const id = Number(c.req.param('id'));
+    const ok = await db.get(`SELECT n.id FROM b2b_news n WHERE ${VISIBLE} AND (n.cover = ? OR n.body LIKE ? OR n.body LIKE ?) LIMIT 1`, [nowIso(), p.id, id, `%"file":${id},%`, `%"file":${id}}%`]);
+    if (!ok) throw fail(404, 'Файл не знайдено.');
+    return serveFile(c);
+  });
   async function serveFile(c) {
     const f = await db.get(`SELECT * FROM b2b_news_files WHERE id = ?`, [Number(c.req.param('id'))]);
     if (!f) throw fail(404, 'Файл не знайдено.');

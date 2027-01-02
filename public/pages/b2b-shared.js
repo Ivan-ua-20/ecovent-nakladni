@@ -100,7 +100,7 @@ export function teamFormHtml(u, roles, { self = false, defaultRole = 'staff' } =
     <label class="f"><span>Роль</span><select name="partner_role" ${self ? 'disabled' : ''}>${Object.entries(roles).map(([k, v]) => `<option value="${k}" ${k === role ? 'selected' : ''}>${esc(v)} — ${esc(ROLE_HINT[k] || '')}</option>`).join('')}</select></label>
     <label class="check" data-send ${role === 'staff' ? '' : 'hidden'}><input type="checkbox" name="can_send" ${u?.can_send ? 'checked' : ''}> Може сам відправляти закупівлі
       <span class="small muted">(інакше — збирає чернетку, а відправляє керівник)</span></label>
-    <label class="f"><span>${isNew ? 'Пароль (від 6 символів) *' : 'Новий пароль (залиште порожнім, щоб не міняти)'}</span><input name="password" type="text" autocomplete="new-password" ${isNew ? 'required' : ''}></label>
+    <label class="f"><span>${isNew ? 'Пароль (від 8 символів) *' : 'Новий пароль (залиште порожнім, щоб не міняти)'}</span><input name="password" type="text" autocomplete="new-password" ${isNew ? 'required' : ''}></label>
     ${isNew || self ? '' : `<label class="check"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> Активний (може входити)</label>`}
     ${isNew ? '<div class="small muted">Передайте логін і пароль колезі — входити на цьому ж сайті.</div>' : ''}
   </form>`;

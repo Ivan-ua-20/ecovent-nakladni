@@ -142,6 +142,20 @@ export async function verifyPassword(password, stored) {
   return diff === 0;
 }
 
+// Логіна немає — все одно рахуємо хеш: за часом відповіді не можна дізнатися, які логіни існують.
+export const fakeVerify = (password) => derive(String(password || ''), new Uint8Array(16), ITER).then(() => false);
+
+// Новий пароль: не коротший за MIN_PASSWORD і не такий самий, як логін. Старі паролі діють, доки їх не змінять.
+export const MIN_PASSWORD = 8;
+export function passwordProblem(password, login = '') {
+  const p = String(password || '');
+  if (p.length < MIN_PASSWORD) return `Пароль — не менше ${MIN_PASSWORD} символів.`;
+  if (p.length > 200) return 'Пароль задовгий — до 200 символів.';
+  if (login && p.toLowerCase() === String(login).toLowerCase()) return 'Пароль не може збігатися з логіном.';
+  if (/^(.)\1+$/.test(p) || ['12345678', '123456789', '1234567890', 'password', 'qwertyui', 'qwerty123', '87654321'].includes(p.toLowerCase())) return 'Занадто простий пароль — його легко підібрати.';
+  return '';
+}
+
 export const publicUser = (u) => (u ? {
   id: u.id, login: u.login, name: u.name || u.login, role: u.role, role_name: ROLES[u.role] || u.role,
   active: u.active, created_at: u.created_at, perms: permsOfUser(u), crm_logins: crmLogins(u.crm_logins),
